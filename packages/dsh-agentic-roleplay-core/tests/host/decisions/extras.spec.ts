@@ -86,7 +86,7 @@ describe('the rule check', () => {
 })
 
 const secretJob = (extras: { secrets?: ExtraMode }, secrets: { title: string; text: string }[]): GateJob => ({
-  chat: 'c', turn: 4, input: 'I open the vault.', player: 'Arthur', narration: 'The vault opens.', passage: 'The vault opens. Clara: "The mayor poisoned the well."',
+  chat: 'c', turn: 4, input: 'I open the vault.', player: 'Arthur', ledger: '', narration: 'The vault opens.', passage: 'The vault opens. Clara: "The mayor poisoned the well."',
   secrets, store: store(extras),
 })
 

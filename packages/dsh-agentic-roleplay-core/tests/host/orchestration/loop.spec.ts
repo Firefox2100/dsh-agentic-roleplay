@@ -1601,7 +1601,7 @@ describe('a turn with the real agent loop', () => {
 
       const sceneWithPlan = async (made: boolean) => {
         const { session, id } = await addSession('Vault', true)
-        if (made) writePlan(session, { turn: 0, note: 'Let the closing of the harbor be felt.', items: [{ text: 'The guild means to close the harbor.', overturnedBy: '', triggers: [], threads: [] }] })
+        if (made) writePlan(session, { turn: 0, note: 'Let the closing of the harbor be felt.', items: [{ text: 'The guild means to close the harbor.', overturnedBy: '', triggers: [], threads: [], goals: [] }] })
         const adapter = new ScriptedAdapter(answerFor({ keeper: 'careful' }))
         const agent = await chat(`session-${id}`, adapter)
         agent.followup(say('I open the vault door.'))

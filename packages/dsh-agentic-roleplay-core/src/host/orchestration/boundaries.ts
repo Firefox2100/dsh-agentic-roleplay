@@ -481,6 +481,8 @@ export interface GateJob {
   narration: string
   /** All of the output as the player will read it: the narration and what the characters say. */
   passage: string
+  /** What the turn's rounds recorded as having happened, one line each: the ledger the narration must not go beyond. */
+  ledger: string
   /** The lore the player's character does not know, when the chat checks for giving it away; empty otherwise. */
   secrets: readonly Secret[]
 }

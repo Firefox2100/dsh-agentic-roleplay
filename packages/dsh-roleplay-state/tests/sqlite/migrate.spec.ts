@@ -42,6 +42,9 @@ describe('migrate', () => {
       11: '77fdb370a11df3420bbc64a99452561048237e57e55415751f3ca97faa00f48b',
       12: '3f1a57bf61304deb30d625f2e095408fefbd239879303563bb0f13613dbd38ed',
       13: '470b9ac889c6027f0e04108cd8e99b28db3e388d7a76d5a6335a06de8aa5fa2b',
+      14: 'f84602e2cbbde34b912629c55059bd9e4108de8a797b1ade8246aca88eac0c26',
+      15: '8b46b59e155ba544b47faf2e04af5e15dbbd30be04707893b9e38f5ef8882718',
+      16: 'c1150ca67fbf30f61f03e6e680198706143ec61bff59637d7cd5c643b8dafafc',
     }
     for (const [version, hash] of Object.entries(released)) {
       const migration = MIGRATIONS.find(candidate => candidate.version === Number(version))

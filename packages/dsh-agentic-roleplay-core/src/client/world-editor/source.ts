@@ -1,4 +1,5 @@
 import type { EditorClaims } from '../../shared/claims.ts'
+import type { EditorHistory } from '../../shared/history.ts'
 import type { GalleryTarget } from '../widgets/gallery-view/gallery-api.ts'
 import type { CharacterEdit, FactionEdit, LoreEdit, PlaceEdit, PlotsEdit, RelationChange, ThingEdit, WorldState } from '../../shared/world-state.ts'
 
@@ -15,6 +16,8 @@ export interface WorldSource {
   worldId?: string
   /** Only a story has claims to settle. */
   claims?: ClaimsApi
+  /** Only a story has records that came from somewhere. */
+  history?: { read(signal: AbortSignal): Promise<EditorHistory> }
   /** Whose gallery pictures can be chosen as a character's, a place's or a thing's picture, when it has one. */
   gallery?: GalleryTarget
   load(signal: AbortSignal): Promise<WorldState>

@@ -45,6 +45,11 @@ export function sessionWorldRoutes({ sessions }: ApiDeps): Routes {
     '/sessions/world/faction': { PUT: async (req, res, url) => { try { sendJson(res, 200, sessions.editFaction(url.searchParams.get('id') ?? '', url.searchParams.get('key') ?? '', parseFactionEdit(await readJsonBody(req)))) } catch (error) { if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message); if (error instanceof InvalidEditProblems) return sendJson(res, 422, { message: error.message, problems: error.problems }); throw error } } },
     '/sessions/world/lore': { PUT: async (req, res, url) => { try { sendJson(res, 200, sessions.editLore(url.searchParams.get('id') ?? '', url.searchParams.get('key') ?? '', parseLoreEdit(await readJsonBody(req)))) } catch (error) { if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message); if (error instanceof InvalidEditProblems) return sendJson(res, 422, { message: error.message, problems: error.problems }); throw error } } },
     '/sessions/world/plots': { PUT: async (req, res, url) => { try { const body = await readJsonBody(req) as { plots?: unknown }; if (!Array.isArray(body.plots)) return sendError(res, 400, 'plots must be a list'); sendJson(res, 200, sessions.editPlots(url.searchParams.get('id') ?? '', { plots: body.plots as PlotsEdit['plots'] })) } catch (error) { if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message); if (error instanceof InvalidEditProblems) return sendJson(res, 422, { message: error.message, problems: error.problems }); throw error } } },
+    '/sessions/world/history': {
+      GET: async (_req, res, url) => {
+        try { sendJson(res, 200, sessions.history(url.searchParams.get('id') ?? '')) } catch (error) { if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message); throw error }
+      },
+    },
     '/sessions/world/claims': {
       GET: async (_req, res, url) => {
         try { sendJson(res, 200, sessions.claims(url.searchParams.get('id') ?? '')) } catch (error) { if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message); throw error }

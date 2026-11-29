@@ -38,11 +38,11 @@ beforeEach(() => {
   languageModel = () => ({ reason: 'it stays inside the story', fault: false })
 })
 
-const job = (modes: { agency?: GateMode; refusal?: GateMode; gateThreshold?: number }, over: Partial<GateJob> = {}): GateJob => ({
-  chat: 'c', turn: 5, input: 'I open the vault door.', player: 'Arthur',
+const job = (modes: { agency?: GateMode; refusal?: GateMode; ledger?: GateMode; gateThreshold?: number }, over: Partial<GateJob> = {}): GateJob => ({
+  chat: 'c', turn: 5, input: 'I open the vault door.', player: 'Arthur', ledger: '- Arthur opened the vault door.',
   narration: 'The door groans. Arthur says he is afraid and steps inside.', passage: 'The door groans. Arthur says he is afraid and steps inside.\nClara: "Careful."', secrets: [],
   store: {
-    settings: () => ({ ...DEFAULT_SETTINGS, decisions: { ...DEFAULT_SETTINGS.decisions, agency: modes.agency ?? 'off', refusal: modes.refusal ?? 'off', gateThreshold: modes.gateThreshold ?? 0.5 } }),
+    settings: () => ({ ...DEFAULT_SETTINGS, decisions: { ...DEFAULT_SETTINGS.decisions, agency: modes.agency ?? 'off', refusal: modes.refusal ?? 'off', ledger: modes.ledger ?? 'off', gateThreshold: modes.gateThreshold ?? 0.5 } }),
     text: (id: string) => `wording of ${id}`,
     recordDecisions: (site: DecisionSite, report: SiteReport) => { recorded.push({ site, report }) },
   } as unknown as TurnStore,
@@ -93,6 +93,16 @@ describe('the checks of the output', () => {
     expect(found).toEqual([{ gate: 'refusal', message: expect.stringContaining('steps out of the story') }])
     expect(states[0]!.state).toEqual({ passage: 'The door groans. Arthur says he is afraid and steps inside.\nClara: "Careful."' })
     expect(Object.values(states[0]!.questions)[0]!.instructions).toBe('wording of roleplay/gate-refusal')
+  })
+
+  it('have the decision model check the narration against what the rounds recorded, and ask nothing when there is no record', async () => {
+    const found = await gates(decider(() => 0.95)).check(job({ ledger: 'decision' }, { ledger: '- Arthur opened the vault door.\n- Clara: "Careful."' }), signal)
+    expect(found).toEqual([{ gate: 'ledger', message: expect.stringContaining('the rounds did not record') }])
+    expect(states[0]!.state).toEqual({ player_message: 'I open the vault door.', recorded: '- Arthur opened the vault door.\n- Clara: "Careful."', narration: 'The door groans. Arthur says he is afraid and steps inside.' })
+    expect(Object.values(states[0]!.questions)[0]!.instructions).toBe('wording of roleplay/gate-ledger')
+    states.length = 0
+    expect(await gates(decider(() => 0.95)).check(job({ ledger: 'decision' }, { ledger: '' }), signal)).toEqual([])
+    expect(states).toEqual([])
   })
 
   it('hand only the unsure to the language model in hybrid mode, and use the language model\'s answer when both are asked in shadow mode', async () => {

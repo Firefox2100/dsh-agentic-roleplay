@@ -1,4 +1,5 @@
 import type { EditorClaims } from '../../shared/claims.ts'
+import type { EditorHistory } from '../../shared/history.ts'
 import type { PlaytestRequest, PlaytestStatus } from '../../shared/playtest.ts'
 import type { StoryStatistics } from '../../shared/statistics.ts'
 import type { StoryComparison } from '../../shared/compare.ts'
@@ -217,6 +218,8 @@ export interface ApiDeps {
     editPlots(id: string, edit: PlotsEdit): WorldState
     /** What people assert in the story and what the events say of each, for the person who settles the proposed ones. @throws {SessionNotFoundError} */
     claims(id: string): EditorClaims
+    /** Where a story's records came from. */
+    history(id: string): EditorHistory
     /** @throws {SessionNotFoundError} @throws {ClaimNotFoundError} */
     setClaimStatus(id: string, claim: number, status: 'proposed' | 'confirmed'): EditorClaims
     /** @throws {SessionNotFoundError} @throws {ClaimNotFoundError} */

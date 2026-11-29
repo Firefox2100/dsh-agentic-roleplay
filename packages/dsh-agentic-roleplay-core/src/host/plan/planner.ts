@@ -16,7 +16,7 @@ const SOFT_EFFECTS = ['beat', 'cue']
 export interface PlanAnswer {
   check?: { item: number; pointless: boolean; shown_by?: string }[]
   unchanged?: boolean
-  items?: { text: string; forces_player?: boolean; overturned_by?: string; trigger_keys?: string[]; thread_ids?: number[] }[]
+  items?: { text: string; forces_player?: boolean; overturned_by?: string; trigger_keys?: string[]; thread_ids?: number[]; goal_ids?: number[] }[]
   note?: string
   triggers?: Record<string, unknown>[]
   cancel?: string[]
@@ -33,7 +33,7 @@ export const PLAN_RESULT: ObjectJsonSchema = {
     unchanged: { type: 'boolean', description: 'True when the plan still stands as it is and nothing is to be added: then leave the other fields out.' },
     items: { type: 'array', description: 'The whole plan after this look, replacing the old one: what the story is heading toward, most pressing first. Empty when the story has not yet set anything going: do not invent.', items: {
       type: 'object',
-      properties: { text: { type: 'string', description: 'One thing that is going to happen or keep pressing, and who or what drives it, in a sentence or two.' }, forces_player: { type: 'boolean', description: 'True when the item only happens if the player\'s character is made to do, say, decide or feel something the player has not chosen. A consequence that follows if the player chooses something, or an event in the world the player may meet or ignore, is false.' }, overturned_by: { type: 'string', description: 'What the player or the story could do that would make it pointless.' }, trigger_keys: { type: 'array', items: { type: 'string' }, description: 'The keys of the triggers that carry it, when there are any.' }, thread_ids: { type: 'array', items: { type: 'integer' }, description: 'The numbers of the open threads it rests on, as listed, when it rests on any.' } },
+      properties: { text: { type: 'string', description: 'One thing that is going to happen or keep pressing, and who or what drives it, in a sentence or two.' }, forces_player: { type: 'boolean', description: 'True when the item only happens if the player\'s character is made to do, say, decide or feel something the player has not chosen. A consequence that follows if the player chooses something, or an event in the world the player may meet or ignore, is false.' }, overturned_by: { type: 'string', description: 'What the player or the story could do that would make it pointless.' }, trigger_keys: { type: 'array', items: { type: 'string' }, description: 'The keys of the triggers that carry it, when there are any.' }, thread_ids: { type: 'array', items: { type: 'integer' }, description: 'The numbers of the open threads it rests on, as listed, when it rests on any.' }, goal_ids: { type: 'array', items: { type: 'integer' }, description: 'The numbers of the organisations\' goals it rests on, as listed, when it rests on any.' } },
       required: ['text', 'forces_player'], additionalProperties: false,
     } },
     note: { type: 'string', description: 'A short direction for the next scenes, addressed to the game master: what to keep in view, what to let develop. Never the plan itself written out.' },
@@ -97,9 +97,11 @@ export const softProblem = (answer: PlanAnswer): string | undefined => {
 
 /** Said of a plan item whose every cited thread has been settled or is gone, worked out by code so that the planner is not left to notice it. */
 export function groundLost(story: TurnStore['story'], item: PlanItem): string | undefined {
-  if (item.threads.length === 0) return undefined
-  const settled = item.threads.every((id) => { const thread = story.threads.get(id); return thread === undefined || thread.status === 'resolved' })
-  return settled ? ` [its ${item.threads.length === 1 ? 'thread' : 'threads'} (${item.threads.join(', ')}) settled: the item has lost its ground unless something else keeps it]` : undefined
+  const cited = item.threads.length + item.goals.length
+  if (cited === 0) return undefined
+  const threadsOver = item.threads.every((id) => { const thread = story.threads.get(id); return thread === undefined || thread.status === 'resolved' })
+  const goalsOver = item.goals.every((id) => { const goal = story.factionIntents.get(id); return goal === undefined || goal.status !== 'active' })
+  return threadsOver && goalsOver ? ` [what it rests on (${[...item.threads.map(id => `thread ${id}`), ...item.goals.map(id => `goal ${id}`)].join(', ')}) is settled or over: the item has lost its ground unless something else keeps it]` : undefined
 }
 
 export function planBrief(store: TurnStore, job: PlanJob, reason: string): string {
@@ -107,7 +109,7 @@ export function planBrief(store: TurnStore, job: PlanJob, reason: string): strin
   const { now, zone } = store.time(job.turn)
   const plan = readPlan(story)
   const named = (id: number): string => story.characters.get(id)?.name ?? String(id)
-  const goals = story.factions.list().flatMap(faction => story.factionIntents.list(faction.id, { status: 'active' }).map(goal => `- ${faction.name}: ${goal.name}${goal.plan.length === 0 ? '' : ` (next: ${goal.plan[0]})`}`))
+  const goals = story.factions.list().flatMap(faction => story.factionIntents.list(faction.id, { status: 'active' }).map(goal => `- goal ${goal.id}, ${faction.name}: ${goal.name}${goal.plan.length === 0 ? '' : ` (next: ${goal.plan[0]})`}`))
   const mine = story.triggers.list().filter(trigger => trigger.origin === 'story')
   return [
     `Turn ${job.turn}. It is ${describeWhen(now, now, zone)} in the story. Why you are looking now: ${reason}.`,
@@ -163,7 +165,7 @@ export function storyPlanner(deps: { agentOf: (chat: string) => Agent | undefine
         }
       }
       const known = new Set(story.triggers.list().filter(trigger => trigger.origin === 'story').map(trigger => trigger.key))
-      const items: PlanItem[] = (answer.items ?? []).slice(0, MAX_PLAN_ITEMS).filter(item => item.text.trim() !== '' && item.forces_player !== true).map(item => ({ text: item.text.trim().slice(0, MAX_PLAN_TEXT), overturnedBy: (item.overturned_by ?? '').trim().slice(0, MAX_PLAN_TEXT), triggers: (item.trigger_keys ?? []).filter(key => known.has(key)), threads: (item.thread_ids ?? []).filter(id => story.threads.get(id) !== undefined) }))
+      const items: PlanItem[] = (answer.items ?? []).slice(0, MAX_PLAN_ITEMS).filter(item => item.text.trim() !== '' && item.forces_player !== true).map(item => ({ text: item.text.trim().slice(0, MAX_PLAN_TEXT), overturnedBy: (item.overturned_by ?? '').trim().slice(0, MAX_PLAN_TEXT), triggers: (item.trigger_keys ?? []).filter(key => known.has(key)), threads: (item.thread_ids ?? []).filter(id => story.threads.get(id) !== undefined), goals: (item.goal_ids ?? []).filter(id => story.factionIntents.get(id) !== undefined) }))
       writePlan(story, { turn: job.turn, items, note: (answer.note ?? '').trim().slice(0, MAX_PLAN_NOTE) })
       return { changed: true, made, failed, cancelled }
     },

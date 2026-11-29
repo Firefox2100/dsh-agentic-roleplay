@@ -383,6 +383,7 @@ beforeEach(async () => {
         stats.sites.triggers = { ...stats.sites.triggers, runs: 1, items: 2, agreed: 2, decisionMs: 5, llmMs: 90 }
         return { available: true, provider: 'typesafe', model: id, stats }
       },
+      history: (id) => { if (id !== 'abc') throw new SessionNotFoundError(`no session "${id}"`); return { threads: [], relationships: [], pastBeliefs: [], learned: [] } },
       progress: (id) => (id === 'abc' ? { label: 'characters', detail: 'Holmes', seconds: 12 } : null),
       notes: (id) => {
         if (notesError !== undefined) throw notesError
@@ -1781,6 +1782,13 @@ describe('roleplay API', () => {
       expect((await put({ text: 3 })).status).toBe(422)
       expect((await put({ text: 'x' }, 'nope')).status).toBe(404)
       expect((await fetch(`${origin}/sessions/journal?id=nope`)).status).toBe(404)
+    })
+  })
+
+  describe('where the records of a session came from', () => {
+    it('is read for the story, and refuses a session that is not there', async () => {
+      expect(await (await fetch(`${origin}/sessions/world/history?id=abc`)).json()).toEqual({ threads: [], relationships: [], pastBeliefs: [], learned: [] })
+      expect((await fetch(`${origin}/sessions/world/history?id=nope`)).status).toBe(404)
     })
   })
 

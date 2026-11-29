@@ -54,6 +54,14 @@ const GATES: Record<GateSite, Gate> = {
     what: job => job.narration,
     message: job => `the narration speaks, acts or thinks for ${job.player} beyond what the player wrote: let ${job.player} do only what the player's message says, and describe the world and what the others do instead`,
   },
+  ledger: {
+    prompt: 'roleplay/gate-ledger',
+    state: job => ({ player_message: job.input, recorded: job.ledger, narration: job.narration }),
+    brief: job => `The player's message:\n${job.input}\n\nWhat the rounds recorded as happening:\n${job.ledger}\n\nThe narration to check:\n${job.narration}`,
+    applies: job => job.narration.trim() !== '' && job.ledger.trim() !== '',
+    what: job => job.narration,
+    message: () => 'the narration tells of something that happened which the rounds did not record (an outcome, a movement, a thing given or taken, a result of what someone did): tell only what the rounds recorded and what the player\'s message already says, and describe the scene around it',
+  },
   refusal: {
     prompt: 'roleplay/gate-refusal',
     state: job => ({ passage: job.passage }),

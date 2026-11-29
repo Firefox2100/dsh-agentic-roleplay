@@ -34,13 +34,13 @@ afterEach(() => { session.close() })
 
 const settings = { minTurns: 3, everyTurns: 8 }
 const trigger = (key: string) => ({ key, name: key, when: { type: 'time', from: '1912-10-05T21:00' }, effects: [{ type: 'beat', text: `${key} happens.` }] })
-const stored = (turn: number, triggers: string[] = []) => writePlan(session, { turn, note: 'Keep the harbor in view.', items: [{ text: 'The guild closes the harbor.', overturnedBy: 'the player wins the harbor master over', triggers, threads: [] }] })
+const stored = (turn: number, triggers: string[] = []) => writePlan(session, { turn, note: 'Keep the harbor in view.', items: [{ text: 'The guild closes the harbor.', overturnedBy: 'the player wins the harbor master over', triggers, threads: [], goals: [] }] })
 
 describe('a stored plan', () => {
   it('is read back as written, with what is not in the form left out, and is none for anything else', () => {
     stored(2, ['dusk'])
-    expect(readPlan(session)).toEqual({ turn: 2, note: 'Keep the harbor in view.', items: [{ text: 'The guild closes the harbor.', overturnedBy: 'the player wins the harbor master over', triggers: ['dusk'], threads: [] }] })
-    expect(parsePlan({ turn: 1, items: [{ text: ' ' }, { text: 'Kept', triggers: [1, 'a'] }, 7], note: 4 })).toEqual({ turn: 1, note: '', items: [{ text: 'Kept', overturnedBy: '', triggers: ['a'], threads: [] }] })
+    expect(readPlan(session)).toEqual({ turn: 2, note: 'Keep the harbor in view.', items: [{ text: 'The guild closes the harbor.', overturnedBy: 'the player wins the harbor master over', triggers: ['dusk'], threads: [], goals: [] }] })
+    expect(parsePlan({ turn: 1, items: [{ text: ' ' }, { text: 'Kept', triggers: [1, 'a'] }, 7], note: 4 })).toEqual({ turn: 1, note: '', items: [{ text: 'Kept', overturnedBy: '', triggers: ['a'], threads: [], goals: [] }] })
     expect(parsePlan('nope')).toBeUndefined()
     expect(parsePlan({ items: [] })).toBeUndefined()
   })
@@ -92,7 +92,7 @@ describe('the planner', () => {
     answer = { items: [{ text: 'The guild closes the harbor.', overturned_by: 'the harbor master is won over', trigger_keys: ['dusk', 'nothing'] }], note: 'Let the closure be felt.', triggers: [trigger('dusk')] }
     const report = await keeper().keep(job(), signal)
     expect(report).toEqual({ changed: true, made: ['dusk'], failed: [], cancelled: [] })
-    expect(readPlan(session)).toEqual({ turn: 5, note: 'Let the closure be felt.', items: [{ text: 'The guild closes the harbor.', overturnedBy: 'the harbor master is won over', triggers: ['dusk'], threads: [] }] })
+    expect(readPlan(session)).toEqual({ turn: 5, note: 'Let the closure be felt.', items: [{ text: 'The guild closes the harbor.', overturnedBy: 'the harbor master is won over', triggers: ['dusk'], threads: [], goals: [] }] })
     expect(session.triggers.getByKey('dusk')).toMatchObject({ origin: 'story', status: 'dormant', createdTurn: 5 })
     expect(asked[0]!.prompt).toContain('There is no plan yet: make one.')
     expect(asked[0]!.prompt).toContain('The story heads toward the harbor.')
@@ -147,7 +147,7 @@ describe('a plan item that rests on threads', () => {
   it('is told by code to have lost its ground once every thread it cites is settled or gone, and not before', () => {
     const open = session.threads.open('Who closes the harbor?', 1)
     const other = session.threads.open('Where is the key?', 1)
-    const item = { text: 'The guild closes the harbor.', overturnedBy: '', triggers: [], threads: [open.id, other.id] }
+    const item = { text: 'The guild closes the harbor.', overturnedBy: '', triggers: [], threads: [open.id, other.id], goals: [] }
     expect(groundLost(session as never, item)).toBeUndefined()
     session.threads.resolve(open.id, 3)
     expect(groundLost(session as never, item)).toBeUndefined()
@@ -155,6 +155,18 @@ describe('a plan item that rests on threads', () => {
     expect(groundLost(session as never, item)).toContain('settled')
     expect(groundLost(session as never, { ...item, threads: [999] })).toContain('settled')
     expect(groundLost(session as never, { ...item, threads: [] })).toBeUndefined()
+  })
+
+  it('is told to have lost its ground only when the organisations\' goals it cites are over as well as its threads', () => {
+    const faction = session.factions.add({ sourceId: 'guild', name: 'The guild', aliases: [], summary: '', description: '', values: [], structure: '' })
+    const goal = session.factionIntents.add(faction.id, { type: 'agenda', name: 'Close the harbor', description: '', status: 'active', horizon: 'day', priority: 0.5, urgency: 0.5, plan: [], openThreads: [], constraints: [] })
+    const thread = session.threads.open('Who closes the harbor?', 1)
+    const item = { text: 'The guild closes the harbor.', overturnedBy: '', triggers: [], threads: [thread.id], goals: [goal.id] }
+    session.threads.resolve(thread.id, 3)
+    expect(groundLost(session as never, item)).toBeUndefined()
+    session.factionIntents.update(goal.id, { status: 'completed' })
+    expect(groundLost(session as never, item)).toMatch(/thread \d+, goal \d+/)
+    expect(groundLost(session as never, { ...item, goals: [], threads: [] })).toBeUndefined()
   })
 
   it('keeps the threads an item cites, drops ids that are not threads, and reads old plans without any', () => {

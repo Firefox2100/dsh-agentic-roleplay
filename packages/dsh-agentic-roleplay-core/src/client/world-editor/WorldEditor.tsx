@@ -10,6 +10,7 @@ import { PlotsPanel } from './PlotsPanel.tsx'
 import { PacksPanel } from './PacksPanel.tsx'
 import { CheckpointsPanel } from './CheckpointsPanel.tsx'
 import { TriggersPanel } from './TriggersPanel.tsx'
+import { HistoryPanel } from './HistoryPanel.tsx'
 import { ClaimsPanel } from './ClaimsPanel.tsx'
 import { InfoPanel } from './InfoPanel.tsx'
 import { PromptsPanel } from './PromptsPanel.tsx'
@@ -49,6 +50,7 @@ const SECTIONS = [
   { id: 'triggers', label: 'trig_title', built: true },
   { id: 'relations', label: 'relationships', built: true },
   { id: 'claims', label: 'cl_title', built: true, story: true },
+  { id: 'history', label: 'hi_title', built: true, story: true },
   { id: 'routines', label: 'sectionRoutines', built: true, ownFiles: true },
   { id: 'calendar', label: 'sectionCalendar', built: true, ownFiles: true },
   { id: 'variables', label: 'sectionVariables', built: true, ownFiles: true },
@@ -138,6 +140,7 @@ export function WorldEditor({ t, source, notEditable, only, warnNoPlayable = tru
         {section === 'plots' && <PlotsPanel t={t} world={load.world} source={source} onChanged={changed} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
         {section === 'triggers' && <TriggersPanel t={t} world={load.world} source={source} onChanged={changed} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
         {section === 'claims' && source.claims !== undefined && <ClaimsPanel t={t} api={source.claims} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
+        {section === 'history' && source.history !== undefined && <HistoryPanel t={t} api={source.history} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
         {section === 'relations' && <RelationsPanel t={t} world={load.world} source={source} onChanged={changed} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { API_PREFIX } from '../../shared/worlds.ts'
 import type { EditorClaims } from '../../shared/claims.ts'
+import type { EditorHistory } from '../../shared/history.ts'
 import { answer, listVoices, post, postFile, put, type WorldSource } from '../world-editor/source.ts'
 
 async function claimsAnswer(response: Response): Promise<EditorClaims> {
@@ -12,6 +13,13 @@ export function sessionSource(session: string): WorldSource {
   const id = encodeURIComponent(session)
   return {
     gallery: { kind: 'sessions', id: session },
+    history: {
+      read: async (signal) => {
+        const response = await fetch(`${API_PREFIX}/sessions/world/history?id=${id}`, { credentials: 'same-origin', signal })
+        if (!response.ok) throw new Error(`${response.status} ${response.statusText}`.trim())
+        return await response.json() as EditorHistory
+      },
+    },
     claims: {
       list: async signal => await claimsAnswer(await fetch(`${API_PREFIX}/sessions/world/claims?id=${id}`, { credentials: 'same-origin', signal })),
       setStatus: async (claim, status, signal) => await claimsAnswer(await fetch(`${API_PREFIX}/sessions/world/claims/status?id=${id}&claim=${claim}`, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status }), signal })),

@@ -216,6 +216,8 @@ export interface ChatSettings {
     reflection: DecisionMode
     /** Whether the narration is checked for speaking, acting or thinking for the player's character beyond what the player wrote, and by whom; `hybrid` by default, which asks only while a decision model is selected. A narration that fails is sent back to the game master (at most twice, then it is delivered as it is). */
     agency: GateMode
+    /** Whether the narration states something that happened which the turn's rounds do not record. */
+    ledger: GateMode
     /** Whether the output is checked for stepping out of the story (a refusal, a warning, a disclaimer, a remark to the player), and by whom; `hybrid` by default, which asks only while a decision model is selected. */
     refusal: GateMode
     /** Whether the situation the game master gives the characters is checked for the private thoughts of the player's character and for anything the characters have no way of knowing, and by whom; `hybrid` by default, which asks only while a decision model is selected. A situation that fails is sent back to the game master once. Names a character does not know are always checked, by code. */
@@ -373,7 +375,7 @@ export const SETTINGS_SPEC = {
   reflection: { auto: flag(true), everyTurns: integer(0, 500, 20), onSceneChange: flag(true), sceneDays: integer(0, 365, 1), minTurns: integer(1, 100, 5), perRun: integer(1, 6, 3), minNew: integer(1, 50, 4) },
   models: { characters: text(200, ''), background: text(200, ''), records: text(200, ''), suggestions: text(200, ''), authoring: text(200, '') },
   triggers: { enabled: flag(true), maxFires: integer(1, 10, 3), beatTurns: integer(1, 20, 3), cueTurns: integer(1, 20, 2), judgedPerTurn: integer(0, 5, 2) },
-  decisions: { triggers: choice(DECISION_MODES, 'hybrid'), reflection: choice(DECISION_MODES, 'llm'), agency: choice(GATE_MODES, 'off'), refusal: choice(GATE_MODES, 'off'), situation: choice(GATE_MODES, 'hybrid'), repeats: choice(REPEAT_MODES, 'off'), repeatTurns: integer(1, 30, 6), repeatChars: integer(6, 60, 12), repeatThreshold: ratio(0.1, 0.95, 0.7), situationThreshold: ratio(0.1, 0.95, 0.3), rules: choice(EXTRA_MODES, 'off'), secrets: choice(EXTRA_MODES, 'off'), hooks: choice(EXTRA_MODES, 'off'), messages: choice(EXTRA_MODES, 'off'), errands: choice(EXTRA_MODES, 'on'), variables: choice(GATE_MODES, 'llm'), reuse: choice(EXTRA_MODES, 'off'), gateThreshold: ratio(0.1, 0.95, 0.5), reuseThreshold: ratio(0.1, 0.95, 0.85), confidence: ratio(0, 1, 0.7) },
+  decisions: { triggers: choice(DECISION_MODES, 'hybrid'), reflection: choice(DECISION_MODES, 'llm'), agency: choice(GATE_MODES, 'off'), refusal: choice(GATE_MODES, 'off'), ledger: choice(GATE_MODES, 'off'), situation: choice(GATE_MODES, 'hybrid'), repeats: choice(REPEAT_MODES, 'off'), repeatTurns: integer(1, 30, 6), repeatChars: integer(6, 60, 12), repeatThreshold: ratio(0.1, 0.95, 0.7), situationThreshold: ratio(0.1, 0.95, 0.3), rules: choice(EXTRA_MODES, 'off'), secrets: choice(EXTRA_MODES, 'off'), hooks: choice(EXTRA_MODES, 'off'), messages: choice(EXTRA_MODES, 'off'), errands: choice(EXTRA_MODES, 'on'), variables: choice(GATE_MODES, 'llm'), reuse: choice(EXTRA_MODES, 'off'), gateThreshold: ratio(0.1, 0.95, 0.5), reuseThreshold: ratio(0.1, 0.95, 0.85), confidence: ratio(0, 1, 0.7) },
   interface: { pack: text(60, '') },
   rewind: { keepSnapshots: integer(0, 500, 30), rolls: choice(['reroll', 'keep'], 'reroll') },
   rules: { own: text(MAX_OWN_RULES, '') },

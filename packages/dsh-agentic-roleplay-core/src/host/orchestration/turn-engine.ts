@@ -980,7 +980,7 @@ export class TurnEngine {
     const playing = state.cast.find(member => member.character.control === 'player')?.character
     const player = playing?.name ?? ''
     const secrets = playing === undefined || state.secretsFound === true || store.settings().decisions.secrets === 'off' ? [] : hiddenFrom(store.story, playing.id, passage)
-    const findings = await this.boundaries().outputGate.check({ chat: owner.chat, turn: owner.turn, store, input: state.input ?? '', player, narration, passage, secrets }, state.cancel.signal)
+    const findings = await this.boundaries().outputGate.check({ chat: owner.chat, turn: owner.turn, store, input: state.input ?? '', player, narration, passage, secrets, ledger: store.settings().decisions.ledger === 'off' ? '' : ledgerOf(store, owner.turn) }, state.cancel.signal)
     if (findings.length === 0) return
     if (findings.some(finding => finding.gate === 'secrets')) state.secretsFound = true
     state.refused += 1
@@ -1025,4 +1025,9 @@ export class TurnEngine {
     if (run !== undefined) this.offSceneIfDue(owner, state, run)
     return output
   }
+}
+
+/** What the rounds of a turn recorded as happening: one line for each thing a character did and each line it said, as the records hold them. */
+export function ledgerOf(store: TurnStore, turn: number): string {
+  return store.story.events.list().filter(event => event.turn === turn).map(event => `- ${event.text}`).join('\n')
 }

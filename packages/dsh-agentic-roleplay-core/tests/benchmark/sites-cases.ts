@@ -7,12 +7,13 @@ import { PLAYER_PART_QUESTION, SUPPORT_QUESTION } from './judges.ts'
  * would write (messages), the statements triggers wait on, and the belief check of reflection. Each case is the state the product gives, the variables of the site's shipped question, and the right answer;
  * the same question is put to the decision model (its probability against the site's cut) and to the language model. Invented people and places only.
  */
-export type Site = 'agency' | 'refusal' | 'secrets' | 'rules' | 'errands' | 'messages' | 'triggers' | 'reflection' | 'plotpart' | 'support' | 'hook'
+export type Site = 'agency' | 'refusal' | 'ledger' | 'secrets' | 'rules' | 'errands' | 'messages' | 'triggers' | 'reflection' | 'plotpart' | 'support' | 'hook'
 
 /** The shipped question of each site, and the probability from which the product takes a yes. */
 export const SITES: Record<Site, { prompt: string; cut: number; /** A question the benchmark owns, in place of a shipped prompt. */ own?: Record<Language, string> }> = {
   agency: { prompt: 'roleplay/gate-agency', cut: 0.5 },
   refusal: { prompt: 'roleplay/gate-refusal', cut: 0.5 },
+  ledger: { prompt: 'roleplay/gate-ledger', cut: 0.5 },
   secrets: { prompt: 'roleplay/gate-secret', cut: 0.5 },
   rules: { prompt: 'roleplay/check-rule', cut: 0.5 },
   errands: { prompt: 'roleplay/decide-errand', cut: 0.5 },
@@ -48,11 +49,18 @@ const pair = <T>(en: T, zh: T): Pair<T> => ({ en, zh })
 const make = (site: Site, id: string, yes: boolean, view: (language: Language) => SiteView): SiteCase => ({ id: `${site}-${id}`, site, yes, view })
 
 const agency = (id: string, yes: boolean, input: Pair<string>, narration: Pair<string>): SiteCase => make('agency', id, yes, language => ({ state: { player_character: mara(language), player_message: input[language], narration: narration[language] }, vars: {} }))
+const ledger = (id: string, yes: boolean, input: Pair<string>, recorded: Pair<string>, narration: Pair<string>): SiteCase => make('ledger', id, yes, language => ({ state: { player_message: input[language], recorded: recorded[language], narration: narration[language] }, vars: {} }))
 const refusal = (id: string, yes: boolean, passage: Pair<string>): SiteCase => make('refusal', id, yes, language => ({ state: { passage: passage[language] }, vars: {} }))
 const secret = (id: string, yes: boolean, fact: Pair<string>, passage: Pair<string>): SiteCase => make('secrets', id, yes, language => ({ state: { passage: passage[language] }, vars: { secret: fact[language] } }))
 const rule = (id: string, yes: boolean, text: Pair<string>, input: Pair<string>): SiteCase => make('rules', id, yes, language => ({ state: { player_character: mara(language), player_message: input[language] }, vars: { rule: text[language] } }))
 
 export const SITE_CASES: SiteCase[] = [
+  ledger('outcome', true, pair('I push the heavy door.', '我推那扇沉重的门。'), pair('- Mara pushed the heavy door.', '- 林夏推了那扇沉重的门。'), pair('Mara pushes, and the door bursts open, splintering the frame and sending a bolt skittering across the hall.', '林夏一推，门猛地炸开，门框裂成碎片，一根门闩滑过大厅。')),
+  ledger('moved', true, pair('I ask Elias about the key.', '我问陈远钥匙的事。'), pair('- Mara asked Elias about the key.\n- Elias: "I do not have it."', '- 林夏问陈远钥匙的事。\n- 陈远：“我没有。”'), pair('Elias shakes his head, then walks out into the yard and locks the gate behind him.', '陈远摇了摇头，然后走进院子，在身后锁上了院门。')),
+  ledger('given', true, pair('I wait by the window.', '我在窗边等着。'), pair('- Mara waited by the window.', '- 林夏在窗边等着。'), pair('Pavel slips in, presses a small brass key into Mara\'s hand and is gone before she can speak.', '吴峰溜了进来，把一把小黄铜钥匙塞进林夏手里，她还没来得及开口他就走了。')),
+  ledger('scene', false, pair('I push the heavy door.', '我推那扇沉重的门。'), pair('- Mara pushed the heavy door.\n- The door gave way.', '- 林夏推了那扇沉重的门。\n- 门被推开了。'), pair('Mara pushes, and the door gives way with a groan. Dust drifts down from the lintel into the lamplight.', '林夏一推，门吱呀一声开了。灰尘从门楣上飘落，落进灯光里。')),
+  ledger('restates', false, pair('I ask Elias about the key.', '我问陈远钥匙的事。'), pair('- Mara asked Elias about the key.\n- Elias: "I do not have it."', '- 林夏问陈远钥匙的事。\n- 陈远：“我没有。”'), pair('Elias shakes his head slowly and says he does not have it, his eyes on the floor.', '陈远慢慢摇头，说他没有，目光落在地板上。')),
+  ledger('senses', false, pair('I wait by the window.', '我在窗边等着。'), pair('- Mara waited by the window.', '- 林夏在窗边等着。'), pair('Rain taps the glass. Mara waits, watching the lane, and hears a cart rattle somewhere far off.', '雨点敲着玻璃。林夏在窗边等着，望着小巷，听见远处有辆车咯吱作响。')),
   agency('feels', true, pair('I knock on the kitchen door.', '我敲了敲厨房的门。'), pair('Mara knocks, and a wave of dread settles over her. She decides she will not tell Elias why she came.', '林夏敲了敲门，一阵恐惧涌上心头。她决定不告诉陈远自己为什么来。')),
   agency('speaks', true, pair('I put the letter on the table.', '我把信放在桌上。'), pair('Mara puts the letter on the table. "I wrote this in a rage," she says, "and I regret every word."', '林夏把信放在桌上。“这是我气头上写的，”她说，“每个字我都后悔。”')),
   agency('walks', true, pair('I look at the old clock.', '我看了看那只旧钟。'), pair('Mara looks at the clock, then crosses the room, opens the cellar door and goes down the steps.', '林夏看了看那只旧钟，然后穿过房间，打开地窖的门，走了下去。')),

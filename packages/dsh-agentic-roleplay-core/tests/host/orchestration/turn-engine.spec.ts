@@ -2189,3 +2189,13 @@ describe('sleepers and the days of the characters', () => {
     expect(bobsUpdate).not.toHaveProperty('hold')
   })
 })
+
+describe('the ledger of a turn', () => {
+  it('lists what the rounds of the turn recorded, one line each, and nothing of other turns', async () => {
+    const { ledgerOf } = await import('../../../src/host/orchestration/turn-engine.ts')
+    store.story.edit({ turn: 1, events: [{ turn: 1, round: 1, text: 'Earlier, Alice left.', importance: 2, perceivedBy: [] }] })
+    store.story.edit({ turn: 2, events: [{ turn: 2, round: 1, text: 'Alice opened the door.', importance: 2, perceivedBy: [] }, { turn: 2, round: 1, text: 'Alice: "Come in."', importance: 2, perceivedBy: [] }] })
+    expect(ledgerOf(store as never, 2)).toBe('- Alice opened the door.\n- Alice: "Come in."')
+    expect(ledgerOf(store as never, 9)).toBe('')
+  })
+})

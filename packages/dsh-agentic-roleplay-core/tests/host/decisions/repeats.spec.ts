@@ -38,7 +38,7 @@ beforeEach(() => {
 
 const RAIN = 'The rain outside shows no sign of stopping.'
 const job = (mode: RepeatMode, narration = `${RAIN} Mira looks up from her cup.`): GateJob => ({
-  chat: 'c', turn: 5, input: 'I wait.', player: 'Arthur', narration, passage: narration, secrets: [],
+  chat: 'c', turn: 5, input: 'I wait.', player: 'Arthur', ledger: '', narration, passage: narration, secrets: [],
   store: {
     settings: () => ({ ...DEFAULT_SETTINGS, decisions: { ...DEFAULT_SETTINGS.decisions, repeats: mode } }),
     text: (id: string, variables?: Record<string, string>) => `wording of ${id} for ${variables?.sentence ?? ''}`,
