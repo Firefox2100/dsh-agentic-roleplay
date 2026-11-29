@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button } from '../ui/Button.tsx'
 import { Tag } from '../ui/Tag.tsx'
 import type { EditorClaim, EditorClaims } from '../../shared/claims.ts'
+import { arrange, CLAIM_FILTERS, firstFilter, isDecisive, type ClaimFilter } from './claims-arrange.ts'
 import type { Translate } from './WorldEditor.tsx'
 import type { ClaimsApi } from './source.ts'
 import css from './CharactersPanel.module.css'
@@ -20,6 +21,8 @@ export function ClaimsPanel({ t, api, actions }: { t: Translate; api: ClaimsApi;
   const [failure, setFailure] = useState<string>()
   const [removing, setRemoving] = useState<number>()
   const [busy, setBusy] = useState(false)
+  const [filter, setFilter] = useState<ClaimFilter | undefined>()
+  const [bulk, setBulk] = useState(false)
 
   useEffect(() => {
     const abort = new AbortController()
@@ -42,6 +45,16 @@ export function ClaimsPanel({ t, api, actions }: { t: Translate; api: ClaimsApi;
   if (state.status === 'loading') return <p className={css.message}>{t('editorLoading')}</p>
   if (state.status === 'failed') return <p className={css.error} role="alert">{t('editorLoadFailed', { message: state.message })}</p>
   const { claims, questions } = state.data
+  const shown = filter ?? firstFilter(claims)
+  const decisive = claims.filter(isDecisive)
+  const settleDecisive = (): void => {
+    setBulk(false)
+    setFailure(undefined)
+    setBusy(true)
+    const ids = decisive.map(claim => claim.id)
+    const run = async (): Promise<EditorClaims> => { let last: EditorClaims = state.data; for (const id of ids) last = await api.setStatus(id, 'confirmed', new AbortController().signal); return last }
+    run().then((data) => { setState({ status: 'ready', data }); setBusy(false) }, (error: unknown) => { setFailure(t('cl_failed', { message: error instanceof Error ? error.message : String(error) })); setBusy(false) })
+  }
   const nameOf = (id: number): string => claims.find(claim => claim.id === id)?.text ?? String(id)
   const standing = (claim: EditorClaim): string => (isVerdict(claim.verdict) ? t(`cl_v_${claim.verdict}`) : claim.verdict)
   return (
@@ -52,7 +65,16 @@ export function ClaimsPanel({ t, api, actions }: { t: Translate; api: ClaimsApi;
           <p>{t('cl_help')}</p>
           {failure !== undefined && <p className={css.error} role="alert">{failure}</p>}
           {claims.length === 0 && <p>{t('cl_none')}</p>}
-          {claims.map(claim => (
+          {claims.length > 0 && (
+            <p data-testid="roleplay-claims-filter">
+              {CLAIM_FILTERS.map(name => <Button key={name} size="sm" variant={shown === name ? 'primary' : 'ghost'} onClick={() => { setFilter(name) }}>{t(`cl_f_${name}`, { n: arrange(claims, name).length })}</Button>)}{' '}
+              {decisive.length > 0 && (bulk
+                ? <><Button variant="primary" size="sm" disabled={busy} onClick={settleDecisive}>{t('cl_bulkConfirm', { n: decisive.length })}</Button> <Button variant="ghost" size="sm" onClick={() => { setBulk(false) }}>{t('cl_cancel')}</Button></>
+                : <Button size="sm" disabled={busy} title={t('cl_bulkHint')} onClick={() => { setBulk(true) }}>{t('cl_bulk', { n: decisive.length })}</Button>)}
+            </p>
+          )}
+          {claims.length > 0 && arrange(claims, shown).length === 0 && <p>{t('cl_noneHere')}</p>}
+          {arrange(claims, shown).map(claim => (
             <section key={claim.id} className={css.section} data-testid={`roleplay-claim-${claim.id}`}>
               <h3 className={css.sectionTitle}>{claim.text} <Tag>{claim.status === 'proposed' ? t('cl_proposed') : t('cl_confirmed')}</Tag></h3>
               <p>{[claim.by === null ? undefined : t('cl_by', { name: claim.by }), claim.assertedIn === null ? t('cl_fromStart') : t('cl_madeIn', { text: claim.assertedIn.text })].filter(Boolean).join(' · ')}</p>
