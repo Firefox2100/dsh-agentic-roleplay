@@ -142,10 +142,10 @@ describe('a claim written twice', () => {
 
 describe('the edit schema when another step writes the claims', () => {
   it('leaves out claims and rival sets and keeps the links', () => {
-    const schema = recordsEditSchema({ claimsElsewhere: true }).properties
+    const schema = recordsEditSchema({ claimsElsewhere: true }).properties ?? {}
     expect(Object.keys(schema)).not.toContain('claims')
     expect(Object.keys(schema)).not.toContain('claim_questions')
     expect(Object.keys(schema)).toEqual(expect.arrayContaining(['claim_links', 'claim_unlinks', 'claim_retractions']))
-    expect(Object.keys(recordsEditSchema().properties)).toContain('claims')
+    expect(Object.keys(recordsEditSchema().properties ?? {})).toContain('claims')
   })
 })
