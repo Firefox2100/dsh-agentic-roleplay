@@ -197,8 +197,9 @@ function remembered(memories: readonly Recalled[], tr: Translate, now?: number):
   return memories.map((memory) => {
     const clarity = memory.clarity === 'clear' ? [] : [memory.clarity === 'faded' ? tr('the details are fuzzy') : tr('you barely remember')]
     const sure = memory.confidence === 'sure' ? [tr('you are sure of it')] : memory.confidence === 'doubtful' ? [tr('you doubt it')] : []
+    const way = memory.mode === 'heard' ? [tr('you heard of it, you did not see it')] : memory.mode === 'told' ? [tr('you were told of it')] : memory.mode === 'inferred' ? [tr('you worked it out, you did not see it')] : []
     const against = memory.disputed === true ? [tr('something you have seen since speaks against it')] : []
-    const how = [age(memory.at, now, tr), ...clarity, ...sure, ...against, ...(memory.linked === true ? [tr('it comes to mind with the rest')] : [])]
+    const how = [age(memory.at, now, tr), ...way, ...clarity, ...sure, ...against, ...(memory.linked === true ? [tr('it comes to mind with the rest')] : [])]
     return `- (${how.join(tr(', '))}) ${memory.text}`
   }).join('\n')
 }

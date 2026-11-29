@@ -687,6 +687,77 @@ export const MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 14,
+    sql: `
+      -- rows that name an item, a way or a piece of lore by kind and id have no foreign key; removals left some behind, and nothing reads them
+      DELETE FROM variable_values WHERE subject = 'character' AND subject_id NOT IN (SELECT id FROM characters);
+      DELETE FROM visual_identities WHERE subject_kind = 'character' AND subject_id NOT IN (SELECT id FROM characters);
+      DELETE FROM lore_subjects WHERE subject_kind = 'character' AND subject_id NOT IN (SELECT id FROM characters);
+      DELETE FROM consolidation_items WHERE kind = 'character' AND subject_id NOT IN (SELECT id FROM characters);
+      DELETE FROM variable_values WHERE subject = 'location' AND subject_id NOT IN (SELECT id FROM locations);
+      DELETE FROM visual_identities WHERE subject_kind = 'location' AND subject_id NOT IN (SELECT id FROM locations);
+      DELETE FROM lore_subjects WHERE subject_kind = 'location' AND subject_id NOT IN (SELECT id FROM locations);
+      DELETE FROM consolidation_items WHERE kind = 'location' AND subject_id NOT IN (SELECT id FROM locations);
+      DELETE FROM variable_values WHERE subject = 'item' AND subject_id NOT IN (SELECT id FROM items);
+      DELETE FROM visual_identities WHERE subject_kind = 'item' AND subject_id NOT IN (SELECT id FROM items);
+      DELETE FROM lore_subjects WHERE subject_kind = 'item' AND subject_id NOT IN (SELECT id FROM items);
+      DELETE FROM consolidation_items WHERE kind = 'item' AND subject_id NOT IN (SELECT id FROM items);
+      DELETE FROM entity_knowledge WHERE subject_kind = 'location' AND subject_id NOT IN (SELECT id FROM locations);
+      DELETE FROM entity_knowledge WHERE subject_kind = 'item' AND subject_id NOT IN (SELECT id FROM items);
+      DELETE FROM entity_knowledge WHERE subject_kind = 'exit' AND subject_id NOT IN (SELECT id FROM exits);
+      DELETE FROM entity_knowledge WHERE subject_kind = 'lore' AND subject_id NOT IN (SELECT id FROM lore);
+      DELETE FROM lore_subjects WHERE subject_kind = 'lore' AND subject_id NOT IN (SELECT id FROM lore);
+      DELETE FROM lore_subjects WHERE subject_kind = 'faction' AND subject_id NOT IN (SELECT id FROM factions);
+      DELETE FROM openers WHERE target_kind = 'item' AND target_id NOT IN (SELECT id FROM items);
+      DELETE FROM openers WHERE target_kind = 'exit' AND target_id NOT IN (SELECT id FROM exits);
+    `,
+  },
+  {
+    version: 15,
+    sql: `
+      ALTER TABLE story_threads ADD COLUMN opened_event_id INTEGER REFERENCES events (id) ON DELETE SET NULL;
+      ALTER TABLE story_threads ADD COLUMN resolved_event_id INTEGER REFERENCES events (id) ON DELETE SET NULL;
+      ALTER TABLE entity_knowledge ADD COLUMN source_event_id INTEGER REFERENCES events (id) ON DELETE SET NULL;
+      CREATE TABLE relationship_log (
+        id INTEGER PRIMARY KEY,
+        from_id INTEGER NOT NULL REFERENCES characters (id) ON DELETE CASCADE,
+        to_id INTEGER NOT NULL REFERENCES characters (id) ON DELETE CASCADE,
+        turn INTEGER NOT NULL,
+        label TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        familiarity REAL NOT NULL,
+        trust REAL NOT NULL,
+        affinity REAL NOT NULL,
+        tension REAL NOT NULL,
+        event_id INTEGER REFERENCES events (id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX relationship_log_pair ON relationship_log (from_id, to_id, id);
+      INSERT INTO relationship_log (from_id, to_id, turn, label, summary, familiarity, trust, affinity, tension, created_at)
+        SELECT from_id, to_id, updated_turn, label, summary, familiarity, trust, affinity, tension, created_at FROM relationships;
+    `,
+  },
+  {
+    version: 16,
+    sql: `
+      CREATE TABLE memory_history (
+        id INTEGER PRIMARY KEY,
+        memory_id INTEGER REFERENCES memories (id) ON DELETE SET NULL,
+        character_id INTEGER NOT NULL REFERENCES characters (id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('belief', 'relationship', 'knowledge')),
+        text TEXT NOT NULL,
+        about TEXT NOT NULL DEFAULT '[]',
+        importance INTEGER NOT NULL,
+        confidence TEXT NOT NULL,
+        formed_turn INTEGER NOT NULL,
+        ended_turn INTEGER,
+        how TEXT NOT NULL CHECK (how IN ('revised', 'retracted')),
+        created_at TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX memory_history_character ON memory_history (character_id, id);
+    `,
+  },
 ]
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

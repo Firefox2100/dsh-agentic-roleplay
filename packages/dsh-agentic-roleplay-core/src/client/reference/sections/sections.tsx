@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { ReferenceClaim, ReferencePerson, ReferencePlace, ReferenceProfile, ReferenceQuest, ReferenceStatus, ReferenceThing } from '../../../shared/reference.ts'
+import type { ReferenceClaim, ReferenceNews, ReferencePerson, ReferencePlace, ReferenceProfile, ReferenceQuest, ReferenceStatus, ReferenceThing } from '../../../shared/reference.ts'
 import { useReference } from '../use-reference.ts'
 import type {} from '../slot-contract.ts'
 import { Page, type Shown } from './Page.tsx'
@@ -147,6 +147,29 @@ export function ClaimsPage({ t, sessionId, visible }: SectionProps): ReactNode {
                   {claim.by !== undefined && <span className={css.sub}>{t('claimBy', { name: claim.by })}</span>}
                 </div>
                 <p className={css.meta}>{t(words[claim.standing])}</p>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Page>
+  )
+}
+
+/** What happened out of sight that the player's character has come to know of, in its own version and with how it came to know. */
+export function NewsPage({ t, sessionId, visible }: SectionProps): ReactNode {
+  const { reading } = useReference(sessionId, 'news', visible)
+  const how = { told: 'newsTold', inferred: 'newsInferred' } as const
+  return (
+    <Page<ReferenceNews> reading={reading} className={css.message ?? ''} loading={t('loading')} failed={message => t('failed', { message })} empty={t('noNews')}>
+      {news => (
+        <>
+          <p className={css.meta}>{t('newsHint')}</p>
+          <ul className={css.list}>
+            {news.map((entry, index) => (
+              <li key={`${index}-${entry.text}`} className={css.entry}>
+                <div className={css.head}><span className={css.name}>{entry.text}</span></div>
+                <p className={css.meta}>{t(how[entry.how])}</p>
               </li>
             ))}
           </ul>

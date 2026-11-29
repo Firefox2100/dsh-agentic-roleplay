@@ -1,0 +1,139 @@
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
+import { InvalidEditError, type RecordsEdit } from '@dsh-agentic-roleplay/state'
+import { estimateAnswer } from '../agents/budget.ts'
+import { childModel, childSampling, childTrace, runChild } from '../agents/child.ts'
+import { promptFor } from '../prompts/access.ts'
+import type { CommitEntry, CommitJob, RoundRecord } from './boundaries.ts'
+
+/** The most claims already recorded that the step is shown, the latest. */
+export const CLAIMS_SHOWN = 12
+/** The most new claims one run may add: a stretch of talk holds a few theories, not a dozen. */
+export const MAX_NEW_CLAIMS = 6
+const MAX_CLAIM_CHARS = 300
+
+export const CLAIMS_RESULT: ObjectJsonSchema = {
+  type: 'object',
+  properties: {
+    claims: {
+      type: 'array',
+      description: 'The new claims in the lines, each with the number of the line it comes from. Empty when there are none.',
+      items: {
+        type: 'object',
+        properties: {
+          line: { type: 'integer', description: 'The number of the line the claim is made in.' },
+          text: { type: 'string', description: 'The claim as one short statement about the world, the way the speaker means it.' },
+        },
+        required: ['line', 'text'],
+        additionalProperties: false,
+      },
+    },
+    rivals: {
+      type: 'array',
+      description: 'Sets of two to four claims that are rival answers to one question and cannot all be true. Empty when there are none.',
+      items: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'The question they answer.' },
+          claims: { type: 'array', items: { type: 'string' }, description: 'The recorded claims by their numbers, and the new ones as n1, n2 in the order you listed them.' },
+        },
+        required: ['text', 'claims'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['claims', 'rivals'],
+  additionalProperties: false,
+}
+
+export interface SpokenLine {
+  /** Its number in the list the step is shown. */
+  number: number
+  round: RoundRecord
+  entry: CommitEntry
+}
+
+export interface ClaimsAnswer {
+  claims?: { line: number; text: string }[]
+  rivals?: { text: string; claims: string[] }[]
+}
+
+/** What the characters said aloud in the rounds, numbered: all the step reads of the story. */
+export function spokenLines(job: CommitJob): SpokenLine[] {
+  const lines: SpokenLine[] = []
+  for (const round of job.rounds) for (const entry of round.entries) if (entry.spoken && (entry.utterance ?? '').trim() !== '') lines.push({ number: lines.length + 1, round, entry })
+  return lines
+}
+
+/** The words without the quotation marks a line may arrive wrapped in, so that the step is shown them once. */
+const unquoted = (text: string): string => text.trim().replace(/^["“”「『«‘]+|["“”」』»’]+$/gu, '')
+
+export function claimsBrief(job: CommitJob, lines: readonly SpokenLine[]): string {
+  const so_far = job.store.story.records({ only: ['claims'] }).claims.slice(-CLAIMS_SHOWN)
+  return [
+    'What was said:',
+    ...lines.map(line => `${line.number}. ${line.entry.name}: "${unquoted(line.entry.utterance ?? '')}"`),
+    '',
+    'Claims already recorded:',
+    ...(so_far.length === 0 ? ['- none'] : so_far.map(claim => `- ${claim.id}, ${claim.by ?? 'nobody in particular'}: ${claim.text}`)),
+  ].join('\n')
+}
+
+/**
+ * Turns the step's answer into proposed claims: the speaker and the event the claim is made in come from the line it names, never from the model, and a claim the story refuses (the same words by the
+ * same person, say) is left out alone. Rival sets are made last, from the recorded claims and the new ones. Returns what was written and what was left out, with the reason.
+ */
+export function applyClaims(job: CommitJob, lines: readonly SpokenLine[], answer: ClaimsAnswer): { claims: number[]; rivals: number; left: string[] } {
+  const story = job.store.story
+  const left: string[] = []
+  const made: (number | undefined)[] = []
+  for (const claim of (answer.claims ?? []).slice(0, MAX_NEW_CLAIMS)) {
+    const text = String(claim.text ?? '').trim().slice(0, MAX_CLAIM_CHARS)
+    const line = lines.find(candidate => candidate.number === claim.line)
+    if (text === '' || line === undefined) { made.push(undefined); left.push(line === undefined ? `line ${String(claim.line)} is not one of the lines` : 'a claim without words'); continue }
+    const said = `${line.entry.name}: "${line.entry.utterance}"`
+    const event = story.records({ rounds: [{ turn: line.round.turn, round: line.round.round }], only: ['events'] }).events.find(candidate => candidate.text === said)
+    if (event === undefined) { made.push(undefined); left.push(`the words of line ${line.number} are not recorded yet`); continue }
+    try {
+      const result = story.edit({ turn: line.round.turn, claims: [{ text, byCharacter: line.entry.character, assertedIn: event.id }] } satisfies RecordsEdit)
+      made.push(result.claimIds?.[0])
+    } catch (error) {
+      made.push(undefined)
+      left.push(error instanceof InvalidEditError ? error.problems.join('; ') : error instanceof Error ? error.message : String(error))
+    }
+  }
+  let rivals = 0
+  const turn = Math.max(...job.rounds.map(round => round.turn))
+  const known = new Set(story.claims.list().map(claim => claim.id))
+  for (const set of answer.rivals ?? []) {
+    const ids = [...new Set(set.claims.map((reference) => {
+      const fresh = /^n(\d+)$/i.exec(reference.trim())
+      return fresh === null ? Number(reference.trim().replace(/^#/, '')) : made[Number(fresh[1]) - 1]
+    }).filter((id): id is number => typeof id === 'number' && known.has(id)))]
+    if (ids.length < 2 || ids.length > 4 || String(set.text ?? '').trim() === '') { left.push('a rival set that does not name two to four recorded claims'); continue }
+    try { story.edit({ turn, claimQuestions: [{ text: set.text.trim(), rivals: ids }] } satisfies RecordsEdit); rivals += 1 } catch (error) {
+      left.push(error instanceof InvalidEditError ? error.problems.join('; ') : error instanceof Error ? error.message : String(error))
+    }
+  }
+  return { claims: made.filter((id): id is number => id !== undefined), rivals, left }
+}
+
+/**
+ * The step that finds the claims people make, run after a round with spoken lines and before the keeper: it reads only what was said and the claims so far, and proposes what is new. It never settles a
+ * claim and never links evidence; a failure leaves the records as they were.
+ */
+export async function runClaimsPass(job: CommitJob, parent: Agent, signal: AbortSignal): Promise<{ claims: number[]; rivals: number; left: string[] }> {
+  const lines = spokenLines(job)
+  if (lines.length === 0) return { claims: [], rivals: 0, left: [] }
+  const settings = job.store.settings()
+  const language = settings.prompts.language
+  const answer = await runChild<ClaimsAnswer>({
+    parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimateAnswer([MAX_CLAIM_CHARS, ...Array.from({ length: MAX_NEW_CLAIMS }, () => MAX_CLAIM_CHARS)], language)), ...childModel(settings, 'records'),
+    trace: childTrace(job.store, 'records', 'claims'),
+    persona: promptFor(parent, 'roleplay/claims-pass', language),
+    prompt: claimsBrief(job, lines),
+    result: CLAIMS_RESULT,
+    maxCalls: 3,
+  })
+  return applyClaims(job, lines, answer)
+}

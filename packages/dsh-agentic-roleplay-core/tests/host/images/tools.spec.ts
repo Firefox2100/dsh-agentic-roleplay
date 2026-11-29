@@ -7,7 +7,7 @@ import { createSessionStore, type NewCharacter } from '@dsh-agentic-roleplay/sta
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { shippedPromptsDirectory } from '../../../src/host/prompts/library.ts'
-import { imageTools } from '../../../src/host/images/tools.ts'
+import { imageTools, storySubjects } from '../../../src/host/images/tools.ts'
 import { addToLibrary } from '../../../src/host/images/library.ts'
 import { updateImage } from '../../../src/host/images/gallery.ts'
 import { presentedFor } from '../../../src/host/images/presented.ts'
@@ -53,6 +53,21 @@ describe('image author tools', () => {
     const { tools } = await fixture()
     expect(tools.map(tool => tool.name)).toEqual(['list_visual_subjects', 'set_visual_identity', 'generate_reference_image', 'generate_transient_image'])
     expect(readFileSync(join(shippedPromptsDirectory(), 'en/roleplay/image-presenter.md'), 'utf8')).toContain('Canonical identity and transient state are separate')
+  })
+
+  it('tells what a character is wearing, so that the clothes stay the same from picture to picture', async () => {
+    const { tools } = await fixture()
+    const store = createSessionStore(':memory:', { id: 's', name: 'S', world: { id: 'w', name: 'W' } })
+    const mira = store.characters.add({ sourceId: 'mira', name: 'Mira', aliases: [], kind: 'person', tier: 'principal', role: 'npc', control: 'agent', summary: '', personality: '', background: '', appearance: '', speech: { style: '', examples: [] } })
+    const hall = store.locations.add({ sourceId: 'hall', name: 'Hall', description: '', features: [] })
+    store.slots.upsert({ id: 'torso', name: 'torso', capacity: 1 })
+    store.items.add({ sourceId: 'coat', name: 'grey wool coat', description: '', quantity: 1, unique: true, quality: '', notable: false, hidden: false, wearableSlot: 'torso' }, { kind: 'character', characterId: mira.id, mode: 'worn', slot: 'torso' } as never)
+    store.items.add({ sourceId: 'key', name: 'iron key', description: '', quantity: 1, unique: true, quality: '', notable: false, hidden: false }, { kind: 'location', locationId: hall.id })
+    const listed = storySubjects(store).filter(subject => subject.kind === 'character')
+    expect(listed[0]?.current).toContain('wearing grey wool coat')
+    expect(listed[0]?.current).not.toContain('iron key')
+    void tools
+    store.close()
   })
 
   it('establishes identity and generates reference and transient images', async () => {

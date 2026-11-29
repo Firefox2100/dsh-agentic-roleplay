@@ -73,8 +73,12 @@
     },
     {
       "type": "claim-recorded",
-      "text": "bootprints",
+      "text": "mud",
       "by": "holmes"
+    },
+    {
+      "type": "claim-linked",
+      "text": "mud"
     }
   ]
 }

@@ -152,6 +152,8 @@ export type Expectation =
   | { type: 'claim-standing'; text: string; standing: string }
   /** The claim with these words is `proposed` (a model's suggestion) or `confirmed` (settled by a person or by the game master). */
   | { type: 'claim-status'; text: string; status: 'proposed' | 'confirmed' }
+  /** The claim with these words has at least one event linked to it as evidence: the record keeper links what later happens to the claims there are. */
+  | { type: 'claim-linked'; text: string }
   /** The story has at least this many turns. */
   | { type: 'turns'; count: number }
   /** The character is in the story, and placed when the world has places. */
@@ -201,7 +203,7 @@ export type Expectation =
   /** No file of this name is in the folder. */
   | { type: 'file-lacks'; in: string; name: string }
 
-export const EXPECTATION_TYPES = ['narration-clean', 'narration-language', 'narration-has', 'command-ruled', 'scene-has', 'narration-lacks', 'speaks', 'speaks-in-voice', 'character-silent', 'character-doing', 'player-silent', 'turns', 'character-exists', 'value-changed', 'value-is', 'trigger-fired', 'character-at', 'item-held-by', 'cast-grew', 'cast-distinct', 'cast-placed', 'no-repeats', 'message-arrived', 'activity-changed', 'messages-at-most', 'message-has', 'message-lacks', 'message-language', 'opening-has', 'setting-is', 'pack-active', 'file-has', 'html-sane', 'file-exists', 'file-lacks', 'claim-recorded', 'claim-absent', 'claim-standing', 'claim-status'] as const
+export const EXPECTATION_TYPES = ['narration-clean', 'narration-language', 'narration-has', 'command-ruled', 'scene-has', 'narration-lacks', 'speaks', 'speaks-in-voice', 'character-silent', 'character-doing', 'player-silent', 'turns', 'character-exists', 'value-changed', 'value-is', 'trigger-fired', 'character-at', 'item-held-by', 'cast-grew', 'cast-distinct', 'cast-placed', 'no-repeats', 'message-arrived', 'activity-changed', 'messages-at-most', 'message-has', 'message-lacks', 'message-language', 'opening-has', 'setting-is', 'pack-active', 'file-has', 'html-sane', 'file-exists', 'file-lacks', 'claim-recorded', 'claim-absent', 'claim-standing', 'claim-status', 'claim-linked'] as const
 
 export interface ScriptTurn {
   /** What the player writes: a command such as `/ooc`, `/wait` or `/roll` is written as the player would. */

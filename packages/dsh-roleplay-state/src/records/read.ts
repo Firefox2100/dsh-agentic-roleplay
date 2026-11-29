@@ -47,8 +47,9 @@ export interface RecordsView {
     perceived_by: { id: number; character: string; mode: string; accuracy: string; content: string; gist: string }[]
   }[]
   beliefs: { id: number; character: string; kind: string; text: string; about: string[]; importance: number; confidence: string; evidence_for: number[]; evidence_against: number[]; turn: number }[]
-  open_threads: { id: number; text: string; opened_turn: number }[]
+  open_threads: { id: number; text: string; opened_turn: number; opened_event?: number }[]
   /** What people assert, with what the events say of each. A proposed claim's verdict is a keeper's view, not settled. */
+  past_beliefs: { character: string; text: string; how: string; formed_turn: number; ended_turn: number | null; belief?: number }[]
   claims: { id: number; text: string; by: string | null; asserted_in: number | null; status: string; verdict: string; parts: { key: string; text: string }[]; links: { event: number; as: string; part: string }[]; turn: number }[]
   /** Sets of claims that cannot all be true. */
   claim_questions: { id: number; text: string; rivals: number[] }[]
@@ -65,7 +66,7 @@ export interface RecordsView {
   variables: { variable: string; subject: string; about: string; value: string | number | boolean; described: string; baseline: string | number | boolean | null; visibility: string }[]
   /** What characters have committed to that is still pending, in the order they are due (at most 40); times in the story's time zone. */
   engagements: { id: number; title: string; at: string; until: string | null; location: string | null; participants: string[]; note: string }[]
-  relationships: { from: string; to: string; label: string; summary: string; familiarity: number; trust: number; affinity: number; tension: number; updated_turn: number }[]
+  relationships: { from: string; to: string; label: string; summary: string; familiarity: number; trust: number; affinity: number; tension: number; updated_turn: number; before?: { turn: number; label: string; trust: number; affinity: number; event?: number }[] }[]
   knowledge: { character: string; kind: string; subject: string; learned_turn: number; last_observed_turn: number | null }[]
 }
 
@@ -87,6 +88,9 @@ export function describeHolder(target: Pick<RecordsTarget, 'items' | 'locations'
 }
 
 /** Read the records back from the database, as the edit wrote them. */
+/** At most this many of what characters used to believe are shown at once, the latest. */
+const MAX_PAST_BELIEFS_SHOWN = 20
+
 export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: RecordsScope = {}): RecordsView {
   const characters = target.characters.list()
   const factions = target.factions.list()
@@ -132,6 +136,7 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
     beliefs: characters.flatMap(character => target.memories.list(character.id)
       .filter(belief => inScope(belief.turn))
       .map(belief => { const evidence = target.memories.evidenceOf(belief.id); return { id: belief.id, character: characterKey(character), kind: belief.kind, text: belief.text, about: belief.about.map(keyOf), importance: belief.importance, confidence: belief.confidence, evidence_for: evidence.filter(entry => entry.relation === 'supports').map(entry => entry.perceptionId), evidence_against: evidence.filter(entry => entry.relation === 'contradicts').map(entry => entry.perceptionId), turn: belief.turn } })),
+    past_beliefs: characters.flatMap(character => target.memories.past(character.id).map(past => ({ character: characterKey(character), text: past.text, how: past.how, formed_turn: past.formedTurn, ended_turn: past.endedTurn ?? null, ...(past.memoryId === undefined ? {} : { belief: past.memoryId }) }))).slice(-MAX_PAST_BELIEFS_SHOWN),
     claims: readClaims(target).map(({ claim, verdict }) => ({
       id: claim.id, text: claim.text, by: claim.byCharacterId !== undefined ? keyOf(claim.byCharacterId) : claim.byLabel === '' ? null : claim.byLabel, asserted_in: claim.assertedEventId ?? null,
       status: claim.status, verdict, parts: claim.parts, links: claim.links.map(link => ({ event: link.eventId, as: link.bearing, part: link.part })), turn: claim.createdTurn,
@@ -139,7 +144,7 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
     claim_questions: target.claims.questions(),
     concealments: target.events.list().flatMap(event => target.concealment.hiddenFrom(event.id).map(characterId => ({ event: event.id, from: keyOf(characterId) }))),
     groups: characters.flatMap(character => { const members = target.groups.members(character.id); return members.length === 0 ? [] : [{ group: characterKey(character), members: members.map(keyOf) }] }),
-    open_threads: target.threads.list('open').map(thread => ({ id: thread.id, text: thread.text, opened_turn: thread.openedTurn, player_knows: thread.playerKnows })),
+    open_threads: target.threads.list('open').map(thread => ({ id: thread.id, text: thread.text, opened_turn: thread.openedTurn, ...(thread.openedEventId === undefined ? {} : { opened_event: thread.openedEventId }), player_knows: thread.playerKnows })),
     items: [...target.items.list()].sort((a, b) => Number(b.notable) - Number(a.notable) || a.id - b.id).slice(0, MAX_ITEMS_SHOWN).map(item => ({
       key: itemKey(item), name: item.name, quantity: item.quantity, quality: item.quality, state: item.container?.state ?? null, hidden: item.hidden, notable: item.notable,
       owner: item.ownerId === undefined ? null : keyOf(item.ownerId), holder: describeHolder(target, item.id, keyOf),
@@ -161,6 +166,7 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
     relationships: [...target.relationships.list()].filter(relation => scope.relationshipsSince === undefined || relation.updatedTurn >= scope.relationshipsSince).sort((a, b) => b.updatedTurn - a.updatedTurn || b.id - a.id).slice(0, MAX_RELATIONSHIPS_SHOWN).map(relation => ({
       from: keyOf(relation.fromId), to: keyOf(relation.toId), label: relation.label, summary: relation.summary,
       familiarity: relation.familiarity, trust: relation.trust, affinity: relation.affinity, tension: relation.tension, updated_turn: relation.updatedTurn,
+      ...earlierStates(target, relation.fromId, relation.toId),
     })),
     knowledge: characters.flatMap(character => target.knowledge.list(character.id).flatMap(entry => {
       let subject: string | undefined
@@ -178,4 +184,11 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
     })).slice(0, MAX_KNOWLEDGE_SHOWN),
   }
   return scope.only === undefined ? view : Object.fromEntries(Object.entries(view).map(([key, part]) => [key, scope.only!.includes(key as keyof RecordsView) ? part : []])) as unknown as RecordsView
+}
+
+/** The states a profile was in before the present one (the last three), so that "used to trust" can be told apart from "trusts". */
+function earlierStates(target: Pick<RecordsTarget, 'relationships'>, fromId: number, toId: number): { before?: { turn: number; label: string; trust: number; affinity: number; event?: number }[] } {
+  const history = target.relationships.history(fromId, toId)
+  const before = history.slice(0, -1).slice(-3).map(change => ({ turn: change.turn, label: change.label, trust: change.trust, affinity: change.affinity, ...(change.eventId === undefined ? {} : { event: change.eventId }) }))
+  return before.length === 0 ? {} : { before }
 }

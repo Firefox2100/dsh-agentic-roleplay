@@ -321,6 +321,25 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
   }
   for (const id of list(edit.threadsResolved)) if (target.threads.get(id) === undefined) problems.push(`threads_resolved: there is no thread ${id}`)
 
+  const newEvents = list(edit.events).length
+  const eventRefOk = (id: number | undefined, position: number | undefined, where: string): void => {
+    if (id !== undefined && position !== undefined) problems.push(`${where}: name the event by "event" (a recorded one) or "event_new" (a position in this edit), not both`)
+    else if (id !== undefined && target.events.get(id) === undefined) problems.push(`${where}: there is no event ${id}`)
+    else if (position !== undefined && !(Number.isInteger(position) && position >= 0 && position < newEvents)) problems.push(`${where}: this edit records ${newEvents} events, so there is no position ${position}`)
+  }
+  const threadsMade = list(edit.threadsOpened).length + list(edit.threadsDistinct).length + list(edit.threadsOpenedKnown).length
+  list(edit.threadEvents).forEach((link, index) => {
+    const where = `thread_events[${index}]`
+    if (link.role !== 'opened' && link.role !== 'resolved') problems.push(`${where}: role must be opened or resolved`)
+    if ((link.thread === undefined) === (link.threadNew === undefined)) problems.push(`${where}: name the thread by "thread" (an id) or "thread_new" (a position among the threads opened in this edit), not both or neither`)
+    else if (link.thread !== undefined && target.threads.get(link.thread) === undefined) problems.push(`${where}: there is no thread ${link.thread}`)
+    else if (link.threadNew !== undefined && !(Number.isInteger(link.threadNew) && link.threadNew >= 0 && link.threadNew < threadsMade)) problems.push(`${where}: this edit opens ${threadsMade} threads, so there is no position ${link.threadNew}`)
+    if ((link.event === undefined) === (link.eventNew === undefined)) problems.push(`${where}: name the event by "event" or "event_new", not both or neither`)
+    else eventRefOk(link.event, link.eventNew, where)
+  })
+  list(edit.relationships).forEach((relation, index) => eventRefOk(relation.event, relation.eventNew, `relationships[${index}]`))
+  list(edit.knowledge).forEach((entry, index) => eventRefOk(entry.event, entry.eventNew, `knowledge[${index}]`))
+
   list(edit.variableChanges).forEach((change, index) => {
     const where = `variable_changes[${index}]`
     if (list(edit.variables).some(def => def.key === change.variable)) return
@@ -371,6 +390,8 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
       exit(from, to, wanted.description, wanted)
       if (wanted.oneWay !== true) exit(to, from, wanted.backDescription ?? wanted.description, wanted)
     }
+    // citations of events this edit records wait until they are stored
+    const afterEvents: (() => void)[] = []
     for (const relation of list(edit.relationships)) {
       const { from, to, ...fields } = relation
       const patch: RelationshipPatch = {
@@ -378,7 +399,8 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
         ...(fields.familiarity === undefined ? {} : { familiarity: fields.familiarity }), ...(fields.trust === undefined ? {} : { trust: fields.trust }),
         ...(fields.affinity === undefined ? {} : { affinity: fields.affinity }), ...(fields.tension === undefined ? {} : { tension: fields.tension }),
       }
-      target.relationships.upsert(byKey.get(from)!.id, byKey.get(to)!.id, patch, edit.turn)
+      target.relationships.upsert(byKey.get(from)!.id, byKey.get(to)!.id, patch, edit.turn, relation.event)
+      if (relation.eventNew !== undefined) afterEvents.push(() => target.relationships.cite(byKey.get(from)!.id, byKey.get(to)!.id, result.eventIds[relation.eventNew!]!))
       result.writes += 1
     }
     for (const retraction of list(edit.relationshipRetractions)) {
@@ -386,7 +408,8 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
       result.writes += 1
     }
     for (const { entry, character, subject } of knowledge) {
-      target.knowledge.learn(character!, subject!.kind, subject!.id, edit.turn, entry.observed === true)
+      target.knowledge.learn(character!, subject!.kind, subject!.id, edit.turn, entry.observed === true, entry.event)
+      if (entry.eventNew !== undefined) afterEvents.push(() => target.knowledge.learn(character!, subject!.kind, subject!.id, edit.turn, entry.observed === true, result.eventIds[entry.eventNew!]!))
       result.writes += 1
     }
     for (const { character, subject } of knowledgeRetractions) {
@@ -491,6 +514,8 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
       result.eventIds.push(stored.id)
       result.writes += 1
     }
+    for (const run of afterEvents) run()
+    const eventAt = (id: number | undefined, position: number | undefined): number | undefined => id ?? (position === undefined ? undefined : result.eventIds[position])
     for (const { change, involves, perceived } of eventEdits) {
       target.events.update(change.id, {
         ...(change.text === undefined ? {} : { text: change.text.trim() }),
@@ -530,19 +555,24 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
         ...(about === undefined ? {} : { about }),
         ...(change.importance === undefined ? {} : { importance: change.importance }),
         ...(change.confidence === undefined ? {} : { confidence: change.confidence }),
-      })
+      }, edit.turn)
       for (const id of evidenceFor) target.memories.addEvidence(change.id, id, 'supports', edit.turn)
       for (const id of evidenceAgainst) target.memories.addEvidence(change.id, id, 'contradicts', edit.turn)
       result.writes += 1
     }
-    for (const id of list(edit.beliefRetractions)) { target.memories.remove(id); result.writes += 1 }
+    for (const id of list(edit.beliefRetractions)) { target.memories.remove(id, edit.turn); result.writes += 1 }
     const written = claims.apply(result.eventIds)
     result.writes += written.writes
     if (written.claimIds.length > 0) result.claimIds = written.claimIds
-    for (const text of [...list(edit.threadsOpened), ...list(edit.threadsDistinct)]) { target.threads.open(text.trim(), edit.turn); result.writes += 1 }
-    for (const text of list(edit.threadsOpenedKnown)) { target.threads.open(text.trim(), edit.turn, true); result.writes += 1 }
+    const openedThreads: number[] = []
+    for (const text of [...list(edit.threadsOpened), ...list(edit.threadsDistinct)]) { openedThreads.push(target.threads.open(text.trim(), edit.turn).id); result.writes += 1 }
+    for (const text of list(edit.threadsOpenedKnown)) { openedThreads.push(target.threads.open(text.trim(), edit.turn, true).id); result.writes += 1 }
     for (const id of list(edit.threadsKnown)) { target.threads.tell(id); result.writes += 1 }
     for (const id of list(edit.threadsResolved)) { target.threads.resolve(id, edit.turn); result.writes += 1 }
+    for (const link of list(edit.threadEvents)) {
+      target.threads.cite(link.thread ?? openedThreads[link.threadNew!]!, link.role, eventAt(link.event, link.eventNew)!)
+      result.writes += 1
+    }
     result.variableKeys = []
     for (const [index, spec] of list(edit.variables).entries()) {
       try {

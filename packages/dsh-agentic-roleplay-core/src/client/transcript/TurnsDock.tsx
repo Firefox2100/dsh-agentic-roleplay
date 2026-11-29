@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StoryComparison } from '../../shared/compare.ts'
+import type { TurnProgress } from '../../shared/progress.ts'
 import type { TimelineView } from '../../shared/timeline.ts'
 import { Menu } from '../ui/Menu.tsx'
 import { useDockFolded } from './dock-fold.ts'
@@ -10,6 +11,8 @@ import { withdrawnKeys, type NodeLike } from './withdrawn.ts'
 /** What the dock does besides showing: ask the host for the turns and take the story to one, and put words in the input, sending them when asked. */
 export interface TurnsInjected {
   timeline: () => Promise<TimelineView | undefined>
+  /** What the turn being played is waiting for besides the game master's writing; nothing when it waits for nothing else. */
+  progress: () => Promise<TurnProgress | undefined>
   move: (to: string) => Promise<{ draft?: string }>
   /** Names a turn as a checkpoint, or takes the name off with an empty one. */
   mark: (turn: string, label: string, note?: string) => Promise<void>
@@ -32,9 +35,10 @@ const escapeAttribute = (value: string): string => value.replace(/["\\]/g, match
  * The turns of the story: swap the last one for another that was played from the same state, play it again, go back to before
  * any turn, or forward again. What belongs to the turns the story is not at is left out of the transcript (the log keeps it).
  */
-export function TurnsDock({ useChat, useSession, timeline, move, mark, compare, fill, branch, t }: TurnsDockProps) {
+export function TurnsDock({ useChat, useSession, timeline, progress, move, mark, compare, fill, branch, t }: TurnsDockProps) {
   const running = useSession(session => session.running)
   const [folded, toggleFolded] = useDockFolded()
+  const [waiting, setWaiting] = useState<TurnProgress | undefined>()
   const [view, setView] = useState<TimelineView | undefined>()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
@@ -51,6 +55,16 @@ export function TurnsDock({ useChat, useSession, timeline, move, mark, compare, 
   })
   const hidden = useChat(chat => (view === undefined ? '' : JSON.stringify(withdrawnKeys(chat.nodes.values() as Iterable<NodeLike>, view.withdrawn))))
 
+  // While a turn is being played, ask now and then what it is waiting for: a long wait with no sign is the worst of it.
+  useEffect(() => {
+    if (!running) { setWaiting(undefined); return undefined }
+    let stopped = false
+    const look = (): void => { progress().then((found) => { if (!stopped) setWaiting(found) }).catch(() => { if (!stopped) setWaiting(undefined) }) }
+    look()
+    const timer = setInterval(look, 2000)
+    return () => { stopped = true; clearInterval(timer) }
+  }, [running, progress])
+
   useEffect(() => {
     let stopped = false
     timeline().then((found) => { if (!stopped) setView(found) }).catch((error: unknown) => { console.warn('roleplay: the turns could not be read', error) })
@@ -59,7 +73,9 @@ export function TurnsDock({ useChat, useSession, timeline, move, mark, compare, 
 
   const rules = (JSON.parse(hidden === '' ? '[]' : hidden) as string[]).map(key => `[data-chat-node-key="${escapeAttribute(key)}"]{display:none}`).join('')
   const style = rules === '' ? null : <style>{rules}</style>
-  if (view === undefined || view.path.length === 0) return style
+  const wait = waiting === undefined ? t('waitMaster') : waiting.label === 'characters' ? t('waitCharacters', { names: waiting.detail ?? '' }) : waiting.label === 'author' ? t('waitAuthor') : waiting.label === 'records' ? t('waitRecords') : t('waitChecking')
+  const status = running ? <span className={css.status} data-testid="roleplay-progress" role="status">{wait}{waiting === undefined || waiting.seconds < 3 ? '' : ` · ${waiting.seconds} s`}</span> : null
+  if (view === undefined || view.path.length === 0) return <>{style}{status}</>
 
   const last = view.path.at(-1)!
   const parent = view.path.at(-2)?.id ?? START
@@ -84,6 +100,7 @@ export function TurnsDock({ useChat, useSession, timeline, move, mark, compare, 
   return (
     <div className={css.dock} data-testid="roleplay-turns" data-rp="turns">
       {style}
+      {status}
       <button type="button" className={`${css.button ?? ''} ${css.fold ?? ''}`} aria-expanded={!folded} title={folded ? t('dockShow') : t('dockHide')} onClick={toggleFolded}>{folded ? '▸' : '▾'} {t('dockTools')}</button>
       {folded ? null : <>
       {alternatives.length > 1 && (

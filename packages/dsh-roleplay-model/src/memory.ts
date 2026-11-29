@@ -138,6 +138,23 @@ export interface CharacterMemory {
 
 export type NewCharacterMemory = Omit<CharacterMemory, 'id' | 'createdAt' | 'recalls' | 'lastRecalledTurn' | 'confidence'> & { confidence?: MemoryConfidence }
 
+/** What a character used to hold: an earlier wording of a belief it still has, or one it gave up. */
+export interface PastBelief {
+  id: number
+  /** The belief it was, while that belief is still held in a newer form. */
+  memoryId?: MemoryId
+  characterId: CharacterId
+  kind: MemoryKind
+  text: string
+  about: CharacterId[]
+  importance: number
+  confidence: MemoryConfidence
+  /** The turn it was formed in, and the turn it stopped being held in that form. */
+  formedTurn: number
+  endedTurn?: number
+  how: 'revised' | 'retracted'
+}
+
 export interface CharacterMemoryPatch {
   text?: string
   about?: CharacterId[]
@@ -161,6 +178,9 @@ export interface StoryThread {
   status: ThreadStatus
   openedTurn: number
   resolvedTurn?: number
+  /** The events that opened and settled it, when they are known. */
+  openedEventId?: number
+  resolvedEventId?: number
   /** Whether the player's character knows of it: told, seen, or taken on. Threads are the story's own notes, so a thread is secret until this is set. */
   playerKnows: boolean
 }

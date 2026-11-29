@@ -383,6 +383,7 @@ beforeEach(async () => {
         stats.sites.triggers = { ...stats.sites.triggers, runs: 1, items: 2, agreed: 2, decisionMs: 5, llmMs: 90 }
         return { available: true, provider: 'typesafe', model: id, stats }
       },
+      progress: (id) => (id === 'abc' ? { label: 'characters', detail: 'Holmes', seconds: 12 } : null),
       notes: (id) => {
         if (notesError !== undefined) throw notesError
         return [{ kind: 'suggestions', turn: 2, lines: [`from ${id}`] }]
@@ -1780,6 +1781,13 @@ describe('roleplay API', () => {
       expect((await put({ text: 3 })).status).toBe(422)
       expect((await put({ text: 'x' }, 'nope')).status).toBe(404)
       expect((await fetch(`${origin}/sessions/journal?id=nope`)).status).toBe(404)
+    })
+  })
+
+  describe('what a turn is waiting for', () => {
+    it('is told for the turn being played, and is empty when it waits for nothing but the game master', async () => {
+      expect(await (await fetch(`${origin}/sessions/progress?id=abc`)).json()).toEqual({ label: 'characters', detail: 'Holmes', seconds: 12 })
+      expect(await (await fetch(`${origin}/sessions/progress?id=other`)).json()).toEqual({})
     })
   })
 

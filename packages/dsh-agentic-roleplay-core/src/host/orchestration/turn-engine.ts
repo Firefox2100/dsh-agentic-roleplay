@@ -13,6 +13,7 @@ import { questionRequest } from './question-request.ts'
 import { expandWorld, introduceThing, type ThingInput } from './world-making.ts'
 import { MAX_REFUSALS, checkedOutput } from './delivery.ts'
 import { toolEnabled } from '../../shared/tools.ts'
+import type { ProgressLabel, TurnProgress } from '../../shared/progress.ts'
 import { rollView } from '../dice/view.ts'
 import { OFFSTAGE_ROUND, runOffScene } from './off-stage.ts'
 import { whereabouts } from './whereabouts.ts'
@@ -102,6 +103,8 @@ const MAX_FAILED_RUNS = 3
  */
 export class TurnEngine {
   private readonly states = new Map<string, TurnState>()
+  /** What each chat's turn is waiting for right now, kept only for the person watching; nothing decides by it. */
+  private readonly progress = new Map<string, { label: ProgressLabel; detail?: string; since: number }>()
   /** The records being written for each chat: one run at a time, behind the story. */
   private readonly chains = new Map<string, Promise<void>>()
   /** The turn last delivered, whose records may still need a run that the next turn has not yet settled. */
@@ -325,7 +328,7 @@ export class TurnEngine {
     const reached = new Map((input.reaches ?? []).filter(entry => entry.how.trim() !== '').map(entry => [entry.character, entry.how.trim()]))
     const remote = hereKey === undefined ? [] : keys.flatMap(key => { const member = cast.find(candidate => candidate.key === key); return member?.place !== undefined && member.place.location.id !== hereKey ? [member] : [] })
     const unreached = remote.filter(member => !reached.has(member.key))
-    if (unreached.length > 0) throw new Error(`${unreached.map(member => `${member.character.name} (${member.key})`).join(', ')} ${unreached.length === 1 ? 'is' : 'are'} not where the player's character is: ask them only if the moment really reaches them through something the world has (a call, a message, a shout across a distance, a spell), and say how in reaches; otherwise leave them out`)
+    if (unreached.length > 0) throw new Error(`${unreached.map(member => `${member.character.name} (${member.key})`).join(', ')} ${unreached.length === 1 ? 'is' : 'are'} not where the player's character is: ask them only if the moment really reaches them through something the world has (a call, a message, a shout across a distance, a spell), and say how in reaches; otherwise leave them out. If the player's character is itself on its way to them, move it first (resolve_round with an outcome for the player's character and moves_to), and ask them once it is there`)
     const signature = `${[...keys].sort((a, b) => a.localeCompare(b)).join(',')}|${situation.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}`
     if (repeatsEarlier(signature, state.asked)) throw new Error('the same characters were already asked about the same situation in this message, so nothing new would come of it: say what changed, ask others, or deliver the output with narrate')
     if (state.rounds === 0 && state.situationRefused !== true) {
@@ -342,7 +345,7 @@ export class TurnEngine {
     state.cues.clear()
     delete state.first
     delete state.second
-    const attempt = await this.ask(owner, 1, keys, cast, state, run, signal)
+    const attempt = await this.while(owner.chat, 'characters', cast.filter(member => keys.includes(member.key)).map(member => member.character.name).join(', '), () => this.ask(owner, 1, keys, cast, state, run, signal))
     if (attempt.reports.length === 0) return { attempt: 1, reports: [], failures: attempt.failures, ...left.length === 0 ? {} : { left: left.map(entry => entry.name) } }
     state.asked.push(signature)
     state.first = attempt
@@ -566,7 +569,7 @@ export class TurnEngine {
   async expand(owner: TurnOwner, input: { need: string; what: string }, signal: AbortSignal): Promise<CreateReport> {
     const state = this.stateFor(owner)
     if (state.dreaming !== undefined) throw new Error(`this turn is a dream: nothing is made up for it and the world is not changed. Call activate_characters with only ${state.dreaming} (the sleeper stays asleep), then narrate the dream`)
-    return await expandWorld(this.boundaries(), this.storeOf(owner), state, owner, input, signal)
+    return await this.while(owner.chat, 'author', undefined, () => expandWorld(this.boundaries(), this.storeOf(owner), state, owner, input, signal))
   }
 
   /** The game master introduces a thing the story uses, with no world author asked. @throws {Error} when the world is closed, a round is open, or the thing cannot be put where it was said. */
@@ -627,7 +630,7 @@ export class TurnEngine {
    * keeper and nothing else does. A call in the turn that was just delivered only waits for a run in flight.
    */
   async settle(chat: string, turn?: number): Promise<void> {
-    await this.chains.get(chat)
+    if (this.chains.get(chat) !== undefined) await this.while(chat, 'records', undefined, async () => { await this.chains.get(chat) })
     const state = this.delivered.get(chat)
     const store = this.stores(chat)
     if (state === undefined || store === undefined || (turn !== undefined && state.turn >= turn)) return
@@ -635,7 +638,7 @@ export class TurnEngine {
     const waiting = store.pendingCommits().length
     if (waiting > 0 && (state.requested || waiting >= store.settings().memory.backlogRounds)) {
       this.write({ chat, turn: state.turn }, state)
-      await this.chains.get(chat)
+      await this.while(chat, 'records', undefined, async () => { await this.chains.get(chat) })
     }
   }
 
@@ -696,6 +699,18 @@ export class TurnEngine {
       }
     }))
     return { turn, situation: request.situation, byMeaning: queryVector !== undefined, limit: settings.memory.recall, characters }
+  }
+
+  /** What the turn of the chat is waiting for, when it is waiting for something other than the game master. */
+  progressOf(chat: string, now = Date.now()): TurnProgress | undefined {
+    const waiting = this.progress.get(chat)
+    return waiting === undefined ? undefined : { label: waiting.label, ...(waiting.detail === undefined ? {} : { detail: waiting.detail }), seconds: Math.max(0, Math.round((now - waiting.since) / 1000)) }
+  }
+
+  private async while<T>(chat: string, label: ProgressLabel, detail: string | undefined, work: () => Promise<T>): Promise<T> {
+    const before = this.progress.get(chat)
+    this.progress.set(chat, { label, ...(detail === undefined ? {} : { detail }), since: Date.now() })
+    try { return await work() } finally { if (before === undefined) this.progress.delete(chat); else this.progress.set(chat, before) }
   }
 
   /** Whether a turn is being played: characters are being asked or the game master is between rounds. */
@@ -991,7 +1006,7 @@ export class TurnEngine {
   private async deliver(owner: TurnOwner, state: TurnState, segments: readonly NarrationSegment[], silent: boolean, run?: RunCharacter): Promise<TurnOutput> {
     let output = checkedOutput(this.boundaries().narrationChecker, this.storeOf(owner).settings().prompts.language, state, segments, silent)
     this.checkArrival(owner, state, silent)
-    await this.gate(owner, state, output, silent)
+    await this.while(owner.chat, 'checking', undefined, () => this.gate(owner, state, output, silent))
     if (state.ooc?.ruling !== undefined) output = { ...output, ooc: state.ooc.ruling }
     const store = this.storeOf(owner)
     const rolled = store.settings().dice.visibility === 'card' ? store.story.dice.rolls({ turn: owner.turn }) : []

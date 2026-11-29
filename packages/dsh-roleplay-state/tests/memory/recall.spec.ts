@@ -301,3 +301,24 @@ describe('recall', () => {
     if (entry !== undefined) expect(entry.text).toBe('something to do with Bob')
   })
 })
+
+describe('how a character came to know what it recalls', () => {
+  let store: SessionStore
+  afterEach(() => { store.close() })
+
+  it('says whether it heard, was told or worked it out, says nothing for what it saw, and never brings back a summary in place of the events under it', () => {
+    store = memoryStore()
+    const alice = store.characters.add(newCharacter({ sourceId: 'alice', name: 'Alice', aliases: [] }))
+    const seen = (text: string, mode: 'witnessed' | 'heard' | 'told' | 'inferred') => store.events.add({ turn: 1, round: 1, text, importance: 3, tags: ['key'], involves: [] }, [{ characterId: alice.id, mode, content: text, gist: text.slice(0, 20), accuracy: 'accurate' }])
+    seen('The brass key lay on the desk.', 'witnessed')
+    seen('Someone said the brass key was moved.', 'heard')
+    seen('Bob told Alice the brass key was in the cellar.', 'told')
+    seen('The brass key must be in the vault.', 'inferred')
+    store.summaries.add({ level: 'digest', fromTurn: 1, toTurn: 1, text: 'The brass key was a topic of much talk about the vault.' })
+    const found = recall(store, { characterId: alice.id, characters: store.characters.list(), situation: 'Where is the brass key?', turn: 2, policy: { ...DEFAULT_MEMORY_POLICY, recall: 12 } })
+    expect(found.map(entry => entry.mode)).toEqual(expect.arrayContaining([undefined, 'heard', 'told', 'inferred']))
+    expect(found.find(entry => entry.text.startsWith('The brass key lay'))?.mode).toBeUndefined()
+    expect(found.every(entry => entry.source.kind === 'perception' || entry.source.kind === 'memory')).toBe(true)
+    expect(found.some(entry => entry.text.includes('topic of much talk'))).toBe(false)
+  })
+})

@@ -193,7 +193,12 @@ export class SqliteLocationRepository implements LocationRepository {
   }
 
   removeExit(id: ExitId): boolean {
-    return this.db.run('DELETE FROM exits WHERE id = ?', [id]).changes > 0
+    return this.db.transaction(() => {
+      // rows that name a way by kind and id have no foreign key: they go with it
+      this.db.run("DELETE FROM openers WHERE target_kind = 'exit' AND target_id = ?", [id])
+      this.db.run("DELETE FROM entity_knowledge WHERE subject_kind = 'exit' AND subject_id = ?", [id])
+      return this.db.run('DELETE FROM exits WHERE id = ?', [id]).changes > 0
+    })
   }
 
   private require(id: LocationId): Location {

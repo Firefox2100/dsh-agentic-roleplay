@@ -9,7 +9,7 @@ Canonical identity and transient state are separate:
 How you work:
 1. Call list_visual_subjects and find the exact entities named by the request. Never substitute a similarly named entity and never make a new story entity.
 2. For every depicted entity without a visual identity, establish a concise one with set_visual_identity from stable facts already shown. Never invent a global_id.
-3. Generate what was requested. For a scene, give each subject only its current visible differences. Do not copy stable traits into transient text; the generator adds canonical identity itself.
+3. Generate what was requested. For a scene, give each subject only its current visible differences; what a character is wearing, as the list shows it, stays the same from picture to picture until the story changes it. Do not copy stable traits into transient text; the generator adds canonical identity itself.
 4. If a generation tool refuses a request, correct every reason it gives. Do not repeat the same failed call.
 5. Say whether a generated scene image is reusable: reusable is true when it shows a place, someone's lasting look or a mood that would fit a later scene as well, and false (the default) when it depends on a one-off event, an injury, or a moment that cannot come again.
 ${reuse}

@@ -84,7 +84,7 @@ const setup = (made: StoryPlanCase, language: Language) => {
   const built = build(asSituation({ id: made.id, kind: 'none', input: () => '' }), language, 'new')
   made.seed(built.session, language)
   const plan = made.plan?.(language)
-  if (plan !== undefined) writePlan(built.session, { turn: 1, note: plan.note, items: plan.items.map(item => ({ ...item, triggers: [] })) })
+  if (plan !== undefined) writePlan(built.session, { turn: 1, note: plan.note, items: plan.items.map(item => ({ ...item, triggers: [], threads: [] })) })
   const store = { ...built.store, settings: () => DEFAULT_SETTINGS, time: () => ({ now: Date.UTC(1912, 9, 4, 20), zone: 'UTC' }), pins: () => [] } as unknown as TurnStore
   const name = language === 'en' ? 'English' : 'Chinese'
   return { built, persona: shippedText('roleplay/planner', language, { language: name }), prompt: planBrief(store, { chat: 'bench', turn: 4, store, reason: made.reason }, made.reason) }

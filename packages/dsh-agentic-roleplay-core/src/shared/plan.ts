@@ -10,6 +10,8 @@ export interface PlanItem {
   text: string
   overturnedBy: string
   triggers: string[]
+  /** The open threads it rests on, by id: when all of them are settled, the item has lost its ground. */
+  threads: number[]
 }
 
 /** What the game master keeps in mind beyond the scene in front of it: private to the game master and the editors, never told to a character or shown in the chat. */
@@ -31,10 +33,10 @@ export function parsePlan(value: JsonValue | undefined): StoryPlan | undefined {
   const kept: PlanItem[] = []
   for (const item of items.slice(0, MAX_PLAN_ITEMS)) {
     if (typeof item !== 'object' || item === null) continue
-    const { text: said, overturnedBy, triggers } = item as Record<string, unknown>
+    const { text: said, overturnedBy, triggers, threads } = item as Record<string, unknown>
     const body = text(said, MAX_PLAN_TEXT)
     if (body === '') continue
-    kept.push({ text: body, overturnedBy: text(overturnedBy, MAX_PLAN_TEXT), triggers: Array.isArray(triggers) ? triggers.filter((key): key is string => typeof key === 'string') : [] })
+    kept.push({ text: body, overturnedBy: text(overturnedBy, MAX_PLAN_TEXT), triggers: Array.isArray(triggers) ? triggers.filter((key): key is string => typeof key === 'string') : [], threads: Array.isArray(threads) ? threads.filter((id): id is number => Number.isInteger(id)) : [] })
   }
   return { turn, items: kept, note: text(note, MAX_PLAN_NOTE) }
 }

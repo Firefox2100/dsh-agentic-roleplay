@@ -180,6 +180,23 @@ describe('the reference pages', () => {
     })
   })
 
+  describe('the news page', () => {
+    it('shows what the player\'s character was told of or worked out, in its own version and latest first, and nothing it saw, heard said in the room or was kept from', () => {
+      const arthur = session.characters.getBySourceId('arthur')!.id
+      const clara = session.characters.getBySourceId('clara')!.id
+      const dora = session.characters.getBySourceId('dora')!.id
+      const event = (turn: number, text: string, perceptions: { characterId: number; mode: 'witnessed' | 'heard' | 'told' | 'inferred'; content?: string }[]) => session.events.add({ turn, round: 1, text, importance: 3, tags: [], involves: [] }, perceptions.map(entry => ({ characterId: entry.characterId, mode: entry.mode, content: entry.content ?? text, gist: text.slice(0, 12), accuracy: 'accurate' as const })))
+      event(1, 'The bakery burned down.', [{ characterId: arthur, mode: 'inferred', content: 'The smoke over the roofs must be the bakery.' }])
+      event(5, 'Dora said hello in the room.', [{ characterId: arthur, mode: 'heard', content: 'Dora said hello.' }])
+      event(2, 'Clara paid the toll.', [{ characterId: arthur, mode: 'witnessed' }])
+      event(3, 'SECRET: Dora buried the ledger.', [{ characterId: dora, mode: 'witnessed' }])
+      event(4, 'Clara left town.', [{ characterId: arthur, mode: 'told', content: 'Clara told me she was leaving.' }, { characterId: clara, mode: 'witnessed' }])
+      const entries = referencePage(session, 'news').entries
+      expect(entries).toEqual([{ text: 'Clara told me she was leaving.', how: 'told', turn: 4 }, { text: 'The smoke over the roofs must be the bakery.', how: 'inferred', turn: 1 }])
+      expect(JSON.stringify(entries)).not.toMatch(/SECRET|paid the toll/)
+    })
+  })
+
   it('refuses a page that does not exist', () => {
     expect(() => referencePage(session, 'secrets')).toThrow(UnknownSectionError)
   })

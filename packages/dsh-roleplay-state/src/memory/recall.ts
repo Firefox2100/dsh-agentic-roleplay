@@ -46,6 +46,8 @@ export interface Recalled {
   /** When it happened in story time, when the story clock records it. */
   at?: number
   source: { kind: 'perception' | 'memory'; id: number }
+  /** How the character came to know it, when it did not see it itself: heard, was told, or worked it out. */
+  mode?: 'heard' | 'told' | 'inferred'
   /** It did not match the moment itself: it came to mind with something that did ({@link MemoryPolicy.associate}). */
   linked?: true
   /** For what the character believes: how sure it is. */
@@ -215,6 +217,7 @@ function describeEvent({ perception, event }: PerceivedEvent, names: ReadonlyMap
   return {
     turn: event.turn, ...(at === undefined ? {} : { at }),
     source: { kind: 'perception', id: perception.id },
+    ...(perception.mode === 'witnessed' ? {} : { mode: perception.mode }),
     clear: perception.content,
     faded: perception.gist,
     vague: about === '' ? 'something happened, but you cannot say what' : `something to do with ${about}`,
@@ -493,7 +496,7 @@ export function finishRecall(pool: RecallPool, rerank?: ReadonlyMap<string, numb
     })
     .sort((a, b) => b.score - a.score || b.candidate.recalled.turn - a.candidate.recalled.turn)
   const chosen = chooseUncovered(standing, policy.recall, policy.diversity ?? 0)
-  const result = chosen.map(({ candidate, clarity, text, why }): Recalled => ({ clarity, text, turn: candidate.recalled.turn, ...(candidate.recalled.at === undefined ? {} : { at: candidate.recalled.at }), source: candidate.recalled.source, ...beliefOf(candidate), ...(why === undefined ? {} : { why }) }))
+  const result = chosen.map(({ candidate, clarity, text, why }): Recalled => ({ clarity, text, turn: candidate.recalled.turn, ...(candidate.recalled.at === undefined ? {} : { at: candidate.recalled.at }), source: candidate.recalled.source, ...(candidate.recalled.mode === undefined ? {} : { mode: candidate.recalled.mode }), ...beliefOf(candidate), ...(why === undefined ? {} : { why }) }))
   const anchors = chosen.filter(entry => entry.relevance >= CUE_RELEVANCE)
   const wanted = anchors.length === 0 ? 0 : Math.max(0, policy.associate ?? 0)
   if (wanted > 0) {

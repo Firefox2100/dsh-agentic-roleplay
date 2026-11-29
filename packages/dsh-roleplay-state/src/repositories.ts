@@ -17,7 +17,9 @@ import type {
   ConsolidationItemId,
   ConsolidationKind,
   EmbeddingIndexInfo,
+  PastBelief,
   Relationship,
+  RelationshipChange,
   RelationshipPatch,
   Exit, ExitId, ExitPatch, Location, LocationId, LocationPatch, NewExit, NewLocation, NewPlacement, PlaceableKind, Placement,
   PerceptionId,
@@ -223,10 +225,13 @@ export interface MemoryRepository {
   get(id: MemoryId): CharacterMemory | undefined
   list(characterId: CharacterId): CharacterMemory[]
   /** @throws {NotFoundError} */
-  update(id: MemoryId, patch: CharacterMemoryPatch): CharacterMemory
+  update(id: MemoryId, patch: CharacterMemoryPatch, turn?: number): CharacterMemory
   /** Count a memory as recalled in `turn`. */
   touch(ids: readonly MemoryId[], turn: number): void
-  remove(id: MemoryId): boolean
+  /** Takes a belief away; what it said stays in `past`, marked as given up. */
+  remove(id: MemoryId, turn?: number): boolean
+  /** What the character held before: earlier wordings of its beliefs (when the words or the sureness changed) and beliefs it gave up, oldest first. */
+  past(characterId: CharacterId): PastBelief[]
   /** Record that a perception of the character's speaks for a belief or against it; one link per pair, the later replaces the earlier. @throws {NotFoundError} */
   addEvidence(memoryId: MemoryId, perceptionId: PerceptionId, relation: EvidenceRelation, turn: number): void
   evidenceOf(memoryId: MemoryId): MemoryEvidence[]
@@ -238,13 +243,15 @@ export interface MemoryRepository {
 }
 
 export interface ThreadRepository {
-  open(text: string, turn: number, playerKnows?: boolean): StoryThread
+  open(text: string, turn: number, playerKnows?: boolean, eventId?: number): StoryThread
   /** Marks a thread as known to the player's character. @throws {NotFoundError} */
   tell(id: ThreadId): StoryThread
   get(id: ThreadId): StoryThread | undefined
   list(status?: ThreadStatus): StoryThread[]
   /** @throws {NotFoundError} */
-  resolve(id: ThreadId, turn: number): StoryThread
+  resolve(id: ThreadId, turn: number, eventId?: number): StoryThread
+  /** Names the event that opened or settled a thread, when it was not known at the time. @throws {NotFoundError} */
+  cite(id: ThreadId, role: 'opened' | 'resolved', eventId: number): StoryThread
   /** Whether a thread was removed. */
   remove(id: ThreadId): boolean
 }
@@ -392,7 +399,11 @@ export interface RelationshipRepository {
    * @throws {NotFoundError} when a character does not exist.
    * @throws {InvalidValueError} for a new profile without a label, towards itself, or with a value out of range.
    */
-  upsert(fromId: CharacterId, toId: CharacterId, patch: RelationshipPatch, turn: number): Relationship
+  upsert(fromId: CharacterId, toId: CharacterId, patch: RelationshipPatch, turn: number, eventId?: number): Relationship
+  /** Names the event that changed a profile, on its latest state. @throws {NotFoundError} */
+  cite(fromId: CharacterId, toId: CharacterId, eventId: number): void
+  /** Every state the profile was in, oldest first, each with the turn it began and the event that changed it when known. */
+  history(fromId: CharacterId, toId: CharacterId): RelationshipChange[]
   get(fromId: CharacterId, toId: CharacterId): Relationship | undefined
   /** How a character sees others. */
   from(characterId: CharacterId): Relationship[]
@@ -405,7 +416,7 @@ export interface RelationshipRepository {
 /** Places, things and ways a character knows exist. Character awareness is represented by relationships. */
 export interface KnowledgeRepository {
   /** Learn or observe an entity. Repeated learning preserves the first turn. @throws {NotFoundError} when either side does not exist. */
-  learn(characterId: CharacterId, subjectKind: KnowledgeKind, subjectId: number, turn: number, observed?: boolean): EntityKnowledge
+  learn(characterId: CharacterId, subjectKind: KnowledgeKind, subjectId: number, turn: number, observed?: boolean, sourceEventId?: number): EntityKnowledge
   knows(characterId: CharacterId, subjectKind: KnowledgeKind, subjectId: number): boolean
   get(characterId: CharacterId, subjectKind: KnowledgeKind, subjectId: number): EntityKnowledge | undefined
   list(characterId: CharacterId, subjectKind?: KnowledgeKind): EntityKnowledge[]

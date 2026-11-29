@@ -56,7 +56,7 @@ afterAll(() => {
 describe('the claims benchmark cases', () => {
   it('cover every kind, have unique ids, and build the keeper brief in both languages with the events the claims link to', () => {
     expect(new Set(CLAIMS_CASES.map(made => made.id)).size).toBe(CLAIMS_CASES.length)
-    expect(new Set(CLAIMS_CASES.map(made => made.kind))).toEqual(new Set(['theory', 'plain', 'against', 'for', 'talk', 'replaced', 'rivals', 'compatible', 'hidden']))
+    expect(new Set(CLAIMS_CASES.map(made => made.kind))).toEqual(new Set(['theory', 'plain', 'against', 'for', 'talk', 'replaced', 'rivals', 'compatible', 'hidden', 'source']))
     for (const made of CLAIMS_CASES) {
       for (const language of LANGUAGES) {
         const { prompt, persona, roundEvents, priorClaims, session } = jobOf(made, language)
@@ -95,6 +95,12 @@ describe('the claims benchmark cases', () => {
     expect(score('compatible', { claims: rivals, claim_questions: [{ text: 'q', rivals_new: [0, 1] }] })).toEqual(['false-question'])
     expect(score('hidden', { concealments: [{ event: 1, from: 'elias' }] })).toEqual([])
     expect(score('hidden', {})).toEqual(['missing-concealment'])
+    const source = jobOf(find('source'), 'en')
+    expect(scoreEdit({ turn: 3, thread_events: [{ thread_new: 0, role: 'opened', event: source.roundEvents[1] }], threads_opened: ['Who left the cellar door open?'] }, find('source'), source.roundEvents, source.priorClaims)).toEqual([])
+    expect(scoreEdit({ turn: 3, relationships: [{ from: 'mara', to: 'pavel', trust: 0.9, event: source.roundEvents[0] }] }, find('source'), source.roundEvents, source.priorClaims)).toEqual([])
+    expect(scoreEdit({ turn: 3, threads_opened: ['Who left the cellar door open?'] }, find('source'), source.roundEvents, source.priorClaims).map(problem => problem.rule)).toEqual(['missing-source'])
+    expect(scoreEdit({ turn: 3, relationships: [{ from: 'mara', to: 'pavel', trust: 0.9, event: 999 }] }, find('source'), source.roundEvents, source.priorClaims).map(problem => problem.rule)).toEqual(['missing-source'])
+    source.session.close()
   })
 })
 
@@ -110,7 +116,7 @@ describe.skipIf(!live)(`the claims benchmark, live (${label})`, () => {
           const row: Result = { id: made.id, kind: made.kind, language, run, problems: [] }
           try {
             const answer = await liveContext(base, language, counters).run({ persona, prompt, result: schema, maxTokens: keeperEstimate(1, language) * 2 } as never)
-            row.problems = scoreEdit(answer, made, roundEvents, priorClaims)
+            row.problems = scoreEdit(answer, made, roundEvents, priorClaims, language)
             try { session.edit(parseRecordsEdit(answer)) } catch (error) { if (error instanceof InvalidEditError) row.refused = [...error.problems]; else throw error }
             trace.event('expect', { problems: row.problems, refused: row.refused, held: row.problems.length === 0 })
           } catch (error) { row.failed = error instanceof Error ? error.message : String(error) }
@@ -120,4 +126,15 @@ describe.skipIf(!live)(`the claims benchmark, live (${label})`, () => {
       }
     }
   }
+})
+
+describe('a claim written again with its evidence inline', () => {
+  it('counts its links as links to the claim it repeats, because the product sends the keeper back to claim_links', () => {
+    const made = CLAIMS_CASES.find(candidate => candidate.id === 'evidence-for')!
+    const { roundEvents, priorClaims, session } = jobOf(made, 'en')
+    const again = { turn: 3, claims: [{ text: made.prior('en').claims[0]!.text, by_character: 'odile', links: [{ as: 'confirms', event: roundEvents[1] }] }] }
+    expect(scoreEdit(again, made, roundEvents, priorClaims, 'en')).toEqual([])
+    expect(scoreEdit({ turn: 3, claims: [{ text: 'Something else entirely.', by_character: 'odile', links: [{ as: 'confirms', event: roundEvents[1] }] }] }, made, roundEvents, priorClaims, 'en').map(problem => problem.rule)).toEqual(['missing-link'])
+    session.close()
+  })
 })

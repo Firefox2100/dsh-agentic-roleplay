@@ -10,6 +10,8 @@ export interface EntityKnowledge {
   subjectId: number
   learnedTurn: number
   lastObservedTurn?: number
+  /** The event the character learned of it through, when one is known. */
+  sourceEventId?: number
 }
 
 /** What a character file says the character knows when the story starts. */

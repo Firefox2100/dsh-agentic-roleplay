@@ -1,3 +1,4 @@
+import type { TurnProgress } from '../../shared/progress.ts'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import type { Boundaries } from './boundaries.ts'
 import { defaultBoundaries } from './defaults.ts'
@@ -46,6 +47,8 @@ export class RoleplayOrchestration extends Service {
 
   /** Whether a turn of the chat is being played; there while the orchestration is. */
   playing: (chat: string) => boolean = () => false
+  /** What the chat's turn is waiting for besides the game master's own writing; there while the orchestration is. */
+  progressOf: (chat: string) => TurnProgress | undefined = () => undefined
 
   /** One look at a story that goes on while its player is away (the characters' days, and perhaps a message); there while the orchestration is. */
   autonomy: (chat: string, signal: AbortSignal) => Promise<{ outcome: string; moved: number; message?: string }> = () => Promise.resolve({ outcome: 'off', moved: 0 })

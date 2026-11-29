@@ -5,6 +5,7 @@ import type { MemoryPolicy } from '../memory/recall.ts'
 import { characterKey, locationKey, parseRecordsEdit, recordsEditSchema } from '../records/edit.ts'
 import { knowsEvent } from '../records/claims.ts'
 import { lintWorld } from '../records/lint.ts'
+import { danglingReferences } from '../records/references.ts'
 import { describeHolder } from '../records/read.ts'
 import { agendaAt } from '../records/agenda.ts'
 import { describeValue, shownVariables } from '../records/variables.ts'
@@ -14,7 +15,7 @@ import type { Session } from '../plugin.ts'
 
 /** The roleplay session an agent works in, as the plugin that runs the agent knows it. */
 export interface AgentLink {
-  session: Pick<Session, 'characters' | 'factions' | 'factionStates' | 'factionMemberships' | 'factionRelationships' | 'factionIntents' | 'lore' | 'events' | 'memories' | 'threads' | 'records' | 'recallRanked' | 'searchEvents' | 'edit' | 'locations' | 'placements' | 'relationships' | 'knowledge' | 'consolidation' | 'planMove' | 'items' | 'slots' | 'variables' | 'intents' | 'routines' | 'engagements' | 'clock' | 'dice' | 'claims' | 'concealment' | 'groups'>
+  session: Pick<Session, 'characters' | 'factions' | 'factionStates' | 'factionMemberships' | 'factionRelationships' | 'factionIntents' | 'lore' | 'events' | 'memories' | 'threads' | 'records' | 'recallRanked' | 'searchEvents' | 'edit' | 'locations' | 'placements' | 'relationships' | 'knowledge' | 'consolidation' | 'planMove' | 'items' | 'slots' | 'variables' | 'intents' | 'routines' | 'engagements' | 'clock' | 'dice' | 'claims' | 'concealment' | 'groups'> & Partial<Pick<Session, 'visualIdentities'>>
   /** The time zone the story's times are written and read in; UTC when not given. */
   timeZone?: string
   /** The turn the agent is playing, which is what the age of a memory is counted from. */
@@ -73,6 +74,8 @@ export function createTools(resolve: AgentResolver, options: {
   characters?: readonly string[]
   /** Tools of the agent that makes up characters and places and fits them into the world: it makes them with `edit_world` instead of `edit_records`, and reads what is inconsistent. Never for a global registration. */
   authoring?: boolean
+  /** Claims and rival sets are written by another step: the edit tool does not offer them. */
+  claimsElsewhere?: boolean
 }): ToolDefinition[] {
   const reads = [
     defineTool({
@@ -465,7 +468,7 @@ export function createTools(resolve: AgentResolver, options: {
       output: { schema: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { severity: str, code: str, subject: { type: 'json', required: true }, message: str } } }, render: pretty },
       isConcurrencySafe: () => true,
       async execute(_args, exec) {
-        return JSON.parse(JSON.stringify(lintWorld(link(resolve, exec.agent).session))) as never
+        { const { session } = link(resolve, exec.agent); return JSON.parse(JSON.stringify([...lintWorld(session), ...danglingReferences(session)])) as never }
       },
     }),
     defineTool({
@@ -504,7 +507,7 @@ export function createTools(resolve: AgentResolver, options: {
     },
   } as const
 
-  const editSchema = recordsEditSchema({ ...(options.characters === undefined ? {} : { characters: options.characters }), changes: true, ...(options.authoring === true ? { authoring: true } : {}) })
+  const editSchema = recordsEditSchema({ ...(options.characters === undefined ? {} : { characters: options.characters }), changes: true, ...(options.authoring === true ? { authoring: true } : {}), ...(options.claimsElsewhere === true ? { claimsElsewhere: true } : {}) })
   const writes: ToolDefinition[] = [
     {
       name: options.authoring === true ? 'edit_world' : 'edit_records',

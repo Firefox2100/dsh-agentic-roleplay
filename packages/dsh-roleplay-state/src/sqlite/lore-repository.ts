@@ -40,7 +40,14 @@ export class SqliteLoreRepository implements LoreRepository {
     return this.get(id)!
   }
 
-  remove(id: LoreId): boolean { return this.db.run('DELETE FROM lore WHERE id = ?', [id]).changes > 0 }
+  remove(id: LoreId): boolean {
+    return this.db.transaction(() => {
+      // other lore and what characters know may name this entry by kind and id, with no foreign key to hold it
+      this.db.run("DELETE FROM lore_subjects WHERE subject_kind = 'lore' AND subject_id = ?", [id])
+      this.db.run("DELETE FROM entity_knowledge WHERE subject_kind = 'lore' AND subject_id = ?", [id])
+      return this.db.run('DELETE FROM lore WHERE id = ?', [id]).changes > 0
+    })
+  }
 
   private replaceLinks(id: number, subjects: readonly LoreSubject[], related: readonly number[]): void {
     this.db.run('DELETE FROM lore_subjects WHERE lore_id = ?', [id]); this.db.run('DELETE FROM lore_relations WHERE lore_id = ?', [id])

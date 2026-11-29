@@ -80,6 +80,10 @@
       "type": "claim-status",
       "text": "兰花",
       "status": "proposed"
+    },
+    {
+      "type": "claim-linked",
+      "text": "兰花"
     }
   ]
 }

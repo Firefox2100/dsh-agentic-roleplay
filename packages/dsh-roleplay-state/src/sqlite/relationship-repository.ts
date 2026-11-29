@@ -1,4 +1,4 @@
-import type { CharacterId, ConsolidationItem, ConsolidationItemId, ConsolidationKind, Relationship, RelationshipPatch } from 'dsh-roleplay-model'
+import type { CharacterId, ConsolidationItem, ConsolidationItemId, ConsolidationKind, Relationship, RelationshipChange, RelationshipPatch } from 'dsh-roleplay-model'
 import type { Clock } from '../clock.ts'
 import type { SqlDatabase } from '../driver/types.ts'
 import { InvalidValueError, NotFoundError } from '../errors.ts'
@@ -54,9 +54,10 @@ function checked(patch: RelationshipPatch): void {
 export class SqliteRelationshipRepository implements RelationshipRepository {
   constructor(private readonly db: SqlDatabase, private readonly clock: Clock) {}
 
-  upsert(fromId: CharacterId, toId: CharacterId, patch: RelationshipPatch, turn: number): Relationship {
+  upsert(fromId: CharacterId, toId: CharacterId, patch: RelationshipPatch, turn: number, eventId?: number): Relationship {
     if (fromId === toId) throw new InvalidValueError('a character has no relationship with itself')
     checked(patch)
+    if (eventId !== undefined && this.db.get('SELECT id FROM events WHERE id = ?', [eventId]) === undefined) throw new NotFoundError(`event ${eventId} does not exist`)
     return guard(() => this.db.transaction(() => {
       const current = this.get(fromId, toId)
       if (current === undefined) {
@@ -71,7 +72,26 @@ export class SqliteRelationshipRepository implements RelationshipRepository {
           patch.affinity ?? current.affinity, patch.tension ?? current.tension, turn, current.id,
         ])
       }
-      return this.get(fromId, toId)!
+      const next = this.get(fromId, toId)!
+      const same = current !== undefined && current.label === next.label && current.summary === next.summary && current.familiarity === next.familiarity && current.trust === next.trust && current.affinity === next.affinity && current.tension === next.tension
+      // only a real change is a state of its own; touching a profile without changing it leaves no trace
+      if (!same) {
+        this.db.run('INSERT INTO relationship_log (from_id, to_id, turn, label, summary, familiarity, trust, affinity, tension, event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [fromId, toId, turn, next.label, next.summary, next.familiarity, next.trust, next.affinity, next.tension, eventId ?? null, this.clock().toISOString()])
+      }
+      return next
+    }))
+  }
+
+  cite(fromId: CharacterId, toId: CharacterId, eventId: number): void {
+    if (this.db.get('SELECT id FROM events WHERE id = ?', [eventId]) === undefined) throw new NotFoundError(`event ${eventId} does not exist`)
+    this.db.run('UPDATE relationship_log SET event_id = ? WHERE id = (SELECT MAX(id) FROM relationship_log WHERE from_id = ? AND to_id = ?)', [eventId, fromId, toId])
+  }
+
+  history(fromId: CharacterId, toId: CharacterId): RelationshipChange[] {
+    return this.db.all<{ id: number; from_id: number; to_id: number; turn: number; label: string; summary: string; familiarity: number; trust: number; affinity: number; tension: number; event_id: number | null }>('SELECT * FROM relationship_log WHERE from_id = ? AND to_id = ? ORDER BY id', [fromId, toId]).map(row => ({
+      id: row.id, fromId: row.from_id, toId: row.to_id, turn: row.turn, label: row.label, summary: row.summary,
+      familiarity: row.familiarity, trust: row.trust, affinity: row.affinity, tension: row.tension, ...(row.event_id === null ? {} : { eventId: row.event_id }),
     }))
   }
 

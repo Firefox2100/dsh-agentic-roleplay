@@ -15,6 +15,7 @@ export const FORM_FIELDS = [
   { path: ['memory', 'lookupCalls'], kind: 'integer', label: 'lookupCalls', help: 'lookupCallsHelp' },
   { path: ['memory', 'verify'], kind: 'flag', label: 'verify', help: 'verifyHelp' },
   { path: ['memory', 'backlogRounds'], kind: 'integer', label: 'backlogRounds', help: 'backlogRoundsHelp' },
+  { path: ['memory', 'claims'], kind: 'choice', label: 'claims', help: 'claimsHelp', choices: [{ value: 'pass', label: 'claimsPass' }, { value: 'keeper', label: 'claimsKeeper' }, { value: 'off', label: 'claimsOff' }] },
   { path: ['authoring', 'enabled'], kind: 'flag', label: 'authoringEnabled', help: 'authoringEnabledHelp' },
   { path: ['authoring', 'perTurn'], kind: 'integer', label: 'authoringPerTurn', help: 'authoringPerTurnHelp' },
   { path: ['authoring', 'thingsPerTurn'], kind: 'integer', label: 'authoringThings', help: 'authoringThingsHelp' },

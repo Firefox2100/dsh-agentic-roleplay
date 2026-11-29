@@ -1,5 +1,5 @@
 /** The pages of the reference: what the player may look up about the story, never what only the story knows. */
-export const REFERENCE_SECTIONS = ['status', 'profile', 'people', 'places', 'things', 'quests', 'claims'] as const
+export const REFERENCE_SECTIONS = ['status', 'profile', 'people', 'places', 'things', 'quests', 'claims', 'news'] as const
 export type ReferenceSection = (typeof REFERENCE_SECTIONS)[number]
 
 /** The tracked values of one subject the player may read, all of them, defaults included. */
@@ -130,6 +130,15 @@ export interface ReferenceClaim {
   turn: number
 }
 
+/** Something that happened that the player's character did not see, as it came to know of it: told, or worked out. Their own version, never the event as it was. (Words it heard in the room are not news: they are what it was there for.) */
+export interface ReferenceNews {
+  text: string
+  how: 'told' | 'inferred'
+  turn: number
+}
+
+export const NEWS_LIMIT = 30
+
 export const PROFILE_MEMORY_LIMIT = 100
 
 export interface ReferenceReplies {
@@ -140,6 +149,7 @@ export interface ReferenceReplies {
   things: ReferenceThing[]
   quests: ReferenceQuest[]
   claims: ReferenceClaim[]
+  news: ReferenceNews[]
 }
 
 export type ReferenceReply<K extends ReferenceSection = ReferenceSection> = { section: K; entries: ReferenceReplies[K] }

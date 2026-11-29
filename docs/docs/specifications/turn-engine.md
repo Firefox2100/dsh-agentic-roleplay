@@ -184,6 +184,10 @@ A beat or cue is **written when it is told**, not when its trigger fired (`recor
 
 Every helper run (`runChild` with a `trace`) is filed in the session metadata `activity` (label, model, duration, calls, error; the latest 60) and listed in the chat settings tab. `models.{characters,records,suggestions,authoring}` give those helpers a model of their own (`childModel`).
 
+## The round record is the ledger
+
+What the engine writes for a round (each character's intent, outcome and words, moves, item and value changes, the time the round took, the dice rolled) is the canonical entry of the turn. The physical state, the events, the perceptions, the beliefs, the summaries and the narration are projections of it. The engine applies what is mechanical at once, and the record keeper adds interpretation later (importance, who perceived what, beliefs, threads, claims); the keeper is never the only record of something mechanical, and a mechanical change without an entry in a round is a defect. The rule to check against is that every fact in the delivered narration has an entry behind it and every committed change has one too; the checks on what the game master delivers (agency, hidden lore, repeats) are the first part of it, and a general check of narration against the ledger is not built.
+
 ## Not waiting for the records
 
 `narrate` returns as soon as the output is checked: the keeper, the world author's consolidation, the off-stage rounds and the suggestions all run in the background.

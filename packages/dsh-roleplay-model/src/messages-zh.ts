@@ -99,6 +99,7 @@ const ZH: Readonly<Record<string, string>> = {
   '1 hour ago': '1小时前', '{amount} hours ago': '{amount}小时前',
   '1 minute ago': '1分钟前', '{amount} minutes ago': '{amount}分钟前',
   'the details are fuzzy': '细节已经模糊', 'you barely remember': '你几乎记不清了',
+  'you heard of it, you did not see it': '你是听说的，没有亲眼见到', 'you were told of it': '有人告诉了你', 'you worked it out, you did not see it': '这是你推断出来的，没有亲眼见到',
   'you are sure of it': '你对此确信无疑', 'you doubt it': '你对此存疑',
   'something you have seen since speaks against it': '此后你所见所闻有与之相悖的地方',
   'it comes to mind with the rest': '它和其余的事一起浮现在脑海',

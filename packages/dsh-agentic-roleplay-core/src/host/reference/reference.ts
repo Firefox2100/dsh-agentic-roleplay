@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { describeInstant, describeValue, isSessionId, itemKey, knowsEvent, locationKey, sessionDatabase, shownVariables, verdictFor, type Session } from '@dsh-agentic-roleplay/state'
 import { SessionNotFoundError } from '../sessions/errors.ts'
 import { keyOf, profileOf, type ProfileSession } from './profile.ts'
-import { isReferenceSection, type ReferenceProfile, type ReferencePerson, type ReferencePlace, type ReferenceClaim, type ReferenceQuest, type ReferenceReplies, type ReferenceStatus, type ReferenceReply, type ReferenceSection, type ReferenceThing } from '../../shared/reference.ts'
+import { isReferenceSection, type ReferenceProfile, type ReferencePerson, type ReferencePlace, type ReferenceClaim, type ReferenceNews, NEWS_LIMIT, type ReferenceQuest, type ReferenceReplies, type ReferenceStatus, type ReferenceReply, type ReferenceSection, type ReferenceThing } from '../../shared/reference.ts'
 
 export type ReferenceSession = Pick<Session, 'characters' | 'characterStates' | 'placements' | 'locations' | 'items' | 'knowledge' | 'relationships' | 'threads' | 'engagements' | 'claims' | 'events' | 'groups' | 'concealment'> & ProfileSession
 
@@ -168,7 +168,18 @@ function status(session: ReferenceSession): ReferenceStatus[] {
 }
 
 /** One page per section; a new page is a new entry here and in `REFERENCE_SECTIONS`. */
-const PAGES: { [K in ReferenceSection]: (session: ReferenceSession, options: PageOptions) => ReferenceReplies[K] } = { status, profile, people, places, things, quests, claims }
+/** What happened out of the player's character's sight that it has come to know of by being told or by working it out, in its own version of it, the latest first. Nothing it was kept from, nothing it saw and nothing it heard said in the room is here. */
+function news(session: ReferenceSession): ReferenceNews[] {
+  const stand = standpoint(session)
+  if (stand === undefined) return []
+  return session.events.perceivedBy(stand.player.id)
+    .filter(({ perception }) => perception.mode === 'told' || perception.mode === 'inferred')
+    .sort((a, b) => b.event.turn - a.event.turn || b.event.id - a.event.id)
+    .slice(0, NEWS_LIMIT)
+    .map(({ perception, event }) => ({ text: perception.content.trim() === '' ? perception.gist : perception.content, how: perception.mode as ReferenceNews['how'], turn: event.turn }))
+}
+
+const PAGES: { [K in ReferenceSection]: (session: ReferenceSession, options: PageOptions) => ReferenceReplies[K] } = { status, profile, people, places, things, quests, claims, news }
 
 export interface ReferenceDeps {
   sessionsDir(): string

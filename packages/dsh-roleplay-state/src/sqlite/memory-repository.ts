@@ -1,4 +1,4 @@
-import { DEFAULT_CONFIDENCE, type CharacterMemory, type CharacterMemoryPatch, type EvidenceRelation, type MemoryEvidence, type MemoryId, type NewCharacterMemory, type PerceptionId } from 'dsh-roleplay-model'
+import { DEFAULT_CONFIDENCE, type CharacterMemory, type CharacterMemoryPatch, type EvidenceRelation, type MemoryEvidence, type MemoryId, type NewCharacterMemory, type PastBelief, type PerceptionId } from 'dsh-roleplay-model'
 import type { Clock } from '../clock.ts'
 import type { SqlDatabase } from '../driver/types.ts'
 import { NotFoundError } from '../errors.ts'
@@ -58,9 +58,10 @@ export class SqliteMemoryRepository implements MemoryRepository {
     return this.db.all<MemoryRow>('SELECT * FROM memories WHERE character_id = ? ORDER BY id', [characterId]).map(toMemory)
   }
 
-  update(id: MemoryId, patch: CharacterMemoryPatch): CharacterMemory {
+  update(id: MemoryId, patch: CharacterMemoryPatch, turn?: number): CharacterMemory {
     return guard(() => {
       const current = this.require(id)
+      if ((patch.text !== undefined && patch.text !== current.text) || (patch.confidence !== undefined && patch.confidence !== current.confidence)) this.keep(current, 'revised', turn)
       this.db.run('UPDATE memories SET text = ?, about = ?, importance = ?, confidence = ? WHERE id = ?', [
         patch.text ?? current.text, toJson(patch.about ?? current.about), patch.importance ?? current.importance, patch.confidence ?? current.confidence, id,
       ])
@@ -76,9 +77,24 @@ export class SqliteMemoryRepository implements MemoryRepository {
     })
   }
 
-  remove(id: MemoryId): boolean {
+  remove(id: MemoryId, turn?: number): boolean {
+    const current = this.get(id)
+    if (current !== undefined) this.keep(current, 'retracted', turn)
     this.index.remove('memory', id)
     return this.db.run('DELETE FROM memories WHERE id = ?', [id]).changes > 0
+  }
+
+  past(characterId: number): PastBelief[] {
+    return this.db.all<{ id: number; memory_id: number | null; character_id: number; kind: PastBelief['kind']; text: string; about: string; importance: number; confidence: PastBelief['confidence']; formed_turn: number; ended_turn: number | null; how: PastBelief['how'] }>('SELECT * FROM memory_history WHERE character_id = ? ORDER BY id', [characterId]).map(row => ({
+      id: row.id, ...(row.memory_id === null ? {} : { memoryId: row.memory_id }), characterId: row.character_id, kind: row.kind, text: row.text, about: parseNumberList(row.about, 'memory_history.about'),
+      importance: row.importance, confidence: row.confidence, formedTurn: row.formed_turn, ...(row.ended_turn === null ? {} : { endedTurn: row.ended_turn }), how: row.how,
+    }))
+  }
+
+  /** Writes what a belief said to the history before it changes or goes; the history is not searched and never reaches a character's recall. */
+  private keep(memory: CharacterMemory, how: PastBelief['how'], turn: number | undefined): void {
+    this.db.run('INSERT INTO memory_history (memory_id, character_id, kind, text, about, importance, confidence, formed_turn, ended_turn, how, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [how === 'revised' ? memory.id : null, memory.characterId, memory.kind, memory.text, toJson(memory.about), memory.importance, memory.confidence, memory.turn, turn ?? null, how, this.clock().toISOString()])
   }
 
   addEvidence(memoryId: MemoryId, perceptionId: PerceptionId, relation: EvidenceRelation, turn: number): void {

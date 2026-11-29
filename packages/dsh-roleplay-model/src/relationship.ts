@@ -67,3 +67,18 @@ export interface ConsolidationItem {
   /** What was done to fit it in, when it is resolved. */
   resolution?: string
 }
+
+/** One state a relationship profile was in, with the turn it began and, when known, the event that changed it. */
+export interface RelationshipChange {
+  id: number
+  fromId: CharacterId
+  toId: CharacterId
+  turn: number
+  label: string
+  summary: string
+  familiarity: number
+  trust: number
+  affinity: number
+  tension: number
+  eventId?: number
+}

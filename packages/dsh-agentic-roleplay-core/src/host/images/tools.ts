@@ -52,10 +52,16 @@ const stringList = { type: 'array', items: { type: 'string' } } as const
 
 type ImageStory = ImageToolDeps['story']
 
+/** What a character has on, from the things it wears, so that the picture shows the same clothes until the story changes them. */
+function worn(story: ImageStory, characterId: number): string {
+  const clothes = story.items.contents({ kind: 'character', id: characterId }).filter(entry => entry.holding.holder.kind === 'character' && entry.holding.holder.mode === 'worn' && !entry.item.hidden)
+  return clothes.length === 0 ? '' : `wearing ${clothes.map(entry => entry.item.name).join(', ')}`
+}
+
 export function storySubjects(story: ImageStory): Subject[] {
   const characters = story.characters.list().map((character): Subject => {
     const state = story.characterStates.get(character.id)
-    return { kind: 'character', key: characterKey(character), id: character.id, name: character.name, description: character.appearance || character.summary, current: [state?.publicState, state?.activity].filter(Boolean).join('; '), ...(character.sourceId === undefined ? {} : { sourceId: character.sourceId }) }
+    return { kind: 'character', key: characterKey(character), id: character.id, name: character.name, description: character.appearance || character.summary, current: [state?.publicState, state?.activity, worn(story, character.id)].filter(Boolean).join('; '), ...(character.sourceId === undefined ? {} : { sourceId: character.sourceId }) }
   })
   const locations = story.locations.list().map((location): Subject => ({ kind: 'location', key: locationKey(location), id: location.id, name: location.name, description: location.description, current: '', ...(location.sourceId === undefined ? {} : { sourceId: location.sourceId }) }))
   const items = story.items.list().map((item): Subject => ({ kind: 'item', key: itemKey(item), id: item.id, name: item.name, description: item.description, current: item.quality, hidden: item.hidden, ...(item.sourceId === undefined ? {} : { sourceId: item.sourceId }) }))

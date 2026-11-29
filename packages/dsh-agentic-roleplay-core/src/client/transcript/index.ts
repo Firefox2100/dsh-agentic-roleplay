@@ -1,3 +1,4 @@
+import type { TurnProgress } from '../../shared/progress.ts'
 import type { StoryComparison } from '../../shared/compare.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -40,6 +41,16 @@ async function timelineOf(chat: string): Promise<TimelineView | undefined> {
   if (!response.ok) throw new Error(`the turns could not be read (${response.status})`)
   const view = await response.json() as Partial<TimelineView> & Pick<TimelineView, 'head' | 'path' | 'forward' | 'canStart'>
   return { ...view, withdrawn: view.withdrawn ?? [] }
+}
+
+/** What the turn being played is waiting for besides the game master's writing, or nothing. */
+async function progressOf(chat: string): Promise<TurnProgress | undefined> {
+  const id = roleplaySessionOf(chat)
+  if (id === undefined) return undefined
+  const response = await fetch(`roleplay-api/sessions/progress?id=${encodeURIComponent(id)}`)
+  if (!response.ok) return undefined
+  const body = await response.json() as Partial<TurnProgress>
+  return body.label === undefined ? undefined : body as TurnProgress
 }
 
 /** Takes the story to a turn (or `start`); the host says what went wrong in its own words. */
@@ -92,7 +103,7 @@ export function registerTranscript(ctx: Context): void {
       id: 'roleplay-turns',
       order: 5,
       locale: NAMESPACE,
-      inject: (sessionId: string) => ({ timeline: () => timelineOf(sessionId), move: (to: string) => moveTo(sessionId, to), mark: (turn: string, label: string, note?: string) => markTurn(sessionId, turn, label, note), compare: (turn: string) => compareWith(sessionId, turn), fill: facadeOf(scope, sessionId).fill, branch: (atSeq: number) => branchAt(scope, sessionId, atSeq) }),
+      inject: (sessionId: string) => ({ timeline: () => timelineOf(sessionId), progress: () => progressOf(sessionId), move: (to: string) => moveTo(sessionId, to), mark: (turn: string, label: string, note?: string) => markTurn(sessionId, turn, label, note), compare: (turn: string) => compareWith(sessionId, turn), fill: facadeOf(scope, sessionId).fill, branch: (atSeq: number) => branchAt(scope, sessionId, atSeq) }),
     }, TurnsDock))
     scope.slots.inject('conversation.input.dock', () => scope.slots.register({
       name: 'conversation.input.dock',

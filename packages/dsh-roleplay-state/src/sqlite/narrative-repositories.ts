@@ -12,6 +12,8 @@ interface ThreadRow {
   opened_turn: number
   resolved_turn: number | null
   player_knows: number
+  opened_event_id: number | null
+  resolved_event_id: number | null
 }
 
 const toThread = (row: ThreadRow): StoryThread => ({
@@ -21,13 +23,16 @@ const toThread = (row: ThreadRow): StoryThread => ({
   openedTurn: row.opened_turn,
   ...(row.resolved_turn === null ? {} : { resolvedTurn: row.resolved_turn }),
   playerKnows: row.player_knows === 1,
+  ...(row.opened_event_id === null ? {} : { openedEventId: row.opened_event_id }),
+  ...(row.resolved_event_id === null ? {} : { resolvedEventId: row.resolved_event_id }),
 })
 
 export class SqliteThreadRepository implements ThreadRepository {
   constructor(private readonly db: SqlDatabase, private readonly clock: Clock) {}
 
-  open(text: string, turn: number, playerKnows = false): StoryThread {
-    const { lastInsertRowid } = this.db.run('INSERT INTO story_threads (text, status, opened_turn, player_knows, created_at) VALUES (?, ?, ?, ?, ?)', [text, 'open', turn, playerKnows ? 1 : 0, this.clock().toISOString()])
+  open(text: string, turn: number, playerKnows = false, eventId?: number): StoryThread {
+    if (eventId !== undefined) this.requireEvent(eventId)
+    const { lastInsertRowid } = this.db.run('INSERT INTO story_threads (text, status, opened_turn, player_knows, opened_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', [text, 'open', turn, playerKnows ? 1 : 0, eventId ?? null, this.clock().toISOString()])
     return this.require(Number(lastInsertRowid))
   }
 
@@ -49,10 +54,22 @@ export class SqliteThreadRepository implements ThreadRepository {
     return rows.map(toThread)
   }
 
-  resolve(id: ThreadId, turn: number): StoryThread {
+  resolve(id: ThreadId, turn: number, eventId?: number): StoryThread {
     this.require(id)
-    this.db.run("UPDATE story_threads SET status = 'resolved', resolved_turn = ? WHERE id = ?", [turn, id])
+    if (eventId !== undefined) this.requireEvent(eventId)
+    this.db.run("UPDATE story_threads SET status = 'resolved', resolved_turn = ?, resolved_event_id = COALESCE(?, resolved_event_id) WHERE id = ?", [turn, eventId ?? null, id])
     return this.require(id)
+  }
+
+  cite(id: ThreadId, role: 'opened' | 'resolved', eventId: number): StoryThread {
+    this.require(id)
+    this.requireEvent(eventId)
+    this.db.run(`UPDATE story_threads SET ${role === 'opened' ? 'opened_event_id' : 'resolved_event_id'} = ? WHERE id = ?`, [eventId, id])
+    return this.require(id)
+  }
+
+  private requireEvent(id: number): void {
+    if (this.db.get('SELECT id FROM events WHERE id = ?', [id]) === undefined) throw new NotFoundError(`event ${id} does not exist`)
   }
 
   remove(id: ThreadId): boolean {

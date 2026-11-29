@@ -159,6 +159,9 @@ export interface RelationshipSet {
   trust?: number
   affinity?: number
   tension?: number
+  /** The event that changed it: a recorded one, or the position of one in this edit. */
+  event?: number
+  eventNew?: number
 }
 
 export interface RelationshipRetraction {
@@ -176,6 +179,18 @@ export interface KnowledgeSet {
   from?: string
   to?: string
   observed?: boolean
+  /** The event it was learned through: a recorded one, or the position of one in this edit. */
+  event?: number
+  eventNew?: number
+}
+
+/** The event that opened or settled a thread. A thread opened in this edit is its position among `threadsOpened`, `threadsDistinct` and `threadsOpenedKnown`, in that order. */
+export interface ThreadEventLink {
+  thread?: number
+  threadNew?: number
+  role: 'opened' | 'resolved'
+  event?: number
+  eventNew?: number
 }
 
 export interface FactionStateSet { faction: string; publicState?: string; innerState?: string }
@@ -437,6 +452,7 @@ export interface RecordsEdit {
   /** Open threads the player's character has now learned of. */
   threadsKnown?: number[]
   threadsResolved?: number[]
+  threadEvents?: ThreadEventLink[]
   /** What people assert, with the events that bear on it; a model's claims stay proposed until a person confirms them. */
   claims?: NewClaimSpec[]
   claimLinks?: ClaimLinkChange[]

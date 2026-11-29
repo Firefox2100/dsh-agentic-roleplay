@@ -7,7 +7,7 @@ import { REFERENCE_ID, REFERENCE_KIND, ReferenceBody, ReferenceGuide, type Refer
 import { JournalPage } from './sections/Journal.tsx'
 import { RelationsPage } from './sections/Relations.tsx'
 import { MapPage } from './sections/Map.tsx'
-import { ClaimsPage, PeoplePage, PlacesPage, ProfilePage, QuestsPage, StatusPage, ThingsPage } from './sections/sections.tsx'
+import { ClaimsPage, NewsPage, PeoplePage, PlacesPage, ProfilePage, QuestsPage, StatusPage, ThingsPage } from './sections/sections.tsx'
 import type {} from './slot-contract.ts'
 import { IconListPen } from '../ui/icons.tsx'
 
@@ -31,13 +31,14 @@ export function registerReference(ctx: Context): void {
   const sections = createSlotList(ctx, 'roleplay.reference.section')
   ctx.effect(() => sections.start(), 'roleplay: reference page list')
 
-  const pages: { id: string; order: number; label: 'status' | 'profile' | 'people' | 'relations' | 'quests' | 'claims' | 'places' | 'map' | 'things' | 'journal'; component: typeof PeoplePage }[] = [
+  const pages: { id: string; order: number; label: 'status' | 'profile' | 'people' | 'relations' | 'quests' | 'claims' | 'news' | 'places' | 'map' | 'things' | 'journal'; component: typeof PeoplePage }[] = [
     { id: 'status', order: 3, label: 'status', component: StatusPage },
     { id: 'profile', order: 5, label: 'profile', component: ProfilePage },
     { id: 'people', order: 10, label: 'people', component: PeoplePage },
     { id: 'relations', order: 12, label: 'relations', component: RelationsPage },
     { id: 'quests', order: 15, label: 'quests', component: QuestsPage },
     { id: 'claims', order: 17, label: 'claims', component: ClaimsPage },
+    { id: 'news', order: 18, label: 'news', component: NewsPage },
     { id: 'places', order: 20, label: 'places', component: PlacesPage },
     { id: 'map', order: 25, label: 'map', component: MapPage },
     { id: 'things', order: 30, label: 'things', component: ThingsPage },

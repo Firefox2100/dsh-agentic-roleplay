@@ -42,6 +42,7 @@ export { announcements, audienceIds, inAudience, type Announcement } from './rec
 export { deliverNotes, renderWords, UnwritableError, type Delivery } from './records/deferred.ts'
 export { TEMPLATE_KINDS, placeholdersOf, type Placeholder, type TemplateKind } from './records/template.ts'
 export { conditionHolds, judgedStatements, parseTriggerDefinition, seededRoll, triggerReferenceProblems, type EditChecker, type TriggerClock } from './records/trigger-rules.ts'
+export { danglingReferences } from './records/references.ts'
 export { lintWorld, type LintFinding, type LintSeverity, type LintTarget } from './records/lint.ts'
 export { readRecords, type RecordsScope, type RecordsView } from './records/read.ts'
 export { clarityAt, denseScore, DEFAULT_MEMORY_POLICY, jitter, mentioned, overlap, finishRecall, fuseScores, poolCandidates, recall, recallCandidates, recallPool, retention, tokens, type Clarity, type MemoryPolicy, type RecallCandidate, type RecallEvidence, type RecallPool, type RecallQuery, type RecallSource, type Recalled, type RecallWhy } from './memory/recall.ts'

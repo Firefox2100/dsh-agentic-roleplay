@@ -12,6 +12,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { RunDetail } from '../../shared/activity.ts'
 import type { PackProblem } from '../../shared/interface-pack.ts'
 import type { Note } from '../../shared/notes.ts'
+import type { TurnProgress } from '../../shared/progress.ts'
 import type { Journal } from '../../shared/journal.ts'
 import type { ReferenceReply } from '../../shared/reference.ts'
 import type { DecisionsPayload } from '../../shared/decisions.ts'
@@ -231,6 +232,8 @@ export interface ApiDeps {
     readSettings(id: string): SettingsPayload
     writeSettings(id: string, value: unknown): SettingsPayload
     notes(id: string): Note[]
+    /** What the turn being played is waiting for besides the game master's writing, if anything. */
+    progress(id: string): TurnProgress | null
     reference(id: string, section: string, character?: string): ReferenceReply
     readJournal(id: string): Promise<Journal>
     writeJournal(id: string, body: unknown): Promise<Journal>

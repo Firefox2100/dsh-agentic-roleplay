@@ -1,5 +1,5 @@
 import { createSessionStore, parseRecordsEdit, recordsEditSchema, type RecordsEdit } from '@dsh-agentic-roleplay/state'
-import { describePrompt } from '../../src/host/orchestration/committer.ts'
+import { describePrompt, keeperClaimsPrompt } from '../../src/host/orchestration/committer.ts'
 import type { CommitEntry, CommitJob, TurnStore } from '../../src/host/orchestration/boundaries.ts'
 import { shippedText } from '../../src/host/prompts/library.ts'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts'
@@ -22,7 +22,7 @@ export function jobOf(made: AttributionCase, language: Language): { job: CommitJ
   const entries = made.entries(language).map((entry): CommitEntry => ({ ...entry, name: castName(entry.character as Who, language), intent: entry.summary, commitment: 'medium', spoken: true }))
   const job: CommitJob = { chat: 'bench', store, rounds: [{ turn: 3, round: 1, situation: made.situation(language), place: { key: 'room', name: language === 'en' ? 'The parlor' : '客厅' }, present: made.present.map(character => ({ character, place: 'room' })), entries }] }
   const name = language === 'en' ? 'English' : 'Chinese'
-  return { job, persona: shippedText('roleplay/record-keeper', language, { language: name }), prompt: describePrompt(job, settings.memory), schema: recordsEditSchema({ characters: CAST }) }
+  return { job, persona: shippedText('roleplay/record-keeper', language, { language: name, claims: shippedText(keeperClaimsPrompt(settings.memory.claims), language) }), prompt: describePrompt(job, settings.memory), schema: recordsEditSchema({ characters: CAST }) }
 }
 
 /** What the written records must not say: held against the structured edit the keeper produced, by who is named, never by wording. */

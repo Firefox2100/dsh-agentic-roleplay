@@ -138,7 +138,10 @@ export class SqliteItemRepository implements ItemRepository {
   remove(id: ItemId): boolean {
     return this.db.transaction(() => {
       if (this.contents({ kind: 'item', id }).length > 0) throw new ConflictError(`${this.get(id)?.name ?? id} still holds things: take them out first`)
-      this.db.run("DELETE FROM openers WHERE target_kind = 'item' AND target_id = ?", [id])
+      // rows that name an item by kind and id have no foreign key: they go with it
+      for (const [table, kind, column] of [['openers', 'target_kind', 'target_id'], ['variable_values', 'subject', 'subject_id'], ['visual_identities', 'subject_kind', 'subject_id'], ['entity_knowledge', 'subject_kind', 'subject_id'], ['lore_subjects', 'subject_kind', 'subject_id'], ['consolidation_items', 'kind', 'subject_id']] as const) {
+        this.db.run(`DELETE FROM ${table} WHERE ${kind} = 'item' AND ${column} = ?`, [id])
+      }
       return this.db.run('DELETE FROM items WHERE id = ?', [id]).changes > 0
     })
   }

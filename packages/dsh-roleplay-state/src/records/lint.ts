@@ -9,7 +9,7 @@ export interface LintFinding {
   /** An error leaves the world inconsistent (nobody can get to a place, two characters share a name); a warning is something that should be fitted in; an info is only worth knowing. */
   severity: LintSeverity
   code: string
-  subject: { kind: 'character' | 'location' | 'exit' | 'relationship' | 'item' | 'event'; key: string }
+  subject: { kind: 'character' | 'location' | 'exit' | 'relationship' | 'item' | 'event' | 'reference'; key: string }
   message: string
 }
 

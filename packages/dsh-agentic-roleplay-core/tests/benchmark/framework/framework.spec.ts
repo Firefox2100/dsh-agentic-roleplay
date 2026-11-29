@@ -188,7 +188,7 @@ describe('claims in the story\'s records', () => {
     { text: 'The figure in the garden was Pavel.', by: 'odile', status: 'proposed', verdict: 'false' },
     { text: 'The cellar is flooded.', by: 'arthur', status: 'confirmed', verdict: 'unresolved' },
   ]
-  const observation = { language: 'en' as const, player: 'ann', turns: [], claims }
+  const observation = { language: 'en' as const, player: 'ann', turns: [], claims: claims as { text: string; by?: string; status: string; verdict: string; links?: number }[] }
   const held = (expectation: Script['expect'][number], seen: typeof observation | Omit<typeof observation, 'claims'> = observation) => evaluate({ id: 's', language: 'en', turns: [], expect: [expectation] }, seen as never)[0]!.held
 
   it('reads whether a claim was made, by whom, how it stands and whether anyone settled it', () => {
@@ -200,6 +200,8 @@ describe('claims in the story\'s records', () => {
     expect(held({ type: 'claim-standing', text: 'the figure', standing: 'true' })).toBe(false)
     expect(held({ type: 'claim-status', text: 'cellar', status: 'confirmed' })).toBe(true)
     expect(held({ type: 'claim-status', text: 'figure', status: 'confirmed' })).toBe(false)
+    expect(held({ type: 'claim-linked', text: 'figure' }, { ...observation, claims: [{ ...claims[0]!, links: 1 }] })).toBe(true)
+    expect(held({ type: 'claim-linked', text: 'cellar' }, { ...observation, claims: [{ ...claims[1]!, links: 0 }] })).toBe(false)
   })
 
   it('does not judge what the run could not read', () => {

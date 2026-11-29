@@ -188,6 +188,9 @@ export function sessionsRoutes({ sessions, externalTools, redundantLayers }: Api
         }
       },
     },
+    '/sessions/progress': {
+      GET: (_req, res, url) => Promise.resolve(sendJson(res, 200, sessions.progress(url.searchParams.get('id') ?? '') ?? {})),
+    },
     '/sessions/notes': {
       GET: async (_req, res, url) => {
         try {

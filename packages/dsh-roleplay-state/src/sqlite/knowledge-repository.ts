@@ -3,22 +3,26 @@ import type { SqlDatabase } from '../driver/types.ts'
 import { NotFoundError } from '../errors.ts'
 import type { KnowledgeRepository } from '../repositories.ts'
 
-interface Row { character_id: number; subject_kind: KnowledgeKind; subject_id: number; learned_turn: number; last_observed_turn: number | null }
+interface Row { character_id: number; subject_kind: KnowledgeKind; subject_id: number; learned_turn: number; last_observed_turn: number | null; source_event_id: number | null }
 
 const fromRow = (row: Row): EntityKnowledge => ({
   characterId: row.character_id, subjectKind: row.subject_kind, subjectId: row.subject_id, learnedTurn: row.learned_turn,
   ...(row.last_observed_turn === null ? {} : { lastObservedTurn: row.last_observed_turn }),
+  ...(row.source_event_id === null ? {} : { sourceEventId: row.source_event_id }),
 })
 
 export class SqliteKnowledgeRepository implements KnowledgeRepository {
   constructor(private readonly db: SqlDatabase) {}
 
-  learn(characterId: CharacterId, subjectKind: KnowledgeKind, subjectId: number, turn: number, observed = false): EntityKnowledge {
+  learn(characterId: CharacterId, subjectKind: KnowledgeKind, subjectId: number, turn: number, observed = false, sourceEventId?: number): EntityKnowledge {
     this.requireSubject(characterId, subjectKind, subjectId)
-    this.db.run(`INSERT INTO entity_knowledge (character_id, subject_kind, subject_id, learned_turn, last_observed_turn)
-      VALUES (?, ?, ?, ?, ?) ON CONFLICT (character_id, subject_kind, subject_id) DO UPDATE SET
-      last_observed_turn = CASE WHEN excluded.last_observed_turn IS NULL THEN entity_knowledge.last_observed_turn ELSE excluded.last_observed_turn END`,
-    [characterId, subjectKind, subjectId, turn, observed ? turn : null])
+    if (sourceEventId !== undefined && this.db.get('SELECT id FROM events WHERE id = ?', [sourceEventId]) === undefined) throw new NotFoundError(`event ${sourceEventId} does not exist`)
+    // the first telling stays the source: a later one only fills it in when none was known
+    this.db.run(`INSERT INTO entity_knowledge (character_id, subject_kind, subject_id, learned_turn, last_observed_turn, source_event_id)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (character_id, subject_kind, subject_id) DO UPDATE SET
+      last_observed_turn = CASE WHEN excluded.last_observed_turn IS NULL THEN entity_knowledge.last_observed_turn ELSE excluded.last_observed_turn END,
+      source_event_id = COALESCE(entity_knowledge.source_event_id, excluded.source_event_id)`,
+    [characterId, subjectKind, subjectId, turn, observed ? turn : null, sourceEventId ?? null])
     return this.get(characterId, subjectKind, subjectId)!
   }
 

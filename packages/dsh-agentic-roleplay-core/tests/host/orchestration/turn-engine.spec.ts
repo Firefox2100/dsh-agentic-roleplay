@@ -94,6 +94,16 @@ describe('activating the characters', () => {
     expect(requests.every(request => request.attempt === 1 && request.reaction === undefined && request.earlier === undefined)).toBe(true)
   })
 
+  it('says who is being asked while they are, and nothing once they have answered', async () => {
+    let during: unknown
+    const { run } = scriptedRunner({ bob: { intent: 'b', commitment: 'low' } })
+    const watching: typeof run = (request, ...rest) => { during = engine.progressOf(owner.chat); return run(request, ...rest) }
+    expect(engine.progressOf(owner.chat)).toBeUndefined()
+    await engine.activate(owner, { situation, characters: ['bob'] }, watching, signal)
+    expect(during).toMatchObject({ label: 'characters', detail: 'Bob' })
+    expect(engine.progressOf(owner.chat)).toBeUndefined()
+  })
+
   it('asks only the characters it is told to', async () => {
     const { run, requests } = scriptedRunner({ bob: { intent: 'b', commitment: 'low' } })
     await engine.activate(owner, { situation, characters: ['bob'] }, run, signal)

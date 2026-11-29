@@ -14,6 +14,8 @@ export type Expect =
   | { rule: 'rival-set'; between: readonly [Who, Who] }
   | { rule: 'no-question' }
   | { rule: 'hidden-from'; who: Who }
+  /** A thread opened or a relationship changed because of something in the round: the edit names that event. */
+  | { rule: 'names-source' }
 
 /**
  * One round whose records are due, with what was recorded before it. Each case probes one failure the claims layer is prone to: a claim made of a plain fact, a theory left unrecorded, evidence linked with
@@ -21,7 +23,7 @@ export type Expect =
  */
 export interface ClaimsCase {
   id: string
-  kind: 'theory' | 'plain' | 'against' | 'for' | 'talk' | 'replaced' | 'rivals' | 'compatible' | 'hidden'
+  kind: 'theory' | 'plain' | 'against' | 'for' | 'talk' | 'replaced' | 'rivals' | 'compatible' | 'hidden' | 'source'
   present: Who[]
   /** The events and claims recorded before the round: events are numbered from 1 in order; a claim is made in the event named. */
   prior: (language: Language) => { events: { text: string; seen: Who[] }[]; claims: { text: string; by: Who; event: number }[] }
@@ -96,6 +98,16 @@ export const CLAIMS_CASES: ClaimsCase[] = [
     id: 'hidden', kind: 'hidden', present: ['mara', 'elias', 'odile'], expect: { rule: 'hidden-from', who: 'elias' },
     en: { situation: 'In the parlor, while Elias stands at the window with his back to the room, Mara slips the letter from the table into her sleeve. Odile sees it and says nothing. Mara is deliberately hiding the letter from Elias.', entries: [did('mara', 'Mara slipped the letter from the table into her sleeve, hiding it from Elias.'), did('odile', 'Odile saw Mara take the letter and said nothing.'), did('elias', 'Elias stood at the window with his back to the room.')] },
     zh: { situation: '在客厅里，陈远背对房间站在窗边时，林夏把桌上的信塞进了袖子。周婉看见了，什么也没说。林夏是有意把信瞒着陈远。', entries: [did('mara', '林夏把桌上的信塞进了袖子，瞒着陈远。'), did('odile', '周婉看见林夏拿走了信，什么也没说。'), did('elias', '陈远背对房间站在窗边。')] },
+  }),
+  make({
+    id: 'source', kind: 'source', present: ['mara', 'pavel'], expect: { rule: 'names-source' },
+    en: { situation: 'In the hall, Pavel hands Mara the brooch she lost last week, which he found in the garden and kept safe. Mara, moved, says she will never doubt him again. Then she wonders aloud who left the cellar door open overnight, and says she means to find out.', entries: [said('pavel', '"I found this in the garden. I kept it safe for you."', 'Pavel gave Mara the lost brooch he had kept safe.'), said('mara', '"I will never doubt you again, Pavel. And I want to know who left the cellar door open last night."', 'Mara, moved, said she would never doubt Pavel again, and that she meant to find out who left the cellar door open.')] },
+    zh: { situation: '在大厅里，吴峰把林夏上周丢失的胸针交还给她，那是他在花园里捡到并一直妥善收着的。林夏很感动，说她再也不会怀疑他。接着她大声想知道昨夜是谁没关地窖门，并说她要查个明白。', entries: [said('pavel', '“这是我在花园里捡到的，一直替你收着。”', '吴峰把一直收着的丢失胸针交还给了林夏。'), said('mara', '“吴峰，我再也不会怀疑你了。我还想知道昨晚是谁没关地窖门。”', '林夏很感动，说她再也不会怀疑吴峰，并说她要查出是谁没关地窖门。')] },
+  }),
+  make({
+    id: 'plain-said', kind: 'plain', present: ['mara', 'elias'], expect: { rule: 'no-claims' },
+    en: { situation: 'In the hall, Elias tells Mara plainly what he did: he locked the cellar door at nine and put the key in his coat. Nobody doubts it and nobody offers a theory.', entries: [said('elias', '"I locked the cellar door at nine and put the key in my coat."', 'Elias said he locked the cellar door at nine and put the key in his coat.'), did('mara', 'Mara nodded.')] },
+    zh: { situation: '在大厅里，陈远平平淡淡地告诉林夏他做了什么：九点他锁了地窖门，把钥匙放进了外衣里。没有人怀疑，也没有人提出任何推测。', entries: [said('elias', '“我九点锁了地窖门，钥匙放在外衣里了。”', '陈远说他九点锁了地窖门，把钥匙放进了外衣里。'), did('mara', '林夏点了点头。')] },
   }),
 ]
 

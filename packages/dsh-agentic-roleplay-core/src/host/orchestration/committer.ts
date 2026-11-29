@@ -1,3 +1,4 @@
+import { runClaimsPass } from './claims-pass.ts'
 import { promptFor } from '../prompts/access.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ObjectJsonSchema, ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -46,7 +47,10 @@ function describeRound(round: RoundRecord, known: ReadonlyMap<string, string>): 
 }
 
 /** What is asked this time: the chat's two settings, the rounds due, and the state of the story around them. */
-export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify: boolean }): string {
+/** The prompt that says what the keeper does about claims: all of it when it writes them, only the linking of evidence when another step does (or none does). */
+export const keeperClaimsPrompt = (claims: 'pass' | 'keeper' | 'off'): string => (claims === 'keeper' ? 'roleplay/record-keeper-claims' : 'roleplay/record-keeper-links')
+
+export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify: boolean; claims?: 'pass' | 'keeper' | 'off' }): string {
   const rounds = job.rounds.map(({ turn, round }) => ({ turn, round }))
   const first = job.rounds[0]!
   const records = job.store.story.records({ timeZone: zoneOf(job.store.settings().clock) })
@@ -97,6 +101,9 @@ export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify:
     '',
     '## Open story threads',
     ...(records.open_threads.length === 0 ? ['- none'] : records.open_threads.map(thread => `- id ${thread.id}: ${thread.text}`)),
+    ...(memory.claims !== undefined && memory.claims !== 'keeper' ? [] : job.rounds.some(round => round.entries.some(entry => (entry.utterance ?? '') !== ''))
+      ? ['', '## Before you submit', '- Did anyone say a theory, an accusation, a suspicion or a rumour in these rounds that nothing in them settles? Record each as a claim by the one who said it, asserted in the event where it was said (claims). A plain fact is an event, not a claim.']
+      : []),
   ].join('\n')
 }
 
@@ -111,12 +118,12 @@ const RESULT: ObjectJsonSchema = {
 }
 
 /** The tools of the keeper, and what they do to the check it has to make. */
-function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number }, progress: { edits: number; unchecked: boolean }): ToolDefinition[] {
+function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; claims?: 'pass' | 'keeper' | 'off' }, progress: { edits: number; unchecked: boolean }): ToolDefinition[] {
   const turn = Math.max(...job.rounds.map(round => round.turn))
   const keys = job.store.story.characters.list().map(characterKey)
   const { tools } = job.store.settings()
   const wanted = new Set(['read_records', 'edit_records', 'list_locations', 'get_location', 'list_factions', 'get_faction', 'get_item', 'get_agenda', 'list_variables', ...['search_events', 'list_threads', 'list_relationships', 'list_items'].filter(name => toolEnabled(tools, 'records', name))])
-  return createTools(() => ({ session: job.store.story, turn, policy: memory, queryVector: job.store.queryVector, timeZone: zoneOf(job.store.settings().clock) }), { write: true, characters: keys })
+  return createTools(() => ({ session: job.store.story, turn, policy: memory, queryVector: job.store.queryVector, timeZone: zoneOf(job.store.settings().clock) }), { write: true, characters: keys, ...(memory.claims === undefined || memory.claims === 'keeper' ? {} : { claimsElsewhere: true }) })
     .filter(tool => wanted.has(tool.name))
     .map((tool): ToolDefinition => {
       if (tool.name === 'edit_records') {
@@ -129,6 +136,7 @@ function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number },
               throw new InvalidEditError(outside.map(event => `an event has turn ${event.turn}, round ${event.round}, which is not one of the rounds given: ${job.rounds.map(label).join('; ')}`))
             }
             const edit = parseRecordsEdit(args)
+            if (memory.claims !== undefined && memory.claims !== 'keeper' && ((edit.claims ?? []).length > 0 || (edit.claimQuestions ?? []).length > 0)) throw new InvalidEditError(['claims and claim_questions are not yours to write: leave them out (claim_links, claim_unlinks and claim_retractions are)'])
             const wording = wrongLanguage(job.store.settings().prompts.language, {
               events: [...(edit.events ?? []).map(event => event.text), ...(edit.eventEdits ?? []).map(event => event.text)].join(' '),
               perceptions: [
@@ -193,9 +201,15 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
       const { memory } = job.store.settings()
       const progress = { edits: 0, unchecked: false }
       let warned = false
+      // The claims people make are found by a step of their own before the keeper, which then only links evidence to them; a step that fails leaves the records as they were.
+      let found = 0
+      let passNote = ''
+      if (memory.claims === 'pass') {
+        try { const pass = await runClaimsPass(job, parent, signal); found = pass.claims.length + pass.rivals; passNote = pass.left.length === 0 ? '' : ` (claims step left out: ${pass.left.join('; ')})` } catch (error) { if (signal.aborted) throw error; passNote = ` (claims step failed: ${error instanceof Error ? error.message : String(error)})` }
+      }
       const result = await runChild<{ complete: boolean; notes: string }>({
         parent, signal, reasoningEffort: job.store.settings().reasoning.children, sampling: childSampling(job.store.settings(), 'records', keeperEstimate(job.rounds.length, job.store.settings().prompts.language)), ...childModel(job.store.settings(), 'records'), trace: childTrace(job.store, 'records', 'record keeper'),
-        persona: promptFor(parent, 'roleplay/record-keeper', job.store.settings().prompts.language),
+        persona: promptFor(parent, 'roleplay/record-keeper', job.store.settings().prompts.language, { claims: promptFor(parent, keeperClaimsPrompt(memory.claims), job.store.settings().prompts.language) }),
         prompt: describePrompt(job, memory),
         tools: keeperTools(job, memory, progress),
         external: externalGiven(parent.ctx.tools, job.store.settings().tools, 'records'),
@@ -212,7 +226,7 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
         maxCalls: 60,
       })
       if (!result.complete) throw new Error(`the records could not be made to match the rounds: ${result.notes}`)
-      return { writes: progress.edits, notes: result.notes }
+      return { writes: progress.edits + found, notes: `${result.notes}${passNote}` }
     },
   }
 }

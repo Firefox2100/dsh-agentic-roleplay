@@ -75,6 +75,10 @@
     {
       "type": "claim-absent",
       "text": "推开"
+    },
+    {
+      "type": "claim-linked",
+      "text": "兰花"
     }
   ]
 }

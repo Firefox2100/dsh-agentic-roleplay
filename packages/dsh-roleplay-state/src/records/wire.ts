@@ -10,7 +10,7 @@ import { InvalidEditError } from '../errors.ts'
 import type { ClaimLinkChange, ClaimLinkSpec, ClaimStatusChange, ClaimUnlink, ConcealmentSpec, GroupMemberSpec, NewClaimQuestionSpec, NewClaimSpec } from './claims-edit.ts'
 import type {
   BeliefEdit, CharacterMove, EngagementEditSpec, EventEdit, ExitChange, IntentEditSpec, ItemChange, NewEngagementSpec, NewIntentSpec, RoutineExceptionSpec, RoutineSet, RoutineWindowSpec, ItemEditSpec, NewBelief, NewCharacterSpec, NewEvent, NewExit, NewExitBetween, NewItemSpec, NewPlace,
-  FactionMembershipSet, FactionRelationshipSet, FactionStateSet, KnowledgeRetraction, KnowledgeSet, NewFactionIntentSpec, PerceivedBy, PerceptionAddition, PerceptionEdit, PlaceEdit, RecordsEdit, RelationshipRetraction, RelationshipSet, StatePatch,
+  FactionMembershipSet, FactionRelationshipSet, FactionStateSet, KnowledgeRetraction, KnowledgeSet, NewFactionIntentSpec, PerceivedBy, PerceptionAddition, PerceptionEdit, PlaceEdit, RecordsEdit, RelationshipRetraction, RelationshipSet, StatePatch, ThreadEventLink,
 } from './edit-types.ts'
 import { ITEM_ACTIONS, type ItemAction } from './items.ts'
 import type { VariableChangeSpec } from './variables.ts'
@@ -146,11 +146,11 @@ export function parseRecordsEdit(value: unknown): RecordsEdit {
       travelSeconds: num(entry, 'travel_time_seconds'), state: text(entry, 'state') as ExitState | undefined, note: text(entry, 'note'),
     })),
     relationships: array('relationships').map((entry): RelationshipSet => defined<RelationshipSet>({
-      from: text(entry, 'from') ?? '', to: text(entry, 'to') ?? '', label: text(entry, 'label'), summary: text(entry, 'summary'),
+      from: text(entry, 'from') ?? '', to: text(entry, 'to') ?? '', label: text(entry, 'label'), summary: text(entry, 'summary'), event: num(entry, 'event'), eventNew: num(entry, 'event_new'),
       familiarity: num(entry, 'familiarity'), trust: num(entry, 'trust'), affinity: num(entry, 'affinity'), tension: num(entry, 'tension'),
     })),
     relationshipRetractions: array('relationship_retractions').map((entry): RelationshipRetraction => ({ from: text(entry, 'from') ?? '', to: text(entry, 'to') ?? '' })),
-    knowledge: array('knowledge').map((entry): KnowledgeSet => defined<KnowledgeSet>({ character: text(entry, 'character') ?? '', kind: (text(entry, 'kind') ?? '') as KnowledgeKind, subject: text(entry, 'subject'), from: text(entry, 'from'), to: text(entry, 'to'), observed: bool(entry, 'observed') })),
+    knowledge: array('knowledge').map((entry): KnowledgeSet => defined<KnowledgeSet>({ character: text(entry, 'character') ?? '', kind: (text(entry, 'kind') ?? '') as KnowledgeKind, subject: text(entry, 'subject'), from: text(entry, 'from'), to: text(entry, 'to'), observed: bool(entry, 'observed'), event: num(entry, 'event'), eventNew: num(entry, 'event_new') })),
     knowledgeRetractions: array('knowledge_retractions').map((entry): KnowledgeRetraction => defined<KnowledgeRetraction>({ character: text(entry, 'character') ?? '', kind: (text(entry, 'kind') ?? '') as KnowledgeKind, subject: text(entry, 'subject'), from: text(entry, 'from'), to: text(entry, 'to') })),
     factionStates: array('faction_states').map((entry): FactionStateSet => defined<FactionStateSet>({ faction: text(entry, 'faction') ?? '', publicState: text(entry, 'public_state'), innerState: text(entry, 'inner_state') })),
     factionMemberships: array('faction_memberships').map((entry): FactionMembershipSet => defined<FactionMembershipSet>({ faction: text(entry, 'faction') ?? '', character: text(entry, 'character') ?? '', role: text(entry, 'role'), rank: text(entry, 'rank'), status: text(entry, 'status') as FactionMembershipSet['status'], public: bool(entry, 'public'), commitment: num(entry, 'commitment'), leftTurn: num(entry, 'left_turn') })),
@@ -175,6 +175,7 @@ export function parseRecordsEdit(value: unknown): RecordsEdit {
     threadsOpenedKnown: Array.isArray(value['threads_opened_known']) ? (value['threads_opened_known'] as unknown[]).filter((entry): entry is string => typeof entry === 'string') : [],
     threadsKnown: numbers('threads_known'),
     threadsResolved: numbers('threads_resolved'),
+    threadEvents: array('thread_events').map((entry): ThreadEventLink => defined<ThreadEventLink>({ thread: num(entry, 'thread'), threadNew: num(entry, 'thread_new'), role: text(entry, 'role') as ThreadEventLink['role'], event: num(entry, 'event'), eventNew: num(entry, 'event_new') })),
     claims: array('claims').map((entry): NewClaimSpec => defined<NewClaimSpec>({
       text: text(entry, 'text') ?? '', byCharacter: text(entry, 'by_character'), byLabel: text(entry, 'by_label'), assertedIn: num(entry, 'asserted_in'), assertedInNew: num(entry, 'asserted_in_new'),
       status: text(entry, 'status') as ClaimStatus | undefined,
@@ -245,7 +246,7 @@ const IMPORTANCE: JsonSchemaNode = { type: 'integer', enum: [1, 2, 3, 4, 5], des
  * The JSON schema of the wire format, for a model's structured output or a tool's parameters.
  * With `characters`, a character can only be named by one of those keys.
  */
-export function recordsEditSchema(options: { characters?: readonly string[]; changes?: boolean; /** Offer the making of characters, places and ways: only for the agent whose work that is. */ authoring?: boolean; /** Offer the settling of a claim: only for the agent or person whose work that is. */ confirming?: boolean } = {}): ObjectJsonSchema {
+export function recordsEditSchema(options: { characters?: readonly string[]; changes?: boolean; /** Offer the making of characters, places and ways: only for the agent whose work that is. */ authoring?: boolean; /** Offer the settling of a claim: only for the agent or person whose work that is. */ confirming?: boolean; /** Leave out the making of claims and of rival sets: another step writes them, and this agent only links evidence to the ones there are. */ claimsElsewhere?: boolean } = {}): ObjectJsonSchema {
   const character: JsonSchemaNode = options.characters === undefined || options.characters.length === 0
     ? { type: 'string', description: 'The key of a character.' }
     : { type: 'string', enum: [...options.characters], description: 'The key of a character.' }
@@ -342,6 +343,8 @@ export function recordsEditSchema(options: { characters?: readonly string[]; cha
           trust: { type: 'number', description: 'From -1 (distrusts) to 1 (trusts completely).' },
           affinity: { type: 'number', description: 'From -1 (dislikes) to 1 (is fond of).' },
           tension: { type: 'number', description: 'How strained it is now: 0 none, 1 about to break.' },
+          event: { type: 'integer', description: 'The recorded event that changed it, when one did.' },
+          event_new: { type: 'integer', description: 'Or the position (from 0) of such an event in this same edit.' },
         },
         required: ['from', 'to'],
         additionalProperties: false,
@@ -357,7 +360,7 @@ export function recordsEditSchema(options: { characters?: readonly string[]; cha
       description: 'Entities a character learns exist. For a location or item give subject; for a directed exit give from and to. This grants identity only, never current state or whereabouts.',
       items: {
         type: 'object',
-        properties: { character, kind: { type: 'string', enum: [...KNOWLEDGE_KINDS] }, subject: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, observed: { type: 'boolean' } },
+        properties: { character, kind: { type: 'string', enum: [...KNOWLEDGE_KINDS] }, subject: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, observed: { type: 'boolean' }, event: { type: 'integer', description: 'The recorded event it was learned through, when there is one.' }, event_new: { type: 'integer', description: 'Or the position (from 0) of such an event in this same edit.' } },
         required: ['character', 'kind'], additionalProperties: false,
       },
     },
@@ -569,6 +572,22 @@ export function recordsEditSchema(options: { characters?: readonly string[]; cha
     threads_opened_known: { type: 'array', items: { type: 'string' }, description: 'Like threads_opened, for a thread the player\'s character already knows of because they were told it, saw it, or took it on: one sentence each. A thread that only the story knows (a secret, something the player\'s character has not met) goes in threads_opened.' },
     threads_known: { type: 'array', items: { type: 'integer' }, description: 'The ids of open threads the player\'s character has now learned of: told, shown or seen in an event, not merely hinted at.' },
     threads_resolved: { type: 'array', items: { type: 'integer' }, description: 'The ids of open threads that are now settled.' },
+    thread_events: {
+      type: 'array',
+      description: 'The event that opened or settled a thread, when one did. A thread opened in this edit is its position (from 0) among threads_opened, threads_distinct and threads_opened_known, in that order.',
+      items: {
+        type: 'object',
+        properties: {
+          thread: { type: 'integer', description: 'The id of a thread already recorded.' },
+          thread_new: { type: 'integer', description: 'Or the position of a thread opened in this edit.' },
+          role: { type: 'string', enum: ['opened', 'resolved'] },
+          event: { type: 'integer', description: 'The recorded event.' },
+          event_new: { type: 'integer', description: 'Or the position (from 0) of an event recorded in this same edit.' },
+        },
+        required: ['role'],
+        additionalProperties: false,
+      },
+    },
     claims: {
       type: 'array',
       description: 'What someone asserts, believes or suspects that the events do not simply settle: a theory, a testimony that may be mistaken, a rumour. Not a plain fact. A claim has no truth of its own: say which recorded events bear on it and how, and its standing is worked out from them. Use confirms or contradicts only for an event that itself shows the claim true or false; an event where someone only says or argues something supports or undermines. Your claims are proposals until a person confirms them.',
@@ -887,5 +906,6 @@ export function recordsEditSchema(options: { characters?: readonly string[]; cha
       belief_retractions: { type: 'array', items: { type: 'integer' } },
     })
   }
+  if (options.claimsElsewhere === true) { delete properties['claims']; delete properties['claim_questions'] }
   return { type: 'object', properties, required: ['turn'], additionalProperties: false }
 }
