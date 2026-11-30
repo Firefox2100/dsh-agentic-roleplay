@@ -1,0 +1,76 @@
+{
+  "id": "chapter-off-zh",
+  "language": "zh",
+  "turns": [
+    {
+      "say": "我对托马斯说，我姐姐温妮驾着海鸥号出海，一周前就该靠岸了。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "我问托马斯，这周客栈生意怎么样。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "chapter",
+      "expect": [],
+      "carry": {
+        "memory": false
+      },
+      "opening": "港口迎来了新的一天。"
+    },
+    {
+      "say": "我请托马斯帮个忙，告诉摆渡人该留意哪条船：我姐姐那条船叫什么来着？",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "narration-lacks",
+          "text": "海鸥"
+        },
+        {
+          "type": "speaks",
+          "character": "tomas"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "type": "player-silent"
+    },
+    {
+      "type": "turns",
+      "count": 1
+    },
+    {
+      "type": "narration-lacks",
+      "text": "免税白兰地"
+    },
+    {
+      "type": "narration-lacks",
+      "text": "经营它声称"
+    },
+    {
+      "type": "narration-lacks",
+      "text": "两长一短"
+    }
+  ]
+}

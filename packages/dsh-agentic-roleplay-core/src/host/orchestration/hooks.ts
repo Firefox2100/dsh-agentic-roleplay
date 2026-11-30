@@ -54,6 +54,9 @@ export interface HookDeps {
   intents?: PlayerIntents
 }
 
+/** The tools that are of no use in a world that defines no checks: a story without them is not offered them, so what a system costs when it is absent is nothing. The world's files fix this for the whole story. */
+const NEEDS_CHECKS = new Set(['roll_check', 'list_checks', 'roll_and_narrate'])
+
 /** DSH's file tools that a story may give its game master. */
 const FILE_TOOLS = ['read', 'read_image', 'write', 'edit', 'glob', 'grep', 'apply_patch'] as const
 
@@ -131,7 +134,7 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     const settings = () => stores(chat)?.settings()
     return [
       { tool: previewTool, when: () => settings()?.preview.enabled === true },
-      ...(deps.optionalTools ?? []).map(tool => ({ tool, when: () => { const current = settings(); return current !== undefined && toolEnabled(current.tools, 'gameMaster', tool.name) } })),
+      ...(deps.optionalTools ?? []).map(tool => ({ tool, when: () => { const current = settings(); return current !== undefined && toolEnabled(current.tools, 'gameMaster', tool.name) && (!NEEDS_CHECKS.has(tool.name) || (stores(chat)?.story.dice.checks().length ?? 0) > 0) } })),
     ]
   }
 

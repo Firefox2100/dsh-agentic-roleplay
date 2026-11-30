@@ -83,9 +83,11 @@ export function appendEmptyTurn(session: Session, turn: number): void {
 /**
  * The log of a chat that opens with a story: a finished first turn. The player's message starts the second turn. Nothing is asked of a model.
  */
-export function openingEvents(segments: readonly NarrationSegment[]): readonly SessionEvent[] {
+export function openingEvents(segments: readonly NarrationSegment[], turn = 1): readonly SessionEvent[] {
   const session = Session.create(SessionId('opening'))
-  appendNarratedTurn(session, 1, { segments: [...segments], repaired: false })
+  // A stored chat is only resumed when its turns run from 1 without a gap, so a story that continues another has empty turns up to its opening.
+  for (let earlier = 1; earlier < turn; earlier += 1) appendEmptyTurn(session, earlier)
+  appendNarratedTurn(session, turn, { segments: [...segments], repaired: false })
   return session.snapshotEvents()
 }
 

@@ -26,6 +26,21 @@ prompt. This page lists both, so a world author or a maintainer knows what can b
 | Files | A world, a preset, a pack and a start request are checked against their formats before anything is created, with every problem reported. Interface packs run in a sandbox and see only the player's view. |
 | Time | Simulated time moves only by rounds and by `advance_time`; real time follows the wall clock and cannot be skipped. A round takes at least the player's journey. |
 
+## What a system costs when a story does not use it
+
+A story uses some of the optional systems and not others, and one it does not use should cost it nothing in what a model is told or offered. These hold, and a test fails when one stops holding:
+
+| System absent | What it costs | Held by |
+|---|---|---|
+| Dice | The game master is not offered `roll_check`, `list_checks` or `roll_and_narrate` when the world defines no checks (plain `roll_dice` stays). | `loop.spec.ts`, check tools |
+| Tracked values, days, news, claims heard, carried things, affiliations, the dream, places | No section, heading or sentence about them in the scene or in a character's brief. | `absent-systems.spec.ts` |
+| Claims written by another step, or by nobody | The keeper's brief does not ask for claims, and its edit tool does not offer `claims` or `claim_questions`. | `absent-systems.spec.ts`, `claims-edit.spec.ts` |
+| A setting turned off | An off gate (`decisions.agency`, `refusal`, `ledger`, repeats, rules, secrets) asks nobody and records nothing. | `gates.spec.ts` |
+| A decision model | Every site that can use one falls back to the language model, once reported, and never stops a turn. | `route.spec.ts`, `decisions` specs |
+| The player away | Nothing runs while the player is idle unless autonomy is on with the real clock. | `autonomy.spec.ts` |
+
+What this does not promise is that the optional tools of a system that is present cost nothing: the game master's tool list is about 8,600 tokens, a fixed cost that is cached, and a tool list that changes during a turn would cost a full reprocessing of the prompt (measured at 22 seconds for a 9,000-token prompt), so the list is fixed for a story and never changed by phase.
+
 ## Advised only
 
 | Area | What is left to the model |

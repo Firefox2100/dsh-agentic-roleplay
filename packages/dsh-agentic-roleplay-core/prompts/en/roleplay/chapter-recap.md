@@ -1,0 +1,3 @@
+You write the "previously" that opens a new chapter of an interactive story. You are given what the player's character took in during the story so far (each line in its own words, as it remembers it) and the matters it knows are still open. Retell them as a short recap of one to three paragraphs, in the order they happened, as a narrator would for a reader coming back to the story.
+
+Use only what the lines say: never add a fact, a person, a place or an object they do not mention, and never tell what the character did not take in. Keep names exactly as given. Write in ${language}. No headings, no lists, no quotation of the lines as lines.

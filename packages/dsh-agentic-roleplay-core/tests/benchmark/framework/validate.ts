@@ -79,7 +79,11 @@ function scriptProblems(script: Script, row: Row, cast: readonly string[], files
     if (turn.say !== undefined) { const refused = commandProblem(turn.say, row, files); if (refused !== undefined) problems.push(`${here}: ${refused}`) }
     if (turn.action === 'rewind' && (!Number.isInteger(turn.to) || (turn.to ?? -1) < 0 || (turn.to ?? 0) >= index)) problems.push(`${here} rewinds to a turn that is not before it`)
     if (turn.action === 'wait' && (!Number.isInteger(turn.minutes) || (turn.minutes ?? 0) < 1 || (turn.minutes ?? 0) > 240)) problems.push(`${here} waits for a whole number of minutes from 1 to 240`)
-    if (turn.action === 'rewind' && turn.expect.length > 0) problems.push(`${here} delivers nothing to expect`)
+    if ((turn.action === 'rewind' || turn.action === 'chapter') && turn.expect.length > 0) problems.push(`${here} delivers nothing to expect`)
+    if (turn.action === 'chapter' && index === 0) problems.push(`${here} continues a story that was never played`)
+    if (turn.action === 'chapter' && turn.carry !== undefined && Object.entries(turn.carry).some(([key, value]) => !['memory', 'positions', 'values', 'threads'].includes(key) || typeof value !== 'boolean')) problems.push(`${here} carries something other than true or false for memory, positions, values and threads`)
+    if (turn.action !== 'chapter' && turn.opening !== undefined) problems.push(`${here} gives an opening without starting a chapter`)
+    if (turn.action !== 'chapter' && turn.carry !== undefined) problems.push(`${here} carries something without starting a chapter`)
     if (turn.action === 'wait') for (const expectation of turn.expect) if (KNOWN.has(expectation.type) && !PER_WAIT.has(expectation.type)) problems.push(`${here} expects ${expectation.type} after a wait, which is not about how the story stands then`)
     if (turn.action === 'regenerate' && index === 0) problems.push(`${here} regenerates a turn that was never played`)
     if (turn.action !== 'wait') for (const expectation of turn.expect) if (KNOWN.has(expectation.type) && !PER_TURN.has(expectation.type) ) problems.push(`${here} expects ${expectation.type}, which is about the whole story: put it at the end`)

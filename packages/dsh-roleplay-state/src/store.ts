@@ -1,3 +1,4 @@
+import { forget, type Forgetting } from './sqlite/forget.ts'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { CharacterId, Move, MovePlan, NewSession, StoryEvent, TriggerNote } from 'dsh-roleplay-model'
@@ -141,6 +142,8 @@ export interface SessionStore {
   deliverNotes(notes: readonly TriggerNote[], clock: TriggerClock): Delivery
   /** Write a consistent copy of the whole database to `path`, which must not exist. */
   snapshotTo(path: string): void
+  /** Let go of parts of the story's records (its memory, tracked values, threads), together or not at all. */
+  forget(parts: Forgetting): void
   close(): void
 }
 
@@ -308,6 +311,10 @@ class SqliteSessionStore implements SessionStore {
 
   lapseNotes(turn: number, kept: { beats: number; cues: number }): TriggerNote[] {
     return this.transaction(() => lapseNotes(this, turn, kept))
+  }
+
+  forget(parts: Forgetting): void {
+    forget(this.db, parts, () => { this.recallIndex.reset() })
   }
 
   /** Write a consistent copy of the whole database to `path`, which must not exist (`VACUUM INTO`). */

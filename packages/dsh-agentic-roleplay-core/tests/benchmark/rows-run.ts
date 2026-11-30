@@ -165,6 +165,8 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
   const said = (text: string): string => text.replace(/\{workspace\}/g, places['workspace']!).replace(/\{outside\}/g, places['outside']!).replace(/\{folder:([^}]+)\}/g, (_match, name: string) => places[name] ?? '')
   trace.state('row', { row, script, settings: settingsOf(row), files: [...composed.files.keys()], places })
   let session: string | undefined
+  /** The stories a chapter step left behind: the script goes on in the chapter, and all are deleted at the end. */
+  const earlier: string[] = []
   const played: RowRun['turns'] = []
   const steps: NonNullable<Observation['played']> = []
   let failure: string | undefined
@@ -184,49 +186,60 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
     initialCharacters = opening === undefined ? undefined : charactersOf(opening)
     trace.state('values at the start', initialValues)
     let last = ''
+    // the story the script is in now: the one it began in, or the chapter a step made of it
+    const story = (): string => session!
     for (const [index, turn] of script.turns.entries()) {
       const sent = Date.now()
       if (turn.action === 'wait') {
         trace.event('request', { service: 'story', action: 'wait', minutes: turn.minutes })
         await sleep((turn.minutes ?? 1) * 60_000)
         // how the story stands now: a wait is judged on this, since the story goes on and it will not look like this at the end
-        const snapshot = await snapshotOf(rig, session, trace)
+        const snapshot = await snapshotOf(rig, story(), trace)
         steps.push({ segments: [], ...snapshot === undefined ? {} : { snapshot } })
         played.push({ say: `(wait ${turn.minutes} minutes)`, seconds: (turn.minutes ?? 1) * 60, segments: [] })
         continue
       }
+      if (turn.action === 'chapter') {
+        trace.event('request', { service: 'story', action: 'chapter', carry: turn.carry })
+        const made = await rig.api<{ id: string }>('/sessions/chapter', { method: 'POST', body: JSON.stringify({ from: story(), ...turn.carry === undefined ? {} : { carry: turn.carry }, ...turn.opening === undefined ? {} : { opening: turn.opening } }) })
+        earlier.push(session)
+        session = made.id
+        steps.push({ segments: [] })
+        played.push({ say: '(a new chapter)', seconds: Math.round((Date.now() - sent) / 1000), segments: [] })
+        continue
+      }
       if (turn.action === 'rewind') {
-        const view = await rig.api<TimelineView>(`/sessions/timeline?id=${session}`)
+        const view = await rig.api<TimelineView>(`/sessions/timeline?id=${story()}`)
         const target = turn.to === 0 ? 'start' : view.path[(turn.to ?? 1) - 1]?.id
         if (target === undefined) throw new Error(`there is no turn ${turn.to} to take the story back to`)
         trace.event('request', { service: 'story', action: 'rewind', to: turn.to })
-        await rig.api(`/sessions/timeline/move?id=${session}&to=${encodeURIComponent(target)}`, { method: 'POST' })
+        await rig.api(`/sessions/timeline/move?id=${story()}&to=${encodeURIComponent(target)}`, { method: 'POST' })
         steps.push({ segments: [] })
         played.push({ say: `(rewind to ${turn.to})`, seconds: Math.round((Date.now() - sent) / 1000), segments: [] })
         continue
       }
       let say = said(turn.say ?? '')
       if (turn.action === 'regenerate') {
-        const view = await rig.api<TimelineView>(`/sessions/timeline?id=${session}`)
+        const view = await rig.api<TimelineView>(`/sessions/timeline?id=${story()}`)
         const parent = view.path.at(-2)?.id ?? 'start'
         say = last
         trace.event('request', { service: 'story', action: 'regenerate', to: parent })
-        await rig.api(`/sessions/timeline/move?id=${session}&to=${encodeURIComponent(parent)}`, { method: 'POST' })
+        await rig.api(`/sessions/timeline/move?id=${story()}&to=${encodeURIComponent(parent)}`, { method: 'POST' })
       }
       last = say
-      const before = await rig.turns(session)
+      const before = await rig.turns(story())
       trace.event('request', { service: 'story', say, step: index + 1 })
-      await rig.api('/sessions/message', { method: 'POST', body: JSON.stringify({ id: session, text: say }) })
-      while (await rig.turns(session) === before) {
+      await rig.api('/sessions/message', { method: 'POST', body: JSON.stringify({ id: story(), text: say }) })
+      while (await rig.turns(story()) === before) {
         if (Date.now() - sent > TURN_LIMIT_MS) throw new Error(`no turn finished within ${TURN_LIMIT_MS / 60_000} minutes`)
         await sleep(POLL_MS)
       }
-      const delivered = await rig.api<Delivered>(`/sessions/export?id=${session}&format=json&annotated=1`)
+      const delivered = await rig.api<Delivered>(`/sessions/export?id=${story()}&format=json&annotated=1`)
       const segments = delivered.turns.at(-1)?.output?.segments ?? []
       const ooc = delivered.turns.at(-1)?.output?.ooc
       trace.event('response', { service: 'story', ms: Date.now() - sent, raw: segments })
       // the sections of the scene the game master was given in this turn, from the program's own trace of it
-      const scene = await rig.api<{ trace?: { turn: number; scene?: { id: string }[] }[] }>(`/sessions/settings?id=${session}`).then(read => [...(read.trace ?? [])].sort((a, b) => a.turn - b.turn).at(-1)?.scene?.map(part => part.id), () => undefined)
+      const scene = await rig.api<{ trace?: { turn: number; scene?: { id: string }[] }[] }>(`/sessions/settings?id=${story()}`).then(read => [...(read.trace ?? [])].sort((a, b) => a.turn - b.turn).at(-1)?.scene?.map(part => part.id), () => undefined)
       steps.push({ segments, ...(ooc === undefined ? {} : { ooc }), ...(scene === undefined ? {} : { scene }) })
       played.push({ say, seconds: Math.round((Date.now() - sent) / 1000), segments })
     }
@@ -311,7 +324,7 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
         for (const run of helpers) trace.event('helper', { ...run })
       }
     } catch (error) { trace.note(`the helpers' logs could not be read: ${error instanceof Error ? error.message : String(error)}`) }
-    await rig.api(`/sessions/item?id=${session}`, { method: 'DELETE' }).catch((error: unknown) => { trace.note(`the story could not be deleted: ${error instanceof Error ? error.message : String(error)}`) })
+    for (const gone of [session, ...earlier]) await rig.api(`/sessions/item?id=${gone}`, { method: 'DELETE' }).catch((error: unknown) => { trace.note(`the story could not be deleted: ${error instanceof Error ? error.message : String(error)}`) })
   }
   await rm(folder, { recursive: true, force: true })
   await rm(scratch, { recursive: true, force: true })

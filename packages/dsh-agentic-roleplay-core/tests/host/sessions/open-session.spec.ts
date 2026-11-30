@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdirSync } from 'node:fs'
 import { sessionFolder } from '@dsh-agentic-roleplay/state'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { writeOpening } from '../../../src/host/agent/history.ts'
+import { writeChapter, writeOpening } from '../../../src/host/agent/history.ts'
 import { readTimeline, writeTimeline } from '../../../src/host/timeline/file.ts'
 import { SessionNotFoundError } from '../../../src/host/sessions/errors.ts'
 import { openSession } from '../../../src/host/sessions/open-session.ts'
@@ -62,6 +62,20 @@ describe('openSession', () => {
     const turn = readTimeline(folder).nodes[0]!
     expect(turn.userSeq).not.toBe(40)
     expect(turn.endSeq).toBe(received[0]!.events!.at(-1)!.seq)
+  })
+
+  it('makes the chat of a chapter again with its opening at the turn it had and the turns after it, as a pulled copy is rebuilt', async () => {
+    const { id } = state.createSession(join(root, 'sessions'), { name: 'Night two', world: { id: 'w', name: 'W' } }).metadata.get()
+    const folder = sessionFolder(join(root, 'sessions'), id)
+    mkdirSync(folder, { recursive: true })
+    writeOpening(folder, [{ type: 'narration', text: 'Previously, the ledger.' }])
+    writeChapter(folder, { openingTurn: 4, from: { id: 'old', name: 'Night one' }, createdAt: '2026-11-30T00:00:00.000Z' })
+    writeTimeline(folder, { version: 1, head: 'n1', next: 2, nodes: [{ id: 'n1', parent: null, turn: 5, userSeq: 40, endSeq: 90, player: 'I knock.', output: { segments: [{ type: 'narration', text: 'The door opens.' }], repaired: false }, createdAt: '2026-11-30T00:00:00.000Z' }] })
+    chatExists = false
+    await openSession(deps(), id)
+    const turns = received[0]!.events!.filter(event => event.type === 'turn/start').map(event => (event.data as { turn: number }).turn)
+    expect(turns).toEqual([1, 2, 3, 4, 5])
+    expect(readTimeline(folder).nodes[0]!.endSeq).toBe(received[0]!.events!.at(-1)!.seq)
   })
 
   it('leaves a chat that exists, and a session with no kept opening, as they are', async () => {

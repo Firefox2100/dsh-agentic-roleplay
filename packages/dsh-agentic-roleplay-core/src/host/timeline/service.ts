@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -14,6 +15,7 @@ import { inheritImages } from '../images/storage.ts'
 import { inheritPrompts } from '../prompts/library.ts'
 import { inheritPreset } from '../presets/apply.ts'
 import { inheritPacks } from '../interface/packs.ts'
+import { CHAPTER_FILE, OPENING_FILE } from '../agent/history.ts'
 
 /** The text of the marker that stands for the turns it replaces: never empty, as a model service may refuse an empty message. */
 const MARKER_TEXT = '(empty message)'
@@ -271,6 +273,8 @@ export class Timelines {
         inheritPrompts(this.folder(from), this.folder(id))
         inheritPreset(this.folder(from), this.folder(id))
         inheritPacks(this.folder(from), this.folder(id))
+        // what the chat opened with and the turn it opened at: a chat made again from the folder needs both
+        for (const file of [OPENING_FILE, CHAPTER_FILE]) if (existsSync(join(this.folder(from), file))) copyFileSync(join(this.folder(from), file), join(this.folder(id), file))
         const plan = planMove(branch.timeline, branch.timeline.head, [...agent.session.surface.nodes] as number[])
         this.reconcile(agent, plan)
         writeTimeline(this.folder(id), branch.timeline)

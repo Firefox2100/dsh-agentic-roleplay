@@ -311,5 +311,9 @@ const ZH: Readonly<Record<string, string>> = {
   ', said "{text}"': '，所说的是“{text}”',
   'time passes': '时间流逝',
   'The player let {minutes} minutes pass{reason}, and the story\'s time has already been moved on to {now}: do not call advance_time for it. {moved}{happened}Narrate what the player perceived in that time, in the story\'s own terms. If something in it would have made the player act or woken them, let it come at the end and stop there. You may play at most {rounds} rounds for this.': '玩家让 {minutes} 分钟过去{reason}，故事的时间已经推进到 {now}：不要再为此调用 advance_time。{moved}{happened}请用故事自己的方式叙述玩家在这段时间里的所感。如果其中有什么会让玩家行动或惊醒玩家，就让它出现在最后，并在那里停下。这次你最多可以进行 {rounds} 轮。',
+  'Previously': '前情提要',
+  'Still open': '尚未了结',
+  'It is now {time}.': '现在是{time}。',
+  'The story goes on.': '故事继续。',
 }
 export { ZH }

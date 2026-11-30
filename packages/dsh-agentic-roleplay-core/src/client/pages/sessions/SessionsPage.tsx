@@ -6,10 +6,12 @@ import type {} from '../../panel/slot-contract.ts'
 import { Pager } from '../../widgets/pager/Pager.tsx'
 import { ProblemList } from '../../widgets/problem-list/ProblemList.tsx'
 import { DeleteSessionDialog } from './DeleteSessionDialog.tsx'
+import { ChapterDialog } from './ChapterDialog.tsx'
 import { ExportSessionDialog } from './ExportSessionDialog.tsx'
 import { exportAddress, type ExportKind, type SessionsFace } from './sessions-controller.ts'
 import { useRowFit } from './use-row-fit.ts'
-import css from './SessionsPage.module.css'import { IconArchive, IconArchiveOff, IconDownload, IconPlay, IconRefresh, IconTrash } from '../../ui/icons.tsx'
+import css from './SessionsPage.module.css'
+import { IconArchive, IconArchiveOff, IconChapter, IconDownload, IconPlay, IconRefresh, IconTrash } from '../../ui/icons.tsx'
 
 
 export type SessionsPageProps =
@@ -18,7 +20,7 @@ export type SessionsPageProps =
   & InjectFace<SessionsFace>
 
 /** The sessions as a table, one page at a time, the most recently played first. */
-export function SessionsPage({ t, useRoleplaySessions, load, refresh, open, archive, restore, askExport, closeExport, importArchive, askRemoval, cancelRemoval, confirmRemoval, setEverywhere }: SessionsPageProps) {
+export function SessionsPage({ t, useRoleplaySessions, load, refresh, open, archive, restore, askChapter, cancelChapter, editChapter, recapChapter, confirmChapter, askExport, closeExport, importArchive, askRemoval, cancelRemoval, confirmRemoval, setEverywhere }: SessionsPageProps) {
   const state = useRoleplaySessions(snapshot => snapshot)
   const viewport = useRef<HTMLDivElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -129,6 +131,15 @@ export function SessionsPage({ t, useRoleplaySessions, load, refresh, open, arch
                           <Button
                             variant="ghost"
                             size="sm"
+                            icon={<IconChapter />}
+                            aria-label={t('chapter')}
+                            title={t('chapter')}
+                            disabled={session.archivedAt !== undefined}
+                            onClick={() => { askChapter(session.id) }}
+                          />
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             icon={<IconDownload />}
                             aria-label={t('export')}
                             title={t('export')}
@@ -171,6 +182,8 @@ export function SessionsPage({ t, useRoleplaySessions, load, refresh, open, arch
           onNext={() => { setRequestedStart(start + pageSize) }}
         />
       )}
+
+      {state.chapter !== undefined && <ChapterDialog key={state.chapter.id} t={t} chapter={state.chapter} sourceName={sessions.find(session => session.id === state.chapter!.id)?.name ?? ''} onEdit={editChapter} onRecap={recapChapter} onConfirm={confirmChapter} onCancel={cancelChapter} />}
 
       {state.exporting !== undefined && <ExportSessionDialog key={state.exporting.id} t={t} name={state.exporting.name} onExport={download} onCancel={closeExport} />}
 

@@ -59,5 +59,6 @@ export {
   type SessionListing,
 } from './sessions.ts'
 export { createSessionStore, openSessionStore, migrationBackupPath, MIGRATION_BACKUP_FOLDER, SCHEMA_VERSION, type SessionStore, type StoreOptions } from './store.ts'
+export type { Forgetting } from './sqlite/forget.ts'
 export { MONTH_NAMES, NO_CALENDAR, SEASONS, dayMatches, dayTokenProblems, holidaysOn, parseDayToken, readCalendar, seasonOf, writeCalendar, type Calendar, type CalendarDay, type Hemisphere, type Holiday, type Season } from './records/calendar.ts'
 export { concealmentProblems, deriveVerdict, knowsEvent, readClaims, verdictFor, type ClaimReading, type ClaimTarget, type Knowing, type VerdictOptions } from './records/claims.ts'

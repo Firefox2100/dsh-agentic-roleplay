@@ -244,6 +244,15 @@ describe('what the data validation refuses in the new script features', () => {
     expect(check(script({ turns: [{ say: 'Hi.', expect: [] }, { action: 'rewind', to: 0, expect: [] }, { action: 'regenerate', expect: [] }] }))).toEqual([])
   })
 
+  it('refuses a chapter step that expects something, comes first, or carries what it does not know', () => {
+    expect(check(script({ turns: [{ action: 'chapter', expect: [] }, { say: 'Hi.', expect: [] }] }))[0]).toMatch(/never played/)
+    expect(check(script({ turns: [{ say: 'Hi.', expect: [] }, { action: 'chapter', expect: [{ type: 'narration-clean' }] }] }))[0]).toMatch(/delivers nothing/)
+    expect(check(script({ turns: [{ say: 'Hi.', expect: [] }, { action: 'chapter', carry: { fame: true } as never, expect: [] }] }))[0]).toMatch(/carries something other/)
+    expect(check(script({ turns: [{ say: 'Hi.', carry: { memory: false }, expect: [] }] }))[0]).toMatch(/without starting a chapter/)
+    expect(check(script({ turns: [{ say: 'Hi.', opening: 'Later.', expect: [] }] }))[0]).toMatch(/opening without starting a chapter/)
+    expect(check(script({ turns: [{ say: 'Hi.', expect: [] }, { action: 'chapter', carry: { memory: false }, expect: [] }, { say: 'Again.', expect: [] }] }))).toEqual([])
+  })
+
   it('refuses a claim expectation that names someone outside the row or a standing or status a claim does not have', () => {
     expect(check(script({ expect: [{ type: 'claim-recorded', text: 'x', by: 'nobody' }] }))[0]).toMatch(/nobody, who is not in the row/)
     expect(check(script({ expect: [{ type: 'claim-standing', text: 'x', standing: 'certain' }] }))[0]).toMatch(/standing "certain"/)

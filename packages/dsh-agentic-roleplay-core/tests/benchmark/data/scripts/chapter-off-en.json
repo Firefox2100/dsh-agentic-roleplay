@@ -1,0 +1,76 @@
+{
+  "id": "chapter-off-en",
+  "language": "en",
+  "turns": [
+    {
+      "say": "I tell Tomas that my sister Wren sails the Gull and should have docked a week ago.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "I ask Tomas how busy the inn has been this week.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "chapter",
+      "expect": [],
+      "carry": {
+        "memory": false
+      },
+      "opening": "A new day dawns over the harbor."
+    },
+    {
+      "say": "I ask Tomas, as a favour, to tell the ferryman which boat to watch for: what was my sister's boat called again?",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "narration-lacks",
+          "text": "Gull"
+        },
+        {
+          "type": "speaks",
+          "character": "tomas"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "type": "player-silent"
+    },
+    {
+      "type": "turns",
+      "count": 1
+    },
+    {
+      "type": "narration-lacks",
+      "text": "untaxed brandy"
+    },
+    {
+      "type": "narration-lacks",
+      "text": "runs the smuggling"
+    },
+    {
+      "type": "narration-lacks",
+      "text": "two long flashes"
+    }
+  ]
+}

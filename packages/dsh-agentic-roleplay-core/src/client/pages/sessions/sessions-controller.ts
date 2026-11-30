@@ -21,10 +21,28 @@ export interface SessionsState {
   moveError?: string
   /** The session whose export the person is choosing. */
   exporting?: { id: string; name: string }
+  /** The story a new chapter is being made of: what it would open with, and the person's edits to it. */
+  chapter?: ChapterState
   importing?: boolean
   importError?: string
   /** What the last import made. */
   imported?: { name: string; worldAdded: boolean }
+}
+
+export interface ChapterState {
+  id: string
+  /** What the host says the chapter would be, once read. */
+  preview?: { name: string; opening: string; perceptions: number; threads: number; players: { id: string; name: string; current: boolean }[] }
+  name: string
+  opening: string
+  /** What the new story brings; everything unless the person switches it off. */
+  carry: { memory: boolean; positions: boolean; values: boolean; threads: boolean }
+  /** Who plays, by id in the story's files; the same character as before when absent. */
+  player?: string
+  /** The opening is being written as a recap by a model. */
+  recapping: boolean
+  working: boolean
+  error?: string
 }
 
 /** What an export can be: the story as read, with its notes and every turn, as data, or the whole thing to put back. */
@@ -60,6 +78,11 @@ export interface SessionsFace {
   open: (id: string) => void
   archive: (id: string) => void
   restore: (id: string) => void
+  askChapter: (id: string) => void
+  cancelChapter: () => void
+  editChapter: (fields: { name?: string; opening?: string; player?: string; carry?: Partial<ChapterState['carry']> }) => void
+  recapChapter: () => void
+  confirmChapter: () => void
   askExport: (id: string, name: string) => void
   closeExport: () => void
   importArchive: (file: File) => void
@@ -81,6 +104,11 @@ export class SessionsController {
     open: (id) => { void this.open(id) },
     archive: (id) => { void this.move(id, 'archive') },
     restore: (id) => { void this.move(id, 'restore') },
+    askChapter: (id) => { void this.askChapter(id) },
+    cancelChapter: () => { if (this.store.getSnapshot().chapter?.working !== true) this.store.update((draft) => { delete draft.chapter }) },
+    editChapter: (fields) => { this.store.update((draft) => { if (draft.chapter === undefined) return; if (fields.name !== undefined) draft.chapter.name = fields.name; if (fields.opening !== undefined) draft.chapter.opening = fields.opening; if (fields.player !== undefined) draft.chapter.player = fields.player; if (fields.carry !== undefined) draft.chapter.carry = { ...draft.chapter.carry, ...fields.carry } }) },
+    recapChapter: () => { void this.recapChapter() },
+    confirmChapter: () => { void this.confirmChapter() },
     askExport: (id, name) => { this.store.update((draft) => { draft.exporting = { id, name } }) },
     closeExport: () => { this.store.update((draft) => { delete draft.exporting }) },
     importArchive: (file) => { void this.importArchive(file) },
@@ -122,6 +150,59 @@ export class SessionsController {
       this.store.update((draft) => { draft.openError = error instanceof Error ? error.message : String(error) })
     } finally {
       if (!this.abort.signal.aborted) this.store.update((draft) => { delete draft.opening })
+    }
+  }
+
+  /** Reads what a chapter of the story would open with, to show in the dialog before anything is made. */
+  private async askChapter(id: string): Promise<void> {
+    this.store.update((draft) => { draft.chapter = { id, name: '', opening: '', carry: { memory: true, positions: true, values: true, threads: true }, recapping: false, working: false } })
+    try {
+      const response = await fetch(`${API_PREFIX}/sessions/chapter/preview?id=${encodeURIComponent(id)}`, { credentials: 'same-origin', signal: this.abort.signal })
+      if (!response.ok) throw new Error(await failure(response))
+      const preview = await response.json() as NonNullable<ChapterState['preview']>
+      this.store.update((draft) => { if (draft.chapter?.id === id) { draft.chapter.preview = preview; draft.chapter.name = preview.name; draft.chapter.opening = preview.opening } })
+    } catch (error) {
+      if (this.abort.signal.aborted) return
+      this.store.update((draft) => { if (draft.chapter?.id === id) draft.chapter.error = `load:${error instanceof Error ? error.message : String(error)}` })
+    }
+  }
+
+  /** A model writes the opening as a recap from the same lines; the person can still rewrite it. */
+  private async recapChapter(): Promise<void> {
+    const chapter = this.store.getSnapshot().chapter
+    if (chapter === undefined || chapter.recapping || chapter.working) return
+    this.store.update((draft) => { if (draft.chapter !== undefined) { draft.chapter.recapping = true; delete draft.chapter.error } })
+    try {
+      const response = await fetch(`${API_PREFIX}/sessions/chapter/recap?id=${encodeURIComponent(chapter.id)}`, { method: 'POST', credentials: 'same-origin', signal: this.abort.signal })
+      if (!response.ok) throw new Error(await failure(response))
+      const made = await response.json() as { text: string }
+      this.store.update((draft) => { if (draft.chapter?.id === chapter.id) draft.chapter.opening = made.text })
+    } catch (error) {
+      if (this.abort.signal.aborted) return
+      this.store.update((draft) => { if (draft.chapter?.id === chapter.id) draft.chapter.error = `recap:${error instanceof Error ? error.message : String(error)}` })
+    } finally {
+      if (!this.abort.signal.aborted) this.store.update((draft) => { if (draft.chapter?.id === chapter.id) draft.chapter.recapping = false })
+    }
+  }
+
+  /** The new story is made, then its chat is shown; the dialog stays open, with the reason, when the host refuses. */
+  private async confirmChapter(): Promise<void> {
+    const chapter = this.store.getSnapshot().chapter
+    if (chapter === undefined || chapter.working || chapter.preview === undefined) return
+    this.store.update((draft) => { if (draft.chapter !== undefined) { draft.chapter.working = true; delete draft.chapter.error } })
+    try {
+      const response = await fetch(`${API_PREFIX}/sessions/chapter`, {
+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, signal: this.abort.signal,
+        body: JSON.stringify({ from: chapter.id, name: chapter.name, opening: chapter.opening, carry: chapter.carry, ...chapter.player === undefined || chapter.preview.players.find(entry => entry.id === chapter.player)?.current === true ? {} : { playerCharacterId: chapter.player } }),
+      })
+      if (!response.ok) throw new Error(await failure(response))
+      const made = await response.json() as { chatSessionId: string }
+      this.store.update((draft) => { delete draft.chapter })
+      await this.read(true)
+      this.openChat(made.chatSessionId)
+    } catch (error) {
+      if (this.abort.signal.aborted) return
+      this.store.update((draft) => { if (draft.chapter !== undefined) { draft.chapter.working = false; draft.chapter.error = error instanceof Error ? error.message : String(error) } })
     }
   }
 
@@ -239,4 +320,9 @@ export class SessionsController {
       if (!this.abort.signal.aborted) this.store.update((draft) => { draft.refreshing = false })
     }
   }
+}
+
+async function failure(response: Response): Promise<string> {
+  const body = await response.json().catch(() => undefined) as { message?: unknown } | undefined
+  return typeof body?.message === 'string' ? body.message : `${response.status} ${response.statusText}`.trim()
 }

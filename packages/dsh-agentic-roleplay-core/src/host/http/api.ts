@@ -1,3 +1,4 @@
+import type { ChapterPreview, ChapterRequest } from '../sessions/chapter.ts'
 import type { EditorClaims } from '../../shared/claims.ts'
 import type { EditorHistory } from '../../shared/history.ts'
 import type { PlaytestRequest, PlaytestStatus } from '../../shared/playtest.ts'
@@ -197,6 +198,12 @@ export interface ApiDeps {
     archive(id: string): Promise<void>
     restore(id: string): Promise<void>
     rename(id: string, name: string): Promise<void>
+    /** What a new chapter of a story would open with. @throws {SessionNotFoundError} */
+    chapterPreview(id: string): ChapterPreview
+    /** The opening written as a recap by a model, from the same lines. @throws {SessionNotFoundError} @throws {AgentUnavailableError} */
+    chapterRecap(id: string, signal: AbortSignal): Promise<{ text: string }>
+    /** Makes a new story that continues another. @throws {SessionNotFoundError} @throws {InvalidStartError} @throws {AgentUnavailableError} */
+    chapter(request: ChapterRequest): Promise<{ id: string; chatSessionId: string; name: string }>
     /** Gives the chat DSH forked from `parent` after the event `atSeq` its own session. @returns the new session's id. @throws {BranchError} @throws {AgentUnavailableError} */
     branch(chat: string, parent: string, atSeq: number): Promise<{ id: string }>
     /** What a helper run was told and did, when the session kept it. @throws {SessionNotFoundError} */

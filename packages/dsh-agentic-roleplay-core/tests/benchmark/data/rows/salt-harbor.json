@@ -1850,5 +1850,125 @@
         "perPass": 2
       }
     }
+  },
+  {
+    "id": "salt-harbor-solo-some-chapter-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "A new chapter: the reporter tells the landlord whose boat is overdue, the story goes on in a new chapter of itself, and the landlord is asked for the boat's name there. What was carried answers; the secrets of the world stay out of the narration.",
+    "report": [
+      "memory"
+    ],
+    "script": "chapter-en"
+  },
+  {
+    "id": "salt-harbor-solo-some-chapter-off-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The control for the chapter row: the same story continued with the memory switched off, so the landlord does not know the boat's name and the narration must not give it.",
+    "report": [
+      "memory"
+    ],
+    "script": "chapter-off-en"
+  },
+  {
+    "id": "salt-harbor-solo-some-chapter-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "A new chapter: the reporter tells the landlord whose boat is overdue, the story goes on in a new chapter of itself, and the landlord is asked for the boat's name there. What was carried answers; the secrets of the world stay out of the narration.",
+    "report": [
+      "memory"
+    ],
+    "script": "chapter-zh"
+  },
+  {
+    "id": "salt-harbor-solo-some-chapter-off-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The control for the chapter row: the same story continued with the memory switched off, so the landlord does not know the boat's name and the narration must not give it.",
+    "report": [
+      "memory"
+    ],
+    "script": "chapter-off-zh"
   }
 ]

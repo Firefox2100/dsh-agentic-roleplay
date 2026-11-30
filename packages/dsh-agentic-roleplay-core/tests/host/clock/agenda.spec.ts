@@ -37,6 +37,19 @@ beforeEach(() => {
   session.clock.start('simulated', at(4, 21, 40))
 })
 
+describe('what a character is doing at an instant, by every way of reading it', () => {
+  it('is the same whether the day is read for a given instant, applied when the days are caught up, or told in the scene, and needs no model', () => {
+    startTurn(session, config, 1, wall)
+    for (const [hour, expected] of [[10, 'repairs the street lamps'], [19, 'rests']] as const) {
+      const instant = at(4, hour)
+      expect(agendaView(session as never, id('marcus'), 'UTC', instant).now?.activity, `read at ${hour}:00`).toBe(expected)
+      skipAhead(session, config, 1, 1, wall, { untilTime: `${String(hour).padStart(2, '0')}:00`, reason: 'time passes' })
+      expect(activityOf('marcus'), `applied at ${hour}:00`).toBe(expected)
+      expect(agendaView(session as never, id('marcus'), 'UTC', session.clock.get()!.now).now?.activity, `read at the clock at ${hour}:00`).toBe(expected)
+    }
+  })
+})
+
 describe('catching the days up with the clock', () => {
   it('has those away from the player\'s scene go where their routine has them and take up what it has them doing', () => {
     startTurn(session, config, 1, wall)

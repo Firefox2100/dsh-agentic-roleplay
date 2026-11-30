@@ -77,6 +77,15 @@ export function IconListPen({ size = 16, className }: IconProps) {
   )
 }
 
+/** 16px outline glyph: a page turned to a new one. */
+export function IconChapter({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth={1} className={className} aria-hidden="true">
+      <path d="M3 2.5H10.5L13 5V13.5H3V2.5Z" stroke="currentColor" /><path d="M10.5 2.5V5H13" stroke="currentColor" /><path d="M8 7.5V11.5" stroke="currentColor" /><path d="M6 9.5H10" stroke="currentColor" />
+    </svg>
+  )
+}
+
 /** 16px outline glyph. */
 export function IconPlay({ size = 16, className }: IconProps) {
   return (

@@ -3,6 +3,7 @@ import { UnknownStateError } from '../../sessions/compare-session.ts'
 import { TimelineError } from '../../timeline/service.ts'
 import { BranchError } from '../../timeline/branch.ts'
 import { InvalidSettingsError } from '../../sessions/settings.ts'
+import type { ChapterCarry } from '../../sessions/chapter.ts'
 import { AgentUnavailableError, ReflectionRefusedError, SessionArchivedError, InvalidStartError, InvalidWorldError, SessionNotFoundError, WorldNotFoundError } from '../../sessions/errors.ts'
 import { InvalidArchiveError } from '../../sessions/session-archive.ts'
 import { InvalidJournalError } from '../../reference/journal.ts'
@@ -411,6 +412,50 @@ export function sessionsRoutes({ sessions, externalTools, redundantLayers }: Api
         }
         res.statusCode = 204
         res.end()
+      },
+    },
+    '/sessions/chapter/preview': {
+      GET: async (_req, res, url) => {
+        try {
+          sendJson(res, 200, sessions.chapterPreview(url.searchParams.get('id') ?? ''))
+        } catch (error) {
+          if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message)
+          if (error instanceof SessionArchivedError) return sendError(res, 409, error.message)
+          throw error
+        }
+      },
+    },
+    '/sessions/chapter/recap': {
+      POST: async (_req, res, url) => {
+        const abort = new AbortController()
+        res.on('close', () => { if (!res.writableEnded) abort.abort() })
+        try {
+          sendJson(res, 200, await sessions.chapterRecap(url.searchParams.get('id') ?? '', abort.signal))
+        } catch (error) {
+          if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message)
+          if (error instanceof SessionArchivedError) return sendError(res, 409, error.message)
+          if (error instanceof AgentUnavailableError) return sendError(res, 503, error.message)
+          throw error
+        }
+      },
+    },
+    '/sessions/chapter': {
+      POST: async (req, res) => {
+        const body = await readJsonBody(req)
+        const fields = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {}
+        if (typeof fields['from'] !== 'string') return sendError(res, 400, 'the request needs the "from" story')
+        const carry = fields['carry']
+        if (carry !== undefined && (typeof carry !== 'object' || carry === null || Array.isArray(carry) || Object.entries(carry).some(([key, value]) => !['memory', 'positions', 'values', 'threads'].includes(key) || typeof value !== 'boolean'))) return sendError(res, 400, '"carry" holds only true or false for memory, positions, values and threads')
+        for (const key of ['name', 'playerCharacterId', 'opening']) if (fields[key] !== undefined && typeof fields[key] !== 'string') return sendError(res, 400, `"${key}" must be text`)
+        try {
+          sendJson(res, 200, await sessions.chapter({ from: fields['from'], ...typeof fields['name'] === 'string' ? { name: fields['name'] } : {}, ...typeof fields['playerCharacterId'] === 'string' ? { playerCharacterId: fields['playerCharacterId'] } : {}, ...typeof fields['opening'] === 'string' ? { opening: fields['opening'] } : {}, ...carry === undefined ? {} : { carry: carry as ChapterCarry } }))
+        } catch (error) {
+          if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message)
+          if (error instanceof SessionArchivedError) return sendError(res, 409, error.message)
+          if (error instanceof InvalidStartError) return sendError(res, 422, error.message)
+          if (error instanceof AgentUnavailableError) return sendError(res, 503, error.message)
+          throw error
+        }
       },
     },
     '/sessions/rename': {

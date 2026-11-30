@@ -422,6 +422,13 @@ beforeEach(async () => {
         archived.push(`rename ${id} ${name}`)
         return Promise.resolve()
       },
+      chapterPreview: (id) => { if (archiveError !== undefined) throw archiveError; archived.push(`chapter preview ${id}`); return { name: 'Night one (2)', opening: 'Previously', perceptions: 1, threads: 0, players: [] } },
+      chapterRecap: (id) => { if (archiveError !== undefined) return Promise.reject(archiveError); archived.push(`chapter recap ${id}`); return Promise.resolve({ text: 'Recap.' }) },
+      chapter: (request) => {
+        if (archiveError !== undefined) return Promise.reject(archiveError)
+        archived.push(`chapter ${JSON.stringify(request)}`)
+        return Promise.resolve({ id: 'new', chatSessionId: 'session-new', name: request.name ?? 'Night one (2)' })
+      },
       branch: (chat, parent, atSeq) => {
         if (archiveError !== undefined) return Promise.reject(archiveError)
         archived.push(`branch ${chat} ${parent} ${atSeq}`)
@@ -1606,6 +1613,50 @@ describe('roleplay API', () => {
       expect((await fetch(`${origin}/sessions/vectors/reset?id=x`, { method: 'POST' })).status).toBe(404)
       archiveError = undefined
       expect((await fetch(`${origin}/sessions/vectors/reset?id=abc`)).status).toBe(405)
+    })
+  })
+
+  describe('continuing a story in a new chapter', () => {
+    const chapter = (body: unknown) => fetch(`${origin}/sessions/chapter`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+    it('shows what the chapter would open with, and refuses an unknown or put-away story', async () => {
+      const shown = await fetch(`${origin}/sessions/chapter/preview?id=abc`)
+      expect(shown.status).toBe(200)
+      expect(await shown.json()).toMatchObject({ opening: 'Previously', perceptions: 1 })
+      archiveError = new SessionNotFoundError('no session "x"')
+      expect((await fetch(`${origin}/sessions/chapter/preview?id=x`)).status).toBe(404)
+      archiveError = new SessionArchivedError('put away')
+      expect((await fetch(`${origin}/sessions/chapter/preview?id=abc`)).status).toBe(409)
+      archiveError = undefined
+    })
+
+    it('writes a recap for a story, as a POST, and answers 404, 409 and 503 as the others do', async () => {
+      const made = await fetch(`${origin}/sessions/chapter/recap?id=abc`, { method: 'POST' })
+      expect(await made.json()).toEqual({ text: 'Recap.' })
+      for (const [error, status] of [[new SessionNotFoundError('x'), 404], [new SessionArchivedError('x'), 409], [new AgentUnavailableError('x'), 503]] as const) {
+        archiveError = error
+        expect((await fetch(`${origin}/sessions/chapter/recap?id=abc`, { method: 'POST' })).status).toBe(status)
+      }
+      archiveError = undefined
+      expect((await fetch(`${origin}/sessions/chapter/recap?id=abc`)).status).toBe(405)
+    })
+
+    it('is a POST that needs the story it continues, passes only the fields it knows, and answers 422, 404, 409 and 503 as the other session routes do', async () => {
+      expect((await chapter({})).status).toBe(400)
+      expect((await chapter({ from: 'abc', name: 3 })).status).toBe(400)
+      const made = await chapter({ from: 'abc', name: 'Year two', playerCharacterId: 'dora', opening: 'A year later.', junk: true })
+      expect(await made.json()).toEqual({ id: 'new', chatSessionId: 'session-new', name: 'Year two' })
+      expect(archived.at(-1)).toBe('chapter {"from":"abc","name":"Year two","playerCharacterId":"dora","opening":"A year later."}')
+      for (const [error, status] of [[new InvalidStartError('busy'), 422], [new SessionNotFoundError('x'), 404], [new SessionArchivedError('x'), 409], [new AgentUnavailableError('x'), 503]] as const) {
+        archiveError = error
+        expect((await chapter({ from: 'abc' })).status).toBe(status)
+      }
+      archiveError = undefined
+      expect((await chapter({ from: 'abc', carry: { memory: 'no' } })).status).toBe(400)
+      expect((await chapter({ from: 'abc', carry: { fame: true } })).status).toBe(400)
+      await chapter({ from: 'abc', carry: { memory: false, threads: true } })
+      expect(archived.at(-1)).toBe('chapter {"from":"abc","carry":{"memory":false,"threads":true}}')
+      expect((await fetch(`${origin}/sessions/chapter`)).status).toBe(405)
     })
   })
 

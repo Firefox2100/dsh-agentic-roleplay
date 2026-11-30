@@ -213,6 +213,7 @@ export class RoleplayState extends Service {
       planMove: (characterId, move) => store.planMove(characterId, move),
       planKnownMove: (characterId, move) => store.planKnownMove(characterId, move),
       move: (characterId, move) => store.move(characterId, move),
+      forget: parts => { store.forget(parts) },
       recallIndex: store.recallIndex,
       transaction: fn => store.transaction(fn),
       recall: (query, evidence) => store.recall(query, evidence),

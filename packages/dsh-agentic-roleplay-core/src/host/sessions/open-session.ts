@@ -3,7 +3,7 @@ import { isSessionId, sessionDatabase, type RoleplayState } from '@dsh-agentic-r
 import type { OpenedSession } from '../../shared/sessions.ts'
 import type { AgentSessions } from '../agent/agent-sessions.ts'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { DEFAULT_OPENING, readOpening, rebuildChat, repointTimeline } from '../agent/history.ts'
+import { DEFAULT_OPENING, readChapter, readOpening, rebuildChat, repointTimeline } from '../agent/history.ts'
 import { readTimeline, writeTimeline } from '../timeline/file.ts'
 import { SessionArchivedError, SessionNotFoundError } from './errors.ts'
 import { readStatus } from './status.ts'
@@ -32,7 +32,8 @@ export async function openSession(deps: OpenSessionDeps, id: string, options: { 
   if (opening === undefined || timeline === undefined) return { id, chatSessionId: await deps.agent.ensure(id, name) }
   // The chat is not on this installation, or the session was brought here from another and the chat is out of date: it is made again
   // from what the folder keeps.
-  const rebuilt = rebuildChat(opening, timeline)
+  const openingTurn = readChapter(folder)?.openingTurn ?? 1
+  const rebuilt = rebuildChat(opening, timeline, openingTurn)
   const chatSessionId = present ? chatSessionOf(id) : await deps.agent.ensure(id, name, opening, rebuilt.events)
   if (present) await deps.replaceChat!(id, name, rebuilt.events)
   writeTimeline(folder, repointTimeline(timeline, rebuilt.seqs))

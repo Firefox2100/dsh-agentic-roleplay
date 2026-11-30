@@ -29,6 +29,9 @@ import { readRunDetail } from '../../../src/host/sessions/activity.ts'
 import { writeSettings } from '../../../src/host/sessions/settings.ts'
 import { readDecisionStats } from '../../../src/host/decisions/stats.ts'
 import { decodeOutput } from '../../../src/shared/narration.ts'
+import { openingEvents } from '../../../src/host/agent/opening.ts'
+import { readChapter, readOpening, writeChapter, writeOpening } from '../../../src/host/agent/history.ts'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { readTimeline, writeTimeline } from '../../../src/host/timeline/file.ts'
 import * as orchestrationPlugin from '../../../src/orchestration.ts'
 import compactionPlugin from '../../../src/compaction.ts'
@@ -442,11 +445,12 @@ async function addSession(name: string, withPlaces = false): Promise<{ session: 
 let registered = false
 let withCompaction = false
 
-async function chat(chatId: string, adapter: ScriptedAdapter) {
+async function chat(chatId: string, adapter: ScriptedAdapter, seed?: readonly SessionEvent[]) {
   if (!registered) ctx.llm.registerAdapter(['mock'], adapter)
   registered = true
   const handle = await ctx.agents.create({
     sessionId: SessionId(chatId),
+    ...seed === undefined ? {} : { seed },
     agentOptions: { provider: 'mock', model: 'mock' },
     async setup(agentCtx) {
       await agentCtx.plugin(orchestrationPlugin)
@@ -1317,6 +1321,16 @@ describe('a turn with the real agent loop', () => {
           expect(timeline().nodes).toHaveLength(3)
         })
 
+        it('keeps what the story opened with, and the turn it opened at when it continues another', async () => {
+          const { id, agent, chatId, timeline } = await play(['move one', 'move two'])
+          writeOpening(folderOf(id), [{ type: 'narration', text: 'Previously, the ledger.' }])
+          writeChapter(folderOf(id), { openingTurn: 1, from: { id: 'old', name: 'Vault' }, createdAt: '2026-11-30T00:00:00.000Z' })
+          const child = await branchOf(chatId, agent as never, timeline().nodes[0]!.endSeq!)
+          const branchId = child.slice('session-'.length)
+          expect(readOpening(folderOf(branchId))).toEqual([{ type: 'narration', text: 'Previously, the ledger.' }])
+          expect(readChapter(folderOf(branchId))?.from.name).toBe('Vault')
+        })
+
         it('does not make a session twice: a chat that is loaded again keeps the one it has', async () => {
           const { agent, chatId, timeline } = await play(['move one', 'move two'])
           const child = await branchOf(chatId, agent as never, timeline().nodes[0]!.endSeq!)
@@ -1569,6 +1583,43 @@ describe('a turn with the real agent loop', () => {
         await agent.whenIdle()
         expect(session.triggers.getByKey('storm-arrives')).toMatchObject({ origin: 'story', status: 'dormant', createdTurn: 1, name: 'The storm' })
         expect(toolNames(masterRequests(adapter)[0]!)).toEqual(expect.arrayContaining(['set_trigger', 'cancel_trigger', 'list_triggers']))
+      })
+
+      it('plays on from where a story it continues stopped: its chat opens after the last turn of the old one, and what is recorded and timed is numbered after it', async () => {
+        const { session, id } = await addSession('Vault', true)
+        const arthur = session.characters.getBySourceId('arthur')!
+        session.events.add({ turn: 3, round: 1, text: 'Arthur found the ledger.', importance: 3, tags: [], involves: [arthur.id] }, [{ characterId: arthur.id, mode: 'witnessed', content: 'I found the ledger.', gist: 'ledger', accuracy: 'accurate' }])
+        const adapter = new ScriptedAdapter(answerFor({ keeper: 'careful' }))
+        const agent = await chat(`session-${id}`, adapter, openingEvents([{ type: 'narration', text: 'Previously, the ledger.' }], 4))
+        agent.followup(say('I open the vault door.'))
+        await agent.whenIdle()
+        const turns = agent.session.snapshotEvents().filter(event => event.type === 'turn/start').map(event => (event.data as { turn: number }).turn)
+        expect(turns).toEqual([1, 2, 3, 4, 5])
+        expect(session.events.list().filter(event => event.turn === 5).length).toBeGreaterThan(0)
+        expect(session.events.list().some(event => event.turn < 4 && event.text === 'Arthur found the ledger.')).toBe(true)
+        expect(readTimeline(sessionFolder(join(root, 'sessions'), id)).nodes.map(node => node.turn)).toEqual([5])
+      })
+
+      it('offers the game master no check tools when the world defines no checks: a story without dice costs no tool text', async () => {
+        const bare = await addSession('Vault', true)
+        const adapter = new ScriptedAdapter(answerFor({ keeper: 'careful' }))
+        const agent = await chat(`session-${bare.id}`, adapter)
+        agent.followup(say('I open the vault door.'))
+        await agent.whenIdle()
+        const without = toolNames(masterRequests(adapter)[0]!)
+        expect(without).toEqual(expect.arrayContaining(['roll_dice', 'preview_scene']))
+        expect(without).not.toContain('roll_check')
+        expect(without).not.toContain('list_checks')
+      })
+
+      it('offers the game master the world\'s check tools when the world defines checks', async () => {
+        const dicey = await addSession('Vault', true)
+        dicey.session.dice.define({ key: 'luck', name: 'Luck', use: 'When chance decides.', dice: '1d20', reading: 'total', compare: 'over', bands: [{ min: 0, label: 'success', result: 'succeeded' }, { max: -1, label: 'failure', result: 'failed' }] } as never)
+        const adapter = new ScriptedAdapter(answerFor({ keeper: 'careful' }))
+        const agent = await chat(`session-${dicey.id}`, adapter)
+        agent.followup(say('I open the vault door.'))
+        await agent.whenIdle()
+        expect(toolNames(masterRequests(adapter)[0]!)).toEqual(expect.arrayContaining(['roll_check', 'list_checks']))
       })
 
       it('lets the game master cancel a trigger it made that has not fired', async () => {

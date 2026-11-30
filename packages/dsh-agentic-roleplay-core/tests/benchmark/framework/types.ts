@@ -209,8 +209,12 @@ export interface ScriptTurn {
   /** What the player writes: a command such as `/ooc`, `/wait` or `/roll` is written as the player would. */
   say?: string
   /** Instead of writing: take the story back (`rewind`, to the state after turn `to`, 0 for the start) or `regenerate` the last turn, which plays the same words again. */
-  action?: 'rewind' | 'regenerate' | 'wait'
+  action?: 'rewind' | 'regenerate' | 'wait' | 'chapter'
   to?: number
+  /** For `chapter`: the story goes on in a new chapter of itself, and the script's later turns are played there. What it brings, everything unless a part is false (`memory`, `positions`, `values`, `threads`). */
+  carry?: { memory?: boolean; positions?: boolean; values?: boolean; threads?: boolean }
+  /** For `chapter`: the opening of the new chapter. Without it the chapter opens with "Previously" made from what the player's character took in, which a control that switches the memory off has to replace, or the opening itself tells what the memory left out. */
+  opening?: string
   /** For `wait`: how many minutes of real time pass with nobody writing, so that a story that goes on without its player can act. What the story shows when the wait is over (who stands where and does what, the messages that arrived) is judged by this step's own expectations. */
   minutes?: number
   expect: Expectation[]

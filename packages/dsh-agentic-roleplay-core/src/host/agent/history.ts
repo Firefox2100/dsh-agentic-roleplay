@@ -19,11 +19,12 @@ export interface RebuiltChat {
  * said it and as it was delivered. The turns keep their numbers, so the story's own records (written under those numbers) and the next
  * turn agree with the log. The model's tool traffic is not kept; the story's state is in the database, not in the conversation.
  */
-export function rebuildChat(opening: readonly NarrationSegment[], timeline: Timeline): RebuiltChat {
+export function rebuildChat(opening: readonly NarrationSegment[], timeline: Timeline, openingTurn = 1): RebuiltChat {
   const session = Session.create(SessionId('rebuilt'))
-  appendNarratedTurn(session, 1, { segments: [...opening], repaired: false })
+  for (let earlier = 1; earlier < openingTurn; earlier += 1) appendEmptyTurn(session, earlier)
+  appendNarratedTurn(session, openingTurn, { segments: [...opening], repaired: false })
   const seqs = new Map<string, TurnSeqs>()
-  let last = 1
+  let last = openingTurn
   for (const node of pathTo(timeline, timeline.head)) {
     if (node.output === undefined) continue
     // The log wants consecutive turns, and a turn the story left (a regenerated one) is not on the way to the head: it stays as an empty turn.
@@ -63,6 +64,31 @@ export function writeOpening(folder: string, opening: readonly NarrationSegment[
 export function readOpening(folder: string): NarrationSegment[] | undefined {
   try {
     return JSON.parse(readFileSync(join(folder, OPENING_FILE), 'utf8')) as NarrationSegment[]
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+}
+
+export const CHAPTER_FILE = 'chapter.json'
+
+/** Where a story that continues another begins: the turn its opening has in its chat, which follows the last turn of the story it came from. */
+export interface ChapterOrigin {
+  openingTurn: number
+  from: { id: string; name: string }
+  createdAt: string
+}
+
+export function writeChapter(folder: string, origin: ChapterOrigin): void {
+  const target = join(folder, CHAPTER_FILE)
+  writeFileSync(`${target}.writing`, JSON.stringify(origin))
+  renameSync(`${target}.writing`, target)
+}
+
+/** The chapter a story is, or nothing for a story that begins a world. */
+export function readChapter(folder: string): ChapterOrigin | undefined {
+  try {
+    return JSON.parse(readFileSync(join(folder, CHAPTER_FILE), 'utf8')) as ChapterOrigin
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
