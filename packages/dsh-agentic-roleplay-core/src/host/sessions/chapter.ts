@@ -5,7 +5,7 @@ import { languageOf, translator } from 'dsh-roleplay-model'
 import { chatSessionId } from '../../shared/chat.ts'
 import type { NarrationSegment } from '../../shared/narration.ts'
 import { MAX_NAME_LENGTH } from './start-session.ts'
-import { AgentUnavailableError, InvalidStartError, SessionArchivedError, SessionNotFoundError } from './errors.ts'
+import { InvalidStartError, SessionArchivedError, SessionNotFoundError } from './errors.ts'
 import { readSettings } from './settings.ts'
 import { readStatus } from './status.ts'
 import { readChapter, writeChapter, writeOpening } from '../agent/history.ts'
@@ -174,9 +174,9 @@ export async function startChapter(deps: ChapterDeps, request: ChapterRequest): 
     const chatId = await deps.agent.ensure(id, name, opening, openingEvents(opening, openingTurn))
     return { id, chatSessionId: chatId, name }
   } catch (error) {
+    // Whatever went wrong, nothing of the new story is left behind: the folder and the chat are made again from the old story alone.
     deps.state.deleteSession(directory, id)
     await deps.agent.retire(id).catch(() => undefined)
-    if (error instanceof AgentUnavailableError || error instanceof InvalidStartError) throw error
     throw error
   }
 }

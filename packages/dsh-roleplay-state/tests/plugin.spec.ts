@@ -64,6 +64,17 @@ describe('RoleplayState', () => {
     expect('close' in session).toBe(false)
   })
 
+  it('lets the story forget what it is told to, through the service it hands out', () => {
+    const session = ctx.roleplayState.createSession(sessionsDir, init)
+    const character = session.characters.add(newCharacter())
+    session.characterStates.create(character.id, { publicState: '', innerState: '', activity: 'idle' })
+    session.events.add({ turn: 1, round: 1, text: 'A bell rings.', importance: 2, tags: [], involves: [character.id] }, [])
+    session.threads.open('Find the bell', 1, true)
+    session.forget({ memory: true })
+    expect(session.events.list()).toEqual([])
+    expect(session.threads.list('open')).toHaveLength(1)
+  })
+
   it('shares one connection per session, however it is reached', () => {
     const created = ctx.roleplayState.createSession(sessionsDir, init)
     const { id } = created.metadata.get()

@@ -47,10 +47,16 @@ cannot change what a story's API does.
 
 ## Browser (the client plugins)
 
-`ctx.slots` (`settings.section`, `sidebar.panellist`, `main` panels, `conversation.chat.node`,
-`conversation.view`), `ctx.locale`, `ctx.configForms`, `ctx.uiConversation` (events and views),
-and `uiWorkspace.openSession`. The client bundle format is the shell's module loader, checked by
-`tsdown.config.ts`.
+`ctx.slots` (`settings.section`, `sidebar.panellist`, `main` panels, `shell.overlay`,
+`conversation.chat.node`, `conversation.view`, `conversation.input.dock`, and the right sidebar's
+`sidebar.right.tab.guide.entry` and `sidebar.right.pane.tab`, which are registered through the
+`sidebarRight`/`sidebarRightTabs` services), `ctx.locale`, `ctx.configForms`, `ctx.uiConversation`
+(events and views), `ctx.theme` (the palette a pack lays its colours over, read with `get` because a
+client need not have it), and `uiWorkspace.openSession`. The plugin also declares slots of its own:
+`roleplay.page` for its pages in the Role Play panel and `roleplay.reference.section` for the
+reference's sections. The right sidebar's own part — the tab type, the guide card and what a pack
+puts in the page — is listed once in `maintainers/interface-packs.mdx`. The client bundle format is
+the shell's module loader, checked by `tsdown.config.ts`.
 
 Snapshot stores are the plugin's own (`src/client/store.ts`). A `hooks` source and a `store`
 registration only need the `getSnapshot`/`subscribe` pair, so the plugin never requires the shell's
@@ -160,9 +166,9 @@ declarations and fails naming the symbol that moved: `ctx.subagents.startActivat
 `@deepseek-ai/dsh-client-store`, the conversation body's scrolling class, and the installed release being
 one of `DSH_RELEASES`. `pnpm release:check` then reads the built bundles: the client bundle must keep the
 shell's module format (`window.__ModuleLoader__.load({ id, ... })`) and may require only `react`,
-`react/jsx-runtime`, `react-dom` and `@deepseek-ai/dsh-client-ui-slots`, and it must not mention the
-primitives or the shell's store; the host bundle must leave the private model package inlined and must not
-import a client package.
+`react/jsx-runtime`, `react-dom` and `react-dom/client` — any `@deepseek-ai/*`, including the slot typings
+or the shell's store, has to be inlined or imported as a type only; the host bundle must leave the private
+model package inlined and must not import a client package.
 
 Then read the upgrade guides, and check each row above: typecheck first (the types are the
 contract), then the real-loop tests in `tests/host/orchestration/loop.spec.ts`, which run the

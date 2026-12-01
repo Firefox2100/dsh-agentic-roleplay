@@ -43,7 +43,7 @@ export function AuthoringSettingsView({ t, world }: { t: Translate; world: strin
         <fieldset className={css.choices} disabled={saving}>
           <legend className={css.label}>{t('authoringHideTitle')}</legend>
           {TOOL_HIDING.map(mode => (
-            <label key={mode} className={css.choice} htmlFor={`tool-hiding-${mode}`}>
+            <label key={mode} className={css.choice} htmlFor={`tool-hiding-${mode}`} /* NOSONAR: the label's text is the two spans below, translated at render */>
               <input id={`tool-hiding-${mode}`} type="radio" name="tool-hiding" value={mode} checked={settings.toolHiding === mode} onChange={() => { choose({ toolHiding: mode }) }} />
               <span className={css.choiceText}>
                 <span>{t(LABELS[mode])}</span>

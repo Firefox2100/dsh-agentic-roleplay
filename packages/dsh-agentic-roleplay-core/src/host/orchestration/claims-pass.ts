@@ -65,8 +65,19 @@ export function spokenLines(job: CommitJob): SpokenLine[] {
   return lines
 }
 
+/** The marks a line may arrive wrapped in, as they open and as they close. */
+const OPENING_MARKS = new Set(['"', '“', '”', '「', '『', '«', '‘'])
+const CLOSING_MARKS = new Set(['"', '“', '”', '」', '』', '»', '’'])
+
 /** The words without the quotation marks a line may arrive wrapped in, so that the step is shown them once. */
-const unquoted = (text: string): string => text.trim().replace(/^["“”「『«‘]+|["“”」』»’]+$/gu, '')
+const unquoted = (text: string): string => {
+  const trimmed = text.trim()
+  let start = 0
+  let end = trimmed.length
+  while (start < end && OPENING_MARKS.has(trimmed[start]!)) start += 1
+  while (end > start && CLOSING_MARKS.has(trimmed[end - 1]!)) end -= 1
+  return trimmed.slice(start, end)
+}
 
 export function claimsBrief(job: CommitJob, lines: readonly SpokenLine[]): string {
   const so_far = job.store.story.records({ only: ['claims'] }).claims.slice(-CLAIMS_SHOWN)

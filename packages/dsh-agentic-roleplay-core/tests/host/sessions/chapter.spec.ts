@@ -84,6 +84,16 @@ describe('previewChapter', () => {
   it('refuses an id that names no story', () => {
     expect(() => previewChapter(deps(), '3f1c1d6e-6f6b-4f55-9d0f-0d6a1c2b3a4d')).toThrow(SessionNotFoundError)
   })
+
+  it('tells the latest perceptions in the order they happened', () => {
+    const arthur = story.characters.list().find(character => character.control === 'player')!
+    story.events.add({ turn: 1, round: 1, text: 'Earlier.', importance: 2, tags: [], involves: [arthur.id] }, [
+      { characterId: arthur.id, mode: 'witnessed', content: 'The lamp was already lit.', gist: 'the lamp', accuracy: 'accurate' },
+    ])
+    const lines = previewChapter(deps(), id).opening.split('\n')
+    expect(lines.indexOf('- The lamp was already lit.')).toBeLessThan(lines.indexOf('- The vault door was sealed in front of me.'))
+    expect(previewChapter(deps(), id).perceptions).toBe(2)
+  })
 })
 
 describe('startChapter', () => {

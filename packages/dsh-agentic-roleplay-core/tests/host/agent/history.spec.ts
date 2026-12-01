@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { decodeOutput, type TurnOutput } from '../../../src/shared/narration.ts'
 import type { Timeline, TimelineNode } from '../../../src/shared/timeline.ts'
-import { rebuildChat, repointTimeline } from '../../../src/host/agent/history.ts'
+import { readChapter, rebuildChat, repointTimeline, writeChapter } from '../../../src/host/agent/history.ts'
 
 const output = (text: string): TurnOutput => ({ segments: [{ type: 'narration', text }, { type: 'utterance', character: 'clara', name: 'Clara', text: 'Careful.' }], repaired: false, rolls: [] })
 const node = (id: string, parent: string | null, turn: number, player: string, text: string): TimelineNode =>
@@ -41,5 +44,24 @@ describe('a chat made again from the session folder', () => {
     expect(by('n2')).toMatchObject({ userSeq: -1 })
     expect(by('n2').endSeq).toBeUndefined()
     expect(pointed.head).toBe('n3')
+  })
+})
+
+describe('the chapter a story is', () => {
+  let folder: string
+
+  beforeEach(async () => { folder = await mkdtemp(join(tmpdir(), 'history-chapter-')) })
+  afterEach(async () => { await rm(folder, { recursive: true, force: true }) })
+
+  it('reads back what was written, and nothing for a story that begins a world', () => {
+    expect(readChapter(folder)).toBeUndefined()
+    const origin = { from: { id: 'old', name: 'Night one' }, openingTurn: 4, createdAt: 'then' }
+    writeChapter(folder, origin)
+    expect(readChapter(folder)).toEqual(origin)
+  })
+
+  it('says why a chapter file it cannot read is wrong, rather than pretending there is none', async () => {
+    await mkdir(join(folder, 'chapter.json'), { recursive: true })
+    expect(() => readChapter(folder)).toThrow(/EISDIR/)
   })
 })

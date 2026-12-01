@@ -39,7 +39,7 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 
 ## 浏览器端
 
-客户端使用 `ctx.slots`，包括 `settings.section`、`sidebar.panellist`、主区域面板、`conversation.chat.node` 和 `conversation.view`；还使用 `ctx.locale`、`ctx.configForms`、`ctx.uiConversation`、`uiWorkspace.openSession`。客户端包格式由外壳模块加载器决定，并通过 `tsdown.config.ts` 检查。
+客户端使用 `ctx.slots`，包括 `settings.section`、`sidebar.panellist`、主区域面板、`shell.overlay`、`conversation.chat.node`、`conversation.view`、`conversation.input.dock`，以及右侧栏的 `sidebar.right.tab.guide.entry` 与 `sidebar.right.pane.tab`（两者经 `sidebarRight`/`sidebarRightTabs` 服务注册）；还使用 `ctx.locale`、`ctx.configForms`、`ctx.uiConversation`、`ctx.theme`（界面包铺在调色板上的颜色，用 `get` 读取，因为客户端不一定有它）和 `uiWorkspace.openSession`。插件自己也声明了两个插槽：Role Play 面板里页面用的 `roleplay.page`，参考页各分区用的 `roleplay.reference.section`。右侧栏那一部分——tab 类型、引导卡片、界面包在页面里放什么——在 `maintainers/interface-packs.mdx` 里统一列出。客户端包格式由外壳模块加载器决定，并通过 `tsdown.config.ts` 检查。
 
 快照存储是插件自己的（`src/client/store.ts`）。`hooks` 源和 `store` 注册只需要 `getSnapshot`/`subscribe` 这一对方法，所以运行时从不 require 外壳的存储包。它不在 `SHELL_MODULES` 里，打包边界会拒绝它的运行时导入。`@deepseek-ai/dsh-client-store` 仍留在 devDependencies 里，但只提供类型：插槽的类型声明引用它的 `PropsStore`/`StoreHandle` 形状，去掉这个包会让所有插槽 prop 退化成 `any`；运行时没有任何地方 import 它，产物里会被擦掉。
 
@@ -88,6 +88,6 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 
 ## 升级 DSH 时
 
-在翻升级指南之前，先跑两个检查。`tests/support/dsh-contract.spec.ts` 读取已安装的声明文件，失败时会直接说出是哪个符号挪走了：`ctx.subagents.startActivation()`、`ctx.tokenMeter`、`SessionSurface.nodes`、`BasicCompactionEngine` 导出、插槽类型仍来自 `@deepseek-ai/dsh-client-store`、会话正文的滚动类名，以及安装版本是否在 `DSH_RELEASES` 里。然后 `pnpm release:check` 检查构建产物：客户端产物必须保持外壳的模块格式（`window.__ModuleLoader__.load({ id, ... })`），只允许 require `react`、`react/jsx-runtime`、`react-dom` 与 `@deepseek-ai/dsh-client-ui-slots`，且不得出现 primitives 或外壳的 store；宿主产物必须把私有模型包内联，且不得导入客户端包。
+在翻升级指南之前，先跑两个检查。`tests/support/dsh-contract.spec.ts` 读取已安装的声明文件，失败时会直接说出是哪个符号挪走了：`ctx.subagents.startActivation()`、`ctx.tokenMeter`、`SessionSurface.nodes`、`BasicCompactionEngine` 导出、插槽类型仍来自 `@deepseek-ai/dsh-client-store`、会话正文的滚动类名，以及安装版本是否在 `DSH_RELEASES` 里。然后 `pnpm release:check` 检查构建产物：客户端产物必须保持外壳的模块格式（`window.__ModuleLoader__.load({ id, ... })`），只允许 require `react`、`react/jsx-runtime`、`react-dom` 与 `react-dom/client`——任何 `@deepseek-ai/*`（包括插槽类型包和外壳的 store）都必须内联或只以类型导入；宿主产物必须把私有模型包内联，且不得导入客户端包。
 
 再阅读升级指南，并逐项核对本页。首先运行类型检查，因为类型就是契约；然后运行 `tests/host/orchestration/loop.spec.ts` 中的真实循环测试。该测试使用脚本模型执行真正的智能体循环、子智能体、工具注册表和上下文折叠。

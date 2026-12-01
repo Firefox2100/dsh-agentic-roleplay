@@ -1658,6 +1658,14 @@ describe('roleplay API', () => {
       expect(archived.at(-1)).toBe('chapter {"from":"abc","carry":{"memory":false,"threads":true}}')
       expect((await fetch(`${origin}/sessions/chapter`)).status).toBe(405)
     })
+
+    it('answers 500 when the chapter fails for a reason of its own, not one the route knows', async () => {
+      archiveError = new Error('the chapters folder cannot be read')
+      expect((await fetch(`${origin}/sessions/chapter/preview?id=abc`)).status).toBe(500)
+      expect((await fetch(`${origin}/sessions/chapter/recap?id=abc`, { method: 'POST' })).status).toBe(500)
+      expect((await chapter({ from: 'abc' })).status).toBe(500)
+      archiveError = undefined
+    })
   })
 
   describe('naming a session', () => {

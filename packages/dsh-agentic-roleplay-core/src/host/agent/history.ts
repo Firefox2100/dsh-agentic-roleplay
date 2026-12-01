@@ -1,8 +1,9 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Session, SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { NarrationSegment } from '../../shared/narration.ts'
 import { pathTo, type Timeline } from '../../shared/timeline.ts'
+import { atomicWriteSync } from '../atomic-write.ts'
 import { appendEmptyTurn, appendNarratedTurn, type TurnSeqs } from './opening.ts'
 
 /** The unknown seq of a turn that is not in the log. */
@@ -55,9 +56,7 @@ export const DEFAULT_OPENING = 'The story begins.'
 
 /** Keeps the opening in the session folder: it is not in the database, and a chat made again must begin with it. */
 export function writeOpening(folder: string, opening: readonly NarrationSegment[]): void {
-  const target = join(folder, OPENING_FILE)
-  writeFileSync(`${target}.writing`, JSON.stringify(opening))
-  renameSync(`${target}.writing`, target)
+  atomicWriteSync(join(folder, OPENING_FILE), JSON.stringify(opening))
 }
 
 /** The opening a session began with, or nothing for a session made before it was kept. */
@@ -80,9 +79,7 @@ export interface ChapterOrigin {
 }
 
 export function writeChapter(folder: string, origin: ChapterOrigin): void {
-  const target = join(folder, CHAPTER_FILE)
-  writeFileSync(`${target}.writing`, JSON.stringify(origin))
-  renameSync(`${target}.writing`, target)
+  atomicWriteSync(join(folder, CHAPTER_FILE), JSON.stringify(origin))
 }
 
 /** The chapter a story is, or nothing for a story that begins a world. */

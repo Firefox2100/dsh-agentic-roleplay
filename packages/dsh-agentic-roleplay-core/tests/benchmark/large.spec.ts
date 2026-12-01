@@ -26,6 +26,8 @@ describe.each(LANGUAGES)('the grown world (%s)', (language) => {
     }
   })
 
+  // The grown world is written to disk and linted once per case, which takes longer than the default timeout when every
+  // test file of the package runs at once; alone it takes a few seconds.
   it('is a sound world to the checks that need no model', async () => {
     for (const benchmark of LARGE_CASES) {
       const world = await tempWorld(benchmark.build(language), { id: 'salt-harbor', name: benchmark.id })
@@ -34,5 +36,5 @@ describe.each(LANGUAGES)('the grown world (%s)', (language) => {
         expect(report.findings.filter(finding => finding.severity === 'error'), benchmark.id).toEqual([])
       } finally { await world.remove() }
     }
-  })
+  }, 180_000)
 })
