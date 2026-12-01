@@ -5,6 +5,7 @@ import type { ActivityEntry } from '../../shared/activity.ts'
 import type { TurnUsage } from '../../shared/usage.ts'
 import type { TurnTrace } from '../../shared/trace.ts'
 import type { Intervention } from '../../shared/interventions.ts'
+import type { StoryProblem } from '../../shared/problems.ts'
 import type { ReflectionStatus } from '../../shared/reflection.ts'
 import type { VectorStatus } from '../../shared/vectors.ts'
 import { SETTINGS_SPEC, parseSettings, type SettingsPayload } from '../../shared/settings.ts'
@@ -20,6 +21,7 @@ export interface ChatSettingsDeps {
   usage: (id: string) => TurnUsage[]
   trace: (id: string) => TurnTrace[]
   interventions: (id: string) => Intervention[]
+  problems: (id: string) => StoryProblem[]
   vectors: (id: string) => VectorStatus
   reflection: (id: string) => ReflectionStatus
   /** The mode the session's clock is in, once it has one. */
@@ -57,5 +59,5 @@ export function writeChatSettings(deps: ChatSettingsDeps, id: string, value: unk
 
 function payloadOf(deps: ChatSettingsDeps, id: string, settings: SettingsPayload['settings']): SettingsPayload {
   const clockMode = deps.clockMode(id)
-  return { settings, bounds: SETTINGS_SPEC, pendingRecords: deps.pendingRecords(id), pendingConsolidation: deps.pendingConsolidation(id), activity: deps.activity(id), usage: deps.usage(id), trace: deps.trace(id), interventions: deps.interventions(id), vectors: deps.vectors(id), reflection: deps.reflection(id), ...(clockMode === undefined ? {} : { clockMode }) }
+  return { settings, bounds: SETTINGS_SPEC, pendingRecords: deps.pendingRecords(id), pendingConsolidation: deps.pendingConsolidation(id), activity: deps.activity(id), usage: deps.usage(id), trace: deps.trace(id), interventions: deps.interventions(id), problems: deps.problems(id), vectors: deps.vectors(id), reflection: deps.reflection(id), ...(clockMode === undefined ? {} : { clockMode }) }
 }

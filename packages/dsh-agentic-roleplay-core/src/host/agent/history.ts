@@ -71,7 +71,11 @@ export function readOpening(folder: string): NarrationSegment[] | undefined {
 
 export const CHAPTER_FILE = 'chapter.json'
 
-/** Where a story that continues another begins: the turn its opening has in its chat, which follows the last turn of the story it came from. */
+/**
+ * Where a story that continues another begins: the chat turn its opening has in its chat, which follows the last turn
+ * of the story it came from. This is a chat turn (DSH's numbering), not the story's own count of turns; see "Turn
+ * numbers" in `docs/docs/specifications/turn-engine.md`.
+ */
 export interface ChapterOrigin {
   openingTurn: number
   from: { id: string; name: string }

@@ -79,6 +79,7 @@ export function TurnsDock({ useChat, useSession, timeline, progress, move, mark,
 
   const last = view.path.at(-1)!
   const parent = view.path.at(-2)?.id ?? START
+  const problems = view.problems ?? []
   const alternatives = last.alternatives
   const at = alternatives.indexOf(last.id)
   const act = (to: string, then?: (draft: string | undefined) => void): void => {
@@ -163,6 +164,18 @@ export function TurnsDock({ useChat, useSession, timeline, progress, move, mark,
       />
       {view.forward.length > 0 && <button type="button" className={css.button} disabled={off || !view.forward.at(-1)!.restorable} title={t('redoHint')} onClick={() => { act(view.forward.at(-1)!.id, () => { fill('', false) }) }}>{t('redo')}</button>}
       </>}
+      {problems.length > 0 && (
+        <details className={css.problems} data-testid="roleplay-problems-chip">
+          <summary>⚠ {t('storyProblems', { count: problems.length })}</summary>
+          <ul className={css.problemList}>
+            {problems.slice(-5).reverse().map((entry, index) => (
+              <li key={`${entry.at}-${index}`} className={css.problemLine}>
+                {entry.turn === undefined ? '' : `#${entry.turn} `}{entry.message}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {problem !== undefined && <span className={css.error}>{problem}</span>}
       {comparison !== undefined && (
         <div className={css.comparison} data-testid="roleplay-comparison">

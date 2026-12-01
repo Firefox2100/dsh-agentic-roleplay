@@ -39,7 +39,12 @@ export interface SessionMetadata extends NewSession {
   createdAt: string
   /** When the last turn was played; absent for a session that has not been played yet. */
   lastPlayedAt?: string
-  /** Turns played so far. */
+  /**
+   * How many turns have been played on this branch of the story. This is not DSH's chat turn number
+   * (`TimelineNode.turn` in the core package): the chat log only ever grows and never reuses a number, so after a
+   * rewind the next turn has a higher chat turn while this count continues from the restored state. See "Turn numbers"
+   * in `docs/docs/specifications/turn-engine.md`.
+   */
   turns: number
 }
 

@@ -1,15 +1,17 @@
-import type { JsonValue } from 'dsh-roleplay-model'
 import { parsePlan, PLAN_KEY, type StoryPlan } from '../../shared/plan.ts'
+import { defineCodec, readMetadata, writeMetadata, type MetadataCodec } from '../storage/metadata.ts'
 import type { TurnStore } from '../orchestration/boundaries.ts'
 
 export type PlanReason = 'first' | 'changed' | 'periodic' | 'manual'
 
 type PlanSession = Pick<TurnStore['story'], 'metadata' | 'triggers' | 'threads'>
 
-export const readPlan = (session: Pick<TurnStore['story'], 'metadata'>): StoryPlan | undefined => parsePlan(session.metadata.getValue(PLAN_KEY))
+const PLAN_CODEC: MetadataCodec<StoryPlan> = defineCodec(PLAN_KEY, value => parsePlan(value))
+
+export const readPlan = (session: Pick<TurnStore['story'], 'metadata'>): StoryPlan | undefined => readMetadata(session.metadata, PLAN_CODEC)
 
 export const writePlan = (session: Pick<TurnStore['story'], 'metadata'>, plan: StoryPlan): void => {
-  session.metadata.setValue(PLAN_KEY, plan as unknown as JsonValue)
+  writeMetadata(session.metadata, PLAN_CODEC, plan)
 }
 
 /**

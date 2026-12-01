@@ -42,6 +42,17 @@ A story-model feature is not complete until all affected layers agree:
 6. HTTP/client editing where applicable;
 7. fixtures, migration tests, repository tests, loop tests, and documentation.
 
+## Planned: knowledge coverage
+
+The `knowledge-coverage` check in the consistency kit warns when a playable character knows only the place they start in, when a routine takes someone somewhere they do not know exists, and when listed lore has no `known_by` entry (so no character can ever recall it). These are warnings: being cut off on purpose is a valid choice.
+
+Two parts of the closed-world problem are still open, to be settled by playtesting rather than guessed at:
+
+- **Authoring strategy.** How much common knowledge a world should state explicitly, which anchors (home, work, settlement, region) are worth requiring, and how much can be left to the model's generic common sense. The coverage check is the measurable part; a policy document can follow once real worlds are measured.
+- **Runtime constraint.** Whether character agents should be told, in as many words, "what you were not given you do not know, and do not invent it", and whether that belongs in the character brief, the tool descriptions, or both.
+
+Neither is enforced by the engine yet. Add a case to `tests/benchmark/` (or a playtest record) before turning either into a rule.
+
 ## Working safely
 
 Preserve unrelated working-tree changes. Use existing parsers and repository APIs rather than editing JSON or SQLite ad hoc. Read current source before relying on this guide: defaults and exact validation bounds are deliberately centralised in code. Avoid copying third-party plugin code; compatible behaviour may be studied and independently implemented.

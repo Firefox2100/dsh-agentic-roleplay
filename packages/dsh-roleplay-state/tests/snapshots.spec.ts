@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -43,7 +43,7 @@ describe('snapshots of a session', () => {
     state().snapshot(sessionsDir, id, 'after-2')
     state().snapshot(sessionsDir, id, 'after-1')
     expect(state().snapshots(sessionsDir, id)).toEqual(['after-1', 'after-2'])
-    expect(await readdir(join(sessionsDir, id, 'snapshots'))).toEqual(['after-1.sqlite', 'after-2.sqlite'])
+    expect(await readdir(join(sessionsDir, id, 'snapshots'))).toEqual(['after-1.sqlite.gz', 'after-2.sqlite.gz'])
     state().removeSnapshot(sessionsDir, id, 'after-2')
     state().removeSnapshot(sessionsDir, id, 'after-2')
     expect(state().snapshots(sessionsDir, id)).toEqual(['after-1'])
@@ -84,6 +84,18 @@ describe('snapshots of a session', () => {
     state().deleteSession(sessionsDir, id)
     expect(state().snapshots(sessionsDir, id)).toEqual([])
   })
+
+  it('reads and restores a snapshot written before snapshots were compressed', () => {
+    state().snapshot(sessionsDir, id, 'warm')
+    state().closeSession(sessionsDir, id)
+    mkdirSync(join(sessionsDir, id, 'snapshots'), { recursive: true })
+    copyFileSync(join(sessionsDir, id, 'session.sqlite'), join(sessionsDir, id, 'snapshots', 'legacy.sqlite'))
+    expect(state().snapshots(sessionsDir, id)).toEqual(['legacy', 'warm'])
+    state().restore(sessionsDir, id, 'legacy')
+    expect(state().openSession(sessionsDir, id).locations.getBySourceId('bar')).toBeDefined()
+    state().removeSnapshot(sessionsDir, id, 'legacy')
+    expect(state().snapshots(sessionsDir, id)).toEqual(['warm'])
+  })
 })
 
 describe('a session made from another', () => {
@@ -113,6 +125,15 @@ describe('a session made from another', () => {
     state().openSession(sessionsDir, id).edit({ turn: 2, places: [{ key: 'cellar', name: 'Cellar' }] })
     state().fork(sessionsDir, id, copy, { live: true }, { name: 'Branch', keep: [] })
     expect(state().openSession(sessionsDir, copy).locations.getBySourceId('cellar')).toBeDefined()
+  })
+
+  it('can be made from a snapshot written before snapshots were compressed', () => {
+    state().snapshot(sessionsDir, id, 'warm')
+    state().closeSession(sessionsDir, id)
+    copyFileSync(join(sessionsDir, id, 'session.sqlite'), join(sessionsDir, id, 'snapshots', 'legacy.sqlite'))
+    state().fork(sessionsDir, id, copy, { snapshot: 'legacy' }, { name: 'Branch', keep: ['legacy'] })
+    expect(state().openSession(sessionsDir, copy).locations.getBySourceId('bar')).toBeDefined()
+    expect(state().snapshots(sessionsDir, copy)).toEqual(['legacy'])
   })
 
   it('keeps its own identity when a snapshot of the other is put back', () => {

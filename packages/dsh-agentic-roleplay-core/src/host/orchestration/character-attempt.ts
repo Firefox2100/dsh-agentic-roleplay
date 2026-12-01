@@ -13,7 +13,7 @@ export interface AskDeps {
   /** The chat's store, when it has one. */
   store: TurnStore | undefined
   storeOf: (owner: TurnOwner) => TurnStore
-  problem: (message: string) => void
+  problem: (message: string, chat?: string) => void
 }
 
 /** Every character acts at the same time; one that fails or answers badly is reported, not fatal. */
@@ -68,7 +68,7 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
         const access = accessOf(store.story, request, store.settings().diagnostics.keepRuns)
         store.recordTrace?.(owner.turn, {}, current => ({ access: [...(current.access ?? []), access].slice(-MAX_TRACE_ACCESS) }))
       } catch (error) {
-        deps.problem(`what ${member.character.name} was given could not be traced: ${error instanceof Error ? error.message : String(error)}`)
+        deps.problem(`what ${member.character.name} was given could not be traced: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
       }
     }
     try {
@@ -79,7 +79,7 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
     } catch (error) {
       if (signal.aborted) throw error
       const reason = error instanceof Error ? error.message : String(error)
-      deps.problem(`${member.character.name} could not act: ${reason}`)
+      deps.problem(`${member.character.name} could not act: ${reason}`, owner.chat)
       return { character: key, name: member.character.name, reason, technical: true }
     }
   }))

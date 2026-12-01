@@ -1,4 +1,5 @@
 import { ENGAGEMENT_GRACE, MINUTE, agendaAt, nextOccurrence, occurrenceAt, type Session } from '@dsh-agentic-roleplay/state'
+import { defineCodec, isFiniteNumber, isInteger, isRecord, numberArray, readMetadata, stringArray, writeMetadata, type MetadataCodec } from '../storage/metadata.ts'
 import type { RoutineWindow } from 'dsh-roleplay-model'
 
 type AgendaSession = Pick<Session, 'characters' | 'characterStates' | 'placements' | 'locations' | 'routines' | 'engagements' | 'intents' | 'metadata' | 'move' | 'planMove' | 'transaction' | 'consolidation'>
@@ -19,6 +20,39 @@ interface Hold {
   /** The hold ends when the player's character is with the character again, once they have been apart: `apart` is set the first time catch-up finds them apart. */
   untilPlayer?: { apart: boolean }
 }
+
+const isJourney = (value: unknown): value is Journey =>
+  isRecord(value) && isInteger(value.windowId) && isFiniteNumber(value.startsAt) && isFiniteNumber(value.arriveAt)
+
+const isHold = (value: unknown): value is Hold =>
+  isRecord(value)
+  && isFiniteNumber(value.since)
+  && isFiniteNumber(value.until)
+  && (value.untilPlayer === undefined || (isRecord(value.untilPlayer) && typeof value.untilPlayer.apart === 'boolean'))
+
+const CURSOR_CODEC = defineCodec<number>(CURSOR, value => (isFiniteNumber(value) ? value : undefined))
+const ASKED_CODEC = defineCodec<number[]>(ASKED, value => numberArray(value))
+const BARE_CODEC = defineCodec<number[]>(BARE, value => numberArray(value))
+const SHIFTED_CODEC = defineCodec<string[]>(SHIFTED, value => stringArray(value))
+
+const TRAVEL_CODEC: MetadataCodec<Record<string, Journey>> = defineCodec(TRAVEL, (value) => {
+  if (!isRecord(value)) return undefined
+  const kept: Record<string, Journey> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (isJourney(entry)) kept[key] = { windowId: entry.windowId, startsAt: entry.startsAt, arriveAt: entry.arriveAt }
+  }
+  return kept
+})
+
+const HOLDS_CODEC: MetadataCodec<Record<string, Hold>> = defineCodec(HOLDS, (value) => {
+  if (!isRecord(value)) return undefined
+  const kept: Record<string, Hold> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (!isHold(entry)) continue
+    kept[key] = { since: entry.since, until: entry.until, ...(entry.untilPlayer === undefined ? {} : { untilPlayer: { apart: entry.untilPlayer.apart } }) }
+  }
+  return kept
+})
 /** The longest a character stays where the story left it waiting for the player. */
 const PLAYER_HOLD_CAP = 24 * 60 * MINUTE
 /** How long a character that no window bounds is held when nothing says. */
@@ -54,10 +88,7 @@ export interface AgendaView {
   goals: { name: string; type: string; description: string; plan: string[]; deadline?: number; overdue: boolean }[]
 }
 
-const readHolds = (session: Pick<AgendaSession, 'metadata'>): Record<string, Hold> => {
-  const stored = session.metadata.getValue(HOLDS)
-  return typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? { ...stored as unknown as Record<string, Hold> } : {}
-}
+const readHolds = (session: Pick<AgendaSession, 'metadata'>): Record<string, Hold> => readMetadata(session.metadata, HOLDS_CODEC) ?? {}
 
 /** Whether the story has taken a character off its day for now. */
 export function isHeld(session: Pick<AgendaSession, 'metadata'>, characterId: number, now: number): boolean {
@@ -80,11 +111,11 @@ export function holdCharacter(session: AgendaSession, characterId: number, zone:
   const end = Math.max(until, live ? kept.until : -Infinity, now + MINUTE)
   const waiting = untilPlayer || (live && kept.untilPlayer !== undefined)
   holds[characterId] = { since: live ? kept.since : now, until: end, ...(waiting ? { untilPlayer: live && kept.untilPlayer !== undefined ? kept.untilPlayer : { apart: false } } : {}) }
-  session.metadata.setValue(HOLDS, holds as never)
-  const stored = session.metadata.getValue(TRAVEL)
-  if (typeof stored === 'object' && stored !== null && !Array.isArray(stored) && String(characterId) in stored) {
-    const { [String(characterId)]: _gone, ...rest } = stored as unknown as Record<string, Journey>
-    session.metadata.setValue(TRAVEL, rest as never)
+  writeMetadata(session.metadata, HOLDS_CODEC, holds)
+  const journeys = readMetadata(session.metadata, TRAVEL_CODEC) ?? {}
+  if (String(characterId) in journeys) {
+    const { [String(characterId)]: _gone, ...rest } = journeys
+    writeMetadata(session.metadata, TRAVEL_CODEC, rest)
   }
   return end
 }
@@ -118,14 +149,13 @@ const keyOfCharacter = (character: { id: number; sourceId?: string }): string =>
  */
 export function catchUpRoutines(session: AgendaSession, zone: string, now: number, turn: number, ask: boolean): RoutineMove[] {
   return session.transaction(() => {
-    const cursor = typeof session.metadata.getValue(CURSOR) === 'number' ? session.metadata.getValue(CURSOR) as number : undefined
+    const cursor = readMetadata(session.metadata, CURSOR_CODEC)
     if (cursor === now) return []
     const player = session.characters.list().find(character => character.control === 'player')
     const playerPlace = player === undefined ? undefined : session.placements.get('character', player.id)?.locationId
     const moves: RoutineMove[] = []
     const shifted = new Set<string>()
-    const stored = session.metadata.getValue(TRAVEL)
-    const journeys: Record<string, Journey> = typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? { ...stored as unknown as Record<string, Journey> } : {}
+    const journeys: Record<string, Journey> = { ...(readMetadata(session.metadata, TRAVEL_CODEC) ?? {}) }
     const arrive = (character: { id: number; sourceId?: string; name: string }, target: RoutineWindow): void => {
       if (cursor !== undefined) shifted.add(keyOfCharacter(character))
       if (target.locationId !== undefined) {
@@ -135,9 +165,9 @@ export function catchUpRoutines(session: AgendaSession, zone: string, now: numbe
       if (session.characterStates.get(character.id)?.activity !== target.activity) session.characterStates.update(character.id, { activity: target.activity })
     }
     const holds = readHolds(session)
-    const alreadyAsked = new Set(Array.isArray(session.metadata.getValue(ASKED)) ? session.metadata.getValue(ASKED) as number[] : [])
+    const alreadyAsked = new Set(readMetadata(session.metadata, ASKED_CODEC) ?? [])
     // a character that had no day at the last look and has one now takes up the window it is in, instead of waiting for the next change of window
-    const bareBefore = new Set(Array.isArray(session.metadata.getValue(BARE)) ? session.metadata.getValue(BARE) as number[] : [])
+    const bareBefore = new Set(readMetadata(session.metadata, BARE_CODEC) ?? [])
     const bare: number[] = []
     const asked: number[] = []
     for (const character of session.characters.list()) {
@@ -198,24 +228,23 @@ export function catchUpRoutines(session: AgendaSession, zone: string, now: numbe
         if (session.characterStates.get(characterId)?.activity !== target.activity) session.characterStates.update(characterId, { activity: target.activity })
       }
     }
-    session.metadata.setValue(BARE, bare as never)
-    session.metadata.setValue(CURSOR, now)
-    session.metadata.setValue(TRAVEL, journeys as never)
-    session.metadata.setValue(HOLDS, holds as never)
+    writeMetadata(session.metadata, BARE_CODEC, bare)
+    writeMetadata(session.metadata, CURSOR_CODEC, now)
+    writeMetadata(session.metadata, TRAVEL_CODEC, journeys)
+    writeMetadata(session.metadata, HOLDS_CODEC, holds)
     if (shifted.size > 0) {
-      const before = session.metadata.getValue(SHIFTED)
-      session.metadata.setValue(SHIFTED, [...new Set([...(Array.isArray(before) ? before.filter((entry): entry is string => typeof entry === 'string') : []), ...shifted])] as never)
+      const before = readMetadata(session.metadata, SHIFTED_CODEC) ?? []
+      writeMetadata(session.metadata, SHIFTED_CODEC, [...new Set([...before, ...shifted])])
     }
-    if (asked.length > 0) session.metadata.setValue(ASKED, [...alreadyAsked, ...asked])
+    if (asked.length > 0) writeMetadata(session.metadata, ASKED_CODEC, [...alreadyAsked, ...asked])
     return moves
   })
 }
 
 /** The characters whose day changed since this was last asked, by key; asking forgets them. */
 export function takeShifts(session: Pick<AgendaSession, 'metadata'>): string[] {
-  const stored = session.metadata.getValue(SHIFTED)
-  const keys = Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === 'string') : []
-  if (keys.length > 0) session.metadata.setValue(SHIFTED, [] as never)
+  const keys = readMetadata(session.metadata, SHIFTED_CODEC) ?? []
+  if (keys.length > 0) writeMetadata(session.metadata, SHIFTED_CODEC, [])
   return keys
 }
 

@@ -27,11 +27,14 @@ import { memoryReflector } from './host/memory/reflection.ts'
 import { worldAuthor } from './host/authoring/author-agent.ts'
 import type {} from './host/tools/authoring-tools.ts'
 import { installHooks } from './host/orchestration/hooks.ts'
+import { readMetadata } from './host/storage/metadata.ts'
+import { COMMANDS_CODEC } from './host/storage/story-meta.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { PERSONA_SECTION, PROTOCOL_SECTION } from './host/orchestration/prompt.ts'
 import { roleplaySessionOf } from './shared/chat.ts'
 import { TurnTraces, sessionOfChat, tracerOf } from './host/observability/trace.ts'
 import { liveSettings } from './host/sessions/settings.ts'
+import { readProblems, recordProblem } from './host/sessions/problems.ts'
 import type { ChatSettings } from './shared/settings.ts'
 import { storesOf } from './host/orchestration/store.ts'
 import { toolEnabled } from './shared/tools.ts'
@@ -43,7 +46,7 @@ import { registerFoldersJail } from './host/workspace/jail.ts'
 import { storyRoots } from './host/workspace/service.ts'
 import { workspaceOf } from './host/workspace/folders.ts'
 import { FALLBACK_LANGUAGE, shippedText } from './host/prompts/library.ts'
-import { COMMANDS_KEY, commandFlagKey, commandsOf } from './shared/commands.ts'
+import { commandFlagKey } from './shared/commands.ts'
 import { STANDING_PROMPT } from './host/import/extract.ts'
 import { currentTurn } from './host/orchestration/current-turn.ts'
 import { createClaimTools } from './host/orchestration/claim-tools.ts'
@@ -70,8 +73,22 @@ export const inject = ['roleplayOrchestration', 'roleplayState', 'roleplayRoot',
 export function apply(ctx: Context): void {
   silenceHarnessDevContext(ctx)
   const boundaries = () => ctx.roleplayOrchestration.boundaries
-  const problem = (message: string): void => { ctx.logger.warn(`roleplay: ${message}`) }
   const sessionsDir = () => join(ctx.roleplayRoot.path, 'sessions')
+  /**
+   * What the runtime could not do. It is logged, and kept in the story when the caller names the chat, so
+   * that the player can see a keeper or a trigger that failed instead of the turn quietly going on.
+   */
+  const problem = (message: string, chat?: string): void => {
+    ctx.logger.warn(`roleplay: ${message}`)
+    if (chat === undefined) return
+    const id = roleplaySessionOf(chat)
+    if (id === undefined) return
+    try {
+      recordProblem(ctx.roleplayState.openSession(sessionsDir(), id), message)
+    } catch {
+      // The story is already in trouble; the name it was logged under is still there.
+    }
+  }
   // The decision service is optional: a site set to use it falls back to the language model without it.
   const residency = () => ctx.roleplayOrchestration.residency
   const decisions = (): DecisionService | undefined => guarded(residency(), 'decision', (ctx as Context & { get(name: 'decisions'): DecisionService | undefined }).get('decisions'), ['decide'])
@@ -117,7 +134,7 @@ export function apply(ctx: Context): void {
       turn: currentTurn(agent),
       policy: liveSettings(sessionFolder(sessionsDir(), id)).memory,
       queryVector: (text, signal) => index.queryVector(agentSessionId, text, signal),
-      engineVariables: () => commandsOf(session.metadata.getValue(COMMANDS_KEY)).map(commandFlagKey),
+      engineVariables: () => (readMetadata(session.metadata, COMMANDS_CODEC) ?? []).map(commandFlagKey),
     }
   }), 'roleplay: state tools')
   const settingsOf = (context: object): { session: string; settings: ChatSettings } | undefined => {
@@ -186,6 +203,14 @@ export function apply(ctx: Context): void {
     agentOf: chat => Promise.resolve(ctx.agents.get(SessionId(chat))),
     keepSnapshots: id => liveSettings(sessionFolder(sessionsDir(), id), problem).rewind.keepSnapshots,
     cancel: chat => imageJobs?.cancel(chat),
+    problems: id => {
+      try {
+        return readProblems(ctx.roleplayState.openSession(sessionsDir(), id))
+      } catch {
+        // The session can be gone while its view is being built; the turns are what matter then.
+        return []
+      }
+    },
   })
   const images = new ImageJobs({
     state: ctx.roleplayState,

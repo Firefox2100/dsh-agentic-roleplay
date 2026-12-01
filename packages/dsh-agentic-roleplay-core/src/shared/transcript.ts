@@ -22,6 +22,10 @@ function outputLines(output: TurnOutput | undefined, annotated: boolean): string
   return lines
 }
 
+/**
+ * A turn as Markdown. `node.turn` is the chat turn (DSH's numbering; see "Turn numbers" in
+ * `docs/docs/specifications/turn-engine.md`), which is what labels rows of the chat.
+ */
 function turnBlock(node: TimelineNode, options: TranscriptOptions, extra: string): string {
   const heading = options.annotated || options.scope === 'all' ? [`### Turn ${node.turn}${node.label === undefined ? '' : ` — checkpoint “${node.label}”`}${extra}`, ...(node.note === undefined ? [] : [`> Note: ${node.note}`])] : []
   return [...heading, `*${node.player.trim()}*`, ...outputLines(node.output, options.annotated)].join('\n\n')

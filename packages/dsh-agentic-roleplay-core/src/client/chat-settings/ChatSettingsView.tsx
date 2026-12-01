@@ -24,6 +24,7 @@ import { ActivityList, UsageTable } from './ActivityList.tsx'
 import { StatisticsSection } from './StatisticsSection.tsx'
 import { TraceList } from './TraceList.tsx'
 import { InterventionList } from './InterventionList.tsx'
+import { ProblemList } from './ProblemList.tsx'
 import { SettingsFields } from '../settings-form/SettingsFields.tsx'
 
 export interface ChatSettingsInjected {
@@ -126,7 +127,7 @@ function RoleplaySettingsView({ t, sessionId, openChat }: ChatSettingsViewProps)
   const refreshActivity = (): void => {
     if (session === undefined) return
     loadSettings(session, new AbortController().signal).then(
-      (next) => { setLoad({ status: 'ready', payload: { ...payload, activity: next.activity, usage: next.usage, trace: next.trace, interventions: next.interventions, vectors: next.vectors, reflection: next.reflection, pendingRecords: next.pendingRecords, pendingConsolidation: next.pendingConsolidation } }) },
+      (next) => { setLoad({ status: 'ready', payload: { ...payload, activity: next.activity, usage: next.usage, trace: next.trace, interventions: next.interventions, problems: next.problems, vectors: next.vectors, reflection: next.reflection, pendingRecords: next.pendingRecords, pendingConsolidation: next.pendingConsolidation } }) },
       (failure: unknown) => { setError(failure instanceof Error ? failure.message : String(failure)) },
     )
   }
@@ -174,6 +175,7 @@ function RoleplaySettingsView({ t, sessionId, openChat }: ChatSettingsViewProps)
       </section>
       <VectorsSection t={t} status={payload.vectors} disabled={saving} onReset={reset} />
       <InterventionList t={t} entries={payload.interventions} />
+      <ProblemList t={t} entries={payload.problems} />
       {session !== undefined && <StatisticsSection t={t} session={session} />}
       {session !== undefined && <UsageTable t={t} usage={payload.usage} />}
       {session !== undefined && <TraceList t={t} session={session} trace={payload.trace} activity={payload.activity} />}

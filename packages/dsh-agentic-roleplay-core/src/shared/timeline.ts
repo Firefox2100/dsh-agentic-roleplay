@@ -1,5 +1,6 @@
 import type { TurnOutput } from './narration.ts'
 import { wordsOf } from './narration.ts'
+import type { StoryProblem } from './problems.ts'
 
 /**
  * One turn that was played: what the player said, what came out of it, and the log events that carry it.
@@ -10,7 +11,12 @@ export interface TimelineNode {
   id: string
   /** The turn this one follows; none for the first. */
   parent: string | null
-  /** The turn's number in the chat's log. */
+  /**
+   * The turn's number in the chat's log, as DSH counts it. This is not the story's own count of turns played
+   * (`SessionMetadata.turns`): DSH only ever appends to a chat, so its numbers grow and are never reused, even after a
+   * rewind, a regeneration or a branch; the story's count is restored with its state and can be lower. See "Turn
+   * numbers" in `docs/docs/specifications/turn-engine.md`.
+   */
   turn: number
   /** The log seq of the player's message, and of the last event of the turn once it ended. */
   userSeq: number
@@ -68,6 +74,12 @@ export interface TimelineView {
   canStart: boolean
   /** The stretches of the log, by seq, that belong to turns the story is not at: the transcript leaves their rows out. */
   withdrawn: { from: number; to: number }[]
+  /**
+   * What could not be done for this story and was let go, newest last: what the story carries on without, so the
+   * person playing can see it instead of finding it in a log. Optional because the timeline itself does not know
+   * them; `Timelines.view` adds them when it can read the session.
+   */
+  problems?: StoryProblem[]
 }
 
 export interface TimelineTurn {

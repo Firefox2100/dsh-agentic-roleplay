@@ -12,7 +12,7 @@ export interface AfterTurnDeps {
   stores: (chat: string) => TurnStore | undefined
   /** Keeps a job among what the chat has in flight, so that a rewind or a halt waits for it. */
   track: (chat: string, job: Promise<unknown>, optional?: boolean) => void
-  problem: (message: string) => void
+  problem: (message: string, chat?: string) => void
   /** Told when a job wrote to the story, so that what is new can be indexed. */
   written: (chat: string) => void
 }
@@ -62,7 +62,7 @@ export class AfterTurnJobs {
     this.tracking.add(owner.chat)
     this.deps.track(owner.chat, this.deps.boundaries().variableTracker.track({ chat: owner.chat, turn: owner.turn, store, ...facts }, cancel)
       .then((set) => { if (set > 0) this.deps.written(owner.chat) })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the tracked values were not looked at: ${messageOf(error)}`) })
+      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the tracked values were not looked at: ${messageOf(error)}`, owner.chat) })
       .finally(() => { this.tracking.delete(owner.chat) }))
   }
 
@@ -73,7 +73,7 @@ export class AfterTurnJobs {
     this.erranding.add(owner.chat)
     this.deps.track(owner.chat, this.deps.boundaries().errandKeeper.keep({ chat: owner.chat, turn: owner.turn, store, ...facts }, cancel)
       .then((kept) => { if (kept > 0) this.deps.written(owner.chat) })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`who waits for the player was not looked at: ${messageOf(error)}`) })
+      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`who waits for the player was not looked at: ${messageOf(error)}`, owner.chat) })
       .finally(() => { this.erranding.delete(owner.chat) }))
   }
 
@@ -104,7 +104,7 @@ export class AfterTurnJobs {
       .catch((error: unknown) => {
         if (cancel.aborted) return
         recordFailure(store.story, messageOf(error))
-        this.deps.problem(`what the characters believe was not sorted: ${messageOf(error)}`)
+        this.deps.problem(`what the characters believe was not sorted: ${messageOf(error)}`, owner.chat)
       })
       .finally(() => { this.reflecting.delete(owner.chat) }), true)
   }
@@ -120,7 +120,7 @@ export class AfterTurnJobs {
     this.consolidating.add(owner.chat)
     this.deps.track(owner.chat, this.deps.boundaries().author.consolidate({ chat: owner.chat, turn: owner.turn, store }, cancel)
       .then(() => { this.deps.written(owner.chat) })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`made-up characters and places were not fitted into the world: ${messageOf(error)}`) })
+      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`made-up characters and places were not fitted into the world: ${messageOf(error)}`, owner.chat) })
       .finally(() => { this.consolidating.delete(owner.chat) }))
   }
 
@@ -131,7 +131,7 @@ export class AfterTurnJobs {
     this.strategizing.add(owner.chat)
     this.deps.track(owner.chat, this.deps.boundaries().strategist.strategize({ chat: owner.chat, turn: owner.turn, store }, cancel)
       .then((report) => { if (report.acted.length > 0) this.deps.written(owner.chat) })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`organisations were not asked what they do: ${messageOf(error)}`) })
+      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`organisations were not asked what they do: ${messageOf(error)}`, owner.chat) })
       .finally(() => { this.strategizing.delete(owner.chat) }))
   }
 
@@ -145,12 +145,12 @@ export class AfterTurnJobs {
     this.deps.track(owner.chat, (async () => {
       for (const request of requests) {
         const need = AUTHORING_NEEDS.find(candidate => candidate === request.need)
-        if (need === undefined) { this.deps.problem(`a trigger asked the world author for "${request.need}", which is not a reason to make something up`); continue }
+        if (need === undefined) { this.deps.problem(`a trigger asked the world author for "${request.need}", which is not a reason to make something up`, owner.chat); continue }
         try {
           await this.deps.boundaries().author.create({ chat: owner.chat, turn: owner.turn, need, what: request.text, store }, cancel)
           this.deps.written(owner.chat)
         } catch (error) {
-          if (!cancel.aborted) this.deps.problem(`the world author could not make what a trigger asked for: ${messageOf(error)}`)
+          if (!cancel.aborted) this.deps.problem(`the world author could not make what a trigger asked for: ${messageOf(error)}`, owner.chat)
         }
       }
     })().finally(() => { this.casting.delete(owner.chat) }))
@@ -180,10 +180,10 @@ export class AfterTurnJobs {
     this.planning.add(owner.chat)
     this.deps.track(owner.chat, this.deps.boundaries().planKeeper.keep({ chat: owner.chat, turn: owner.turn, store, reason: PLAN_REASONS[reason] }, cancel)
       .then((report) => {
-        for (const failure of report.failed) this.deps.problem(`a trigger the plan asked for was not made: ${failure}`)
+        for (const failure of report.failed) this.deps.problem(`a trigger the plan asked for was not made: ${failure}`, owner.chat)
         if (report.changed || report.made.length > 0 || report.cancelled.length > 0) this.deps.written(owner.chat)
       })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the story's plan was not looked at: ${messageOf(error)}`) })
+      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the story's plan was not looked at: ${messageOf(error)}`, owner.chat) })
       .finally(() => { this.planning.delete(owner.chat) }), true)
   }
 
@@ -193,7 +193,7 @@ export class AfterTurnJobs {
     if (store === undefined || this.judging.has(owner.chat) || !store.settings().triggers.enabled || store.settings().triggers.judgedPerTurn === 0) return
     this.judging.add(owner.chat)
     this.deps.track(owner.chat, this.deps.boundaries().judge.judge({ chat: owner.chat, turn: owner.turn, store }, cancel)
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the statements triggers wait on were not judged: ${messageOf(error)}`) })
+      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the statements triggers wait on were not judged: ${messageOf(error)}`, owner.chat) })
       .finally(() => { this.judging.delete(owner.chat) }))
   }
 }

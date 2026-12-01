@@ -20,6 +20,11 @@ export interface Attempt {
 }
 
 export interface TurnState {
+  /**
+   * The turn this state is for. While a player's turn is played it is the chat turn (`TurnOwner.turn`); work done
+   * between turns (away characters, reflection) passes the story's own count (`SessionMetadata.turns`). See "Turn
+   * numbers" in `docs/docs/specifications/turn-engine.md`.
+   */
   turn: number
   phase: Phase
   cast: CastMember[]

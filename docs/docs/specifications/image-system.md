@@ -41,7 +41,7 @@ Both a world folder and a session folder may be passed as the media root. Paths 
 
 The `global/` namespace avoids collisions between global ids and the local `characters`, `locations`, `items` and `scenes` namespaces. A global id wins when an entity has both kinds of id. Otherwise a world uses its authored id and a session uses its numeric id.
 
-Scene names use the timeline node (`n12`), not the displayed turn number: regeneration can reuse a turn number, while a timeline node is unique and stable. The final serial is two digits initially (`turn-n12-01.png`) and permits several images for one node.
+Scene names use the timeline node (`n12`), not the displayed turn number: the node is the stable key for the moment, and one node can hold several scene images. The final serial is two digits initially (`turn-n12-01.png`) and permits several images for one node.
 
 Files are PNG because their metadata is embedded as a UTF-8 `iTXt` chunk named `dsh-roleplay`. The JSON (`dsh-roleplay-image/v2`) records its schema, purpose, creation time, effective and revised prompts, a standalone `description` of what the picture shows (a reference: the subject and its stable look; a scene: the established moment, then how each subject looks in it), `tags` (subject names and their stable visual traits, for finding the image again), provider, model, subjects and identity versions, and for scenes the turn, timeline node and optional narration segment. Images written before v2 have no description or tags and are still read (the gallery shows their prompt). A filesystem edit may replace a reference image at its stable path; metadata is useful provenance, not an index required to locate it.
 

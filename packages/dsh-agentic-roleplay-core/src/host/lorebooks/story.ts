@@ -2,13 +2,22 @@ import type { Session } from '@dsh-agentic-roleplay/state'
 import { plotProgressOf } from '../pacing/director.ts'
 import { plotReferenceProblems } from '../plots/load.ts'
 import { populateLore } from '../sessions/populate.ts'
+import { defineCodec, isInteger, isRecord, readMetadata, writeMetadata, type MetadataCodec } from '../storage/metadata.ts'
 import { LOREBOOKS_KEY, bookEntryId, lorebookLore } from './apply.ts'
 
 export type AppliedLorebook = { name: string; entries: number }
 
+const isApplied = (value: unknown): value is AppliedLorebook =>
+  isRecord(value) && typeof value.name === 'string' && isInteger(value.entries)
+
+export const LOREBOOKS_CODEC: MetadataCodec<AppliedLorebook[]> = defineCodec(LOREBOOKS_KEY, (value) => {
+  if (!Array.isArray(value)) return undefined
+  return value.filter(isApplied)
+})
+
 /** The lorebooks a story holds now. */
-export function lorebooksOf(session: Session): AppliedLorebook[] {
-  return (session.metadata.getValue(LOREBOOKS_KEY) as AppliedLorebook[] | undefined) ?? []
+export function lorebooksOf(session: Pick<Session, 'metadata'>): AppliedLorebook[] {
+  return readMetadata(session.metadata, LOREBOOKS_CODEC) ?? []
 }
 
 const keyOf = (entry: { sourceId?: string; id: number }): string => entry.sourceId ?? String(entry.id)
@@ -26,7 +35,7 @@ export async function addLorebook(root: string, session: Session, name: string):
   const applied = book.applied[0]!
   session.transaction(() => {
     populateLore(session, book.definitions, session.metadata.get().turns)
-    session.metadata.setValue(LOREBOOKS_KEY, [...held, applied])
+    writeMetadata(session.metadata, LOREBOOKS_CODEC, [...held, applied])
   })
   return { applied, notes: book.notes }
 }
@@ -51,7 +60,7 @@ export function removeLorebook(session: Session, name: string): number {
       for (const character of session.characters.list()) session.knowledge.forget(character.id, 'lore', entry.id)
       session.lore.remove(entry.id)
     }
-    session.metadata.setValue(LOREBOOKS_KEY, held.filter(book => book.name !== name))
+    writeMetadata(session.metadata, LOREBOOKS_CODEC, held.filter(book => book.name !== name))
   })
   return leaving.length
 }

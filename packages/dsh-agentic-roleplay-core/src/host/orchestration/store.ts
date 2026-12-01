@@ -2,9 +2,11 @@ import { languageOf, type Verdict as ClaimVerdict } from 'dsh-roleplay-model'
 import { shippedText } from '../prompts/library.ts'
 import { changeVariable, knowsEvent, planVariableChange, verdictFor, shownVariables, changeItem, itemKey, locationKey, planItemChange, applyItemPlan, sessionFolder, type ItemEffect, type RoleplayState, type Session } from '@dsh-agentic-roleplay/state'
 import { roleplaySessionOf } from '../../shared/chat.ts'
-import { COMMANDS_KEY, commandFlagKey, commandsOf } from '../../shared/commands.ts'
+import { commandFlagKey } from '../../shared/commands.ts'
 import { parsePins, pinsOf, ruledPinsOf } from '../../shared/pins.ts'
-import { WORLD_RULES_KEY, rulesOf } from '../../shared/rules.ts'
+import { rulesOf } from '../../shared/rules.ts'
+import { readMetadata, writeMetadata } from '../storage/metadata.ts'
+import { COMMANDS_CODEC, RULES_CODEC } from '../storage/story-meta.ts'
 import type { MoveRequest } from './protocol.ts'
 import type { ItemChangeSpec } from '@dsh-agentic-roleplay/state'
 import type { ChatSettings } from '../../shared/settings.ts'
@@ -16,11 +18,12 @@ import { forgetRunDetails, keepRunDetail, recordActivity } from '../sessions/act
 import { recordDecisions } from '../decisions/stats.ts'
 import { addUsage } from '../sessions/usage.ts'
 import { addToNote, clearNotes, putNote, readNotes } from '../sessions/notes.ts'
-import { dropWaiting, lastPlayerAt, queueReply, readAutonomy, recordAsk, recordMessage, takeInbox } from '../sessions/autonomy.ts'
+import { dropWaiting, lastPlayerAt, LOOK_CODEC, queueReply, readAutonomy, recordAsk, recordMessage, takeInbox } from '../sessions/autonomy.ts'
 import { catchUpRoutines, holdCharacter, sleepersNow, sleepingNow, takeShifts } from '../clock/agenda.ts'
 import { storyRoots } from '../workspace/service.ts'
 import { dirname } from 'node:path'
-import { agendaFor, passRound, skipAhead, startTurn } from '../clock/passage.ts'
+import { agendaFor, passRound, skipAhead } from '../clock/passage.ts'
+import { startTurnOnce } from '../clock/turn-start.ts'
 import { dueOffScene, markHandled } from '../clock/offscene.ts'
 import { describeShown } from '../variables/describe.ts'
 import { readTime, zoneOf } from '../clock/story-clock.ts'
@@ -31,8 +34,7 @@ export { roleplaySessionOf }
 
 /** The rules the session copied from its world when it started. */
 function worldRules(session: Session): string[] {
-  const value = session.metadata.getValue(WORLD_RULES_KEY)
-  return Array.isArray(value) ? value.filter((rule): rule is string => typeof rule === 'string') : []
+  return readMetadata(session.metadata, RULES_CODEC) ?? []
 }
 
 const keyOfCharacter = (character: { id: number; sourceId?: string }): string => character.sourceId ?? String(character.id)
@@ -259,12 +261,10 @@ function storeOf(session: Session, folder: string, problem: (message: string) =>
     ruledPins: () => ruledPinsOf(settings().pins.own),
     softPins: () => parsePins(settings().pins.own).filter(pin => pin.soft).map(pin => pin.text),
     time: turn => readTime(session, settings().clock, turn, wall()),
-    beginTurn: (turn) => {
-      observeAsPlayer(session, turn)
-      const started = startTurn(session, settings().clock, turn, wall(), settings().schedule.enabled)
+    beginTurn: (turn) => startTurnOnce(session, settings().clock, turn, wall(), settings().schedule.enabled, () => { observeAsPlayer(session, turn) }, (started) => {
       const waiting = readAutonomy(session).waiting
       return waiting.length === 0 ? started : { ...started, agenda: { ...started.agenda, asleep: started.agenda.asleep.map(entry => { const kept = waiting.find(item => item.character === entry.key); return kept === undefined ? entry : { ...entry, waiting: kept.situations.length } }) } }
-    },
+    }),
     endRound: (turn, round, stated, minimum) => passRound(session, settings().clock, turn, round, wall(), stated, minimum, settings().schedule.enabled),
     skipTime: (turn, round, request) => skipAhead(session, settings().clock, turn, round, wall(), request, settings().schedule.enabled),
     checkVariableChanges: changes => changes.flatMap((spec) => { const planned = planVariableChange(session, spec); return planned.ok ? [] : planned.problems }),
@@ -288,9 +288,9 @@ function storeOf(session: Session, folder: string, problem: (message: string) =>
       if (entry.turn !== undefined && entry.tokens !== undefined) addUsage(session, entry.turn, 'helper', entry.tokens)
     },
     recordDecisions: (site, report) => { recordDecisions(folder, site, report) },
-    commands: () => commandsOf(session.metadata.getValue(COMMANDS_KEY)),
+    commands: () => readMetadata(session.metadata, COMMANDS_CODEC) ?? [],
     raiseCommand: (word, turn) => {
-      const commands = commandsOf(session.metadata.getValue(COMMANDS_KEY))
+      const commands = readMetadata(session.metadata, COMMANDS_CODEC) ?? []
       const used = word === undefined ? undefined : commands.find(command => command.word === word.toLowerCase())
       // a flag is up only in the turn its command was typed, so that the same command can rise again
       session.transaction(() => {
@@ -311,7 +311,7 @@ function storeOf(session: Session, folder: string, problem: (message: string) =>
       queueReply: (waiting) => { queueReply(session, waiting) },
       dropWaiting: (characters) => { dropWaiting(session, characters) },
       inbox: () => takeInbox(session),
-      looked: (outcome, at) => { session.metadata.setValue('autonomy.look', { outcome, at } as never) },
+      looked: (outcome, at) => { writeMetadata(session.metadata, LOOK_CODEC, { outcome, at }) },
     },
     notes: () => readNotes(session),
     clearNotes: () => { clearNotes(session) },
@@ -361,7 +361,7 @@ function storeOf(session: Session, folder: string, problem: (message: string) =>
 export function storesOf(
   state: Pick<RoleplayState, 'openSession'>,
   sessionsDir: () => string,
-  problem: (message: string) => void = () => undefined,
+  problem: (message: string, chat?: string) => void = () => undefined,
   /** The vector of a text for a chat's search, from the embedding index; none without one. */
   queryVector: (chat: string, text: string, signal?: AbortSignal) => Promise<readonly number[] | undefined> = () => Promise.resolve(undefined),
   /** The wall clock, in UTC milliseconds. */
@@ -373,7 +373,7 @@ export function storesOf(
     const id = roleplaySessionOf(chat)
     if (id === undefined) return undefined
     try {
-      return storeOf(state.openSession(sessionsDir(), id), sessionFolder(sessionsDir(), id), problem, (text, signal) => queryVector(chat, text, signal), wall, (language, name, variables) => prompt(language, name, variables, id))
+      return storeOf(state.openSession(sessionsDir(), id), sessionFolder(sessionsDir(), id), message => { problem(message, chat) }, (text, signal) => queryVector(chat, text, signal), wall, (language, name, variables) => prompt(language, name, variables, id))
     } catch {
       return undefined
     }

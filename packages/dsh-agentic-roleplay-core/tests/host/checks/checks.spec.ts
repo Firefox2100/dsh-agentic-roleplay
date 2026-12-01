@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CheckSkipped, type Check } from '../../../src/host/checks/check.ts'
-import { duplicateValues } from '../../../src/host/checks/consistency.ts'
+import { duplicateValues, knowledgeCoverage } from '../../../src/host/checks/consistency.ts'
 import { CHECKS_FOLDER } from '../../../src/host/checks/results.ts'
 import { CHECKS, runChecks } from '../../../src/host/checks/run.ts'
 import { judging } from '../../support/checks.ts'
@@ -33,7 +33,7 @@ describe('the consistency kit', () => {
   it('finds nothing in a sound world', async () => {
     const report = await runChecks({ world: world() }, { kits: ['consistency'] })
     expect(report.findings).toEqual([])
-    expect(report.ran).toEqual(['world-valid', 'world-graph', 'duplicate-values', 'name-clashes', 'name-confusable', 'world-prompts', 'unread-fields'])
+    expect(report.ran).toEqual(['world-valid', 'world-graph', 'duplicate-values', 'name-clashes', 'name-confusable', 'world-prompts', 'unread-fields', 'knowledge-coverage'])
     expect(report.skipped.map(entry => entry.check)).toEqual(['duplicate-values-meaning', 'name-near', 'lore-conflict'])
   })
 
@@ -66,6 +66,31 @@ describe('the consistency kit', () => {
     await write(join(directory, 'locations', 'cellar', 'location.json'), { name: 'Cellar' })
     const report = await runChecks({ world: world() }, { kits: ['consistency'] })
     expect(ofCheck(report, 'world-graph')).toEqual([expect.objectContaining({ code: 'location-no-exit', where: 'location:cellar' })])
+  })
+
+  it('warns when a player character knows only the place they start in', async () => {
+    await write(join(directory, 'locations', 'inn', 'location.json'), { name: 'The Inn' })
+    await write(join(directory, 'locations', 'dock', 'location.json'), { name: 'The Dock', exits: [{ to: 'inn', description: 'back', one_way: true }] })
+    expect(ofCheck(await runChecks({ world: world() }, { kits: ['consistency'] }), 'knowledge-coverage')).toEqual([expect.objectContaining({ severity: 'warning', code: 'knowledge-only-start', where: 'characters/clara' })])
+  })
+
+  it('warns when a routine takes someone somewhere they do not know exists', async () => {
+    await write(join(directory, 'locations', 'cellar', 'location.json'), { name: 'The Cellar', exits: [{ to: 'inn', description: 'up', one_way: true }] })
+    await write(join(directory, 'characters', 'clara', 'character.json'), { name: 'Clara', role: 'playable', summary: 'Innkeeper.', start: { location: 'inn' }, routine: [{ days: ['mon'], from: '09:00', to: '17:00', activity: 'counts bottles', location: 'cellar', interruptible: true }] })
+    expect(ofCheck(await runChecks({ world: world() }, { kits: ['consistency'] }), 'knowledge-coverage')).toEqual([expect.objectContaining({ severity: 'warning', code: 'knowledge-routine-unknown', where: 'characters/clara', message: expect.stringContaining('The Cellar') })])
+  })
+
+  it('warns about listed lore that no character knows, but not common knowledge', async () => {
+    const lore = { kind: 'history', summary: 'What happened.', body: 'What happened, at length.', subjects: [], related: [] }
+    await write(join(directory, 'lore', 'secret', 'lore.json'), { ...lore, id: 'secret', title: 'A secret', scope: 'listed', known_by: [] })
+    await write(join(directory, 'lore', 'common', 'lore.json'), { ...lore, id: 'common', title: 'Common knowledge', scope: 'everyone', known_by: [] })
+    expect(ofCheck(await runChecks({ world: world() }, { kits: ['consistency'] }), 'knowledge-coverage')).toEqual([expect.objectContaining({ severity: 'warning', code: 'lore-known-by-nobody', where: 'lore/secret' })])
+  })
+
+  it('counts the places a character knows from their file and from where they start', () => {
+    const characters = [{ id: 'clara', name: 'Clara', role: 'playable', tier: 'principal', start: { place: { location: 'inn' } }, knowledge: { locations: ['tower'], items: [], exits: [] } }] as unknown as Parameters<typeof knowledgeCoverage>[0]
+    const locations = [{ id: 'inn', name: 'The Inn', exits: [] }, { id: 'tower', name: 'The Tower', exits: [] }] as unknown as Parameters<typeof knowledgeCoverage>[1]
+    expect(knowledgeCoverage(characters, locations, [])).toEqual([])
   })
 
   it('reports tracked values that are one thing twice, but not different subjects', async () => {

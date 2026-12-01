@@ -1,5 +1,3 @@
-import type { JsonValue } from 'dsh-roleplay-model'
-
 export const PLAN_KEY = 'roleplay.plan'
 export const MAX_PLAN_ITEMS = 5
 export const MAX_PLAN_TEXT = 300
@@ -28,7 +26,7 @@ export interface StoryPlan {
 const text = (value: unknown, limit: number): string => (typeof value === 'string' ? value.trim().slice(0, limit) : '')
 
 /** Reads a stored plan, leaving out whatever is not in the form; none for a story that has no plan. */
-export function parsePlan(value: JsonValue | undefined): StoryPlan | undefined {
+export function parsePlan(value: unknown): StoryPlan | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
   const { turn, items, note } = value as Record<string, unknown>
   if (typeof turn !== 'number' || !Array.isArray(items)) return undefined

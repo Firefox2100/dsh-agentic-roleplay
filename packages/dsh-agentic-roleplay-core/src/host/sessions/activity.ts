@@ -1,11 +1,12 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { MAX_ACTIVITY, type ActivityEntry, type RunDetail } from '../../shared/activity.ts'
+import { defineCodec, readMetadata, writeMetadata, type MetadataCodec, type MetadataStore } from '../storage/metadata.ts'
 
 const KEY = 'activity'
 
 interface ActivitySession {
-  metadata: { getValue(key: string): unknown; setValue(key: string, value: unknown): void }
+  metadata: Pick<MetadataStore, 'getValue' | 'setValue'>
 }
 
 const isEntry = (value: unknown): value is ActivityEntry => {
@@ -15,16 +16,20 @@ const isEntry = (value: unknown): value is ActivityEntry => {
     && typeof entry['ms'] === 'number' && typeof entry['calls'] === 'number' && (entry['error'] === undefined || typeof entry['error'] === 'string')
 }
 
+export const ACTIVITY_CODEC: MetadataCodec<ActivityEntry[]> = defineCodec<ActivityEntry[]>(KEY, value => {
+  if (!Array.isArray(value)) return undefined
+  return value.filter(isEntry)
+})
+
 /** The recorded runs, oldest first. */
 export function readActivity(session: ActivitySession): ActivityEntry[] {
-  const stored = session.metadata.getValue(KEY)
-  return Array.isArray(stored) ? stored.filter(isEntry) : []
+  return readMetadata(session.metadata, ACTIVITY_CODEC) ?? []
 }
 
 /** Files the run and returns the runs that fell off the end of the record to make room. */
 export function recordActivity(session: ActivitySession, entry: ActivityEntry): ActivityEntry[] {
   const all = [...readActivity(session), entry]
-  session.metadata.setValue(KEY, all.slice(-MAX_ACTIVITY))
+  writeMetadata(session.metadata, ACTIVITY_CODEC, all.slice(-MAX_ACTIVITY))
   return all.slice(0, -MAX_ACTIVITY)
 }
 

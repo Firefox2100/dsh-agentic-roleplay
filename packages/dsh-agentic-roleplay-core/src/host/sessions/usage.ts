@@ -1,9 +1,10 @@
 import { NO_TOKENS, addTokens, type TokenCount, type TurnUsage } from '../../shared/usage.ts'
+import { defineCodec, readMetadata, writeMetadata, type MetadataCodec, type MetadataStore } from '../storage/metadata.ts'
 
 const KEY = 'usage'
 
 interface UsageSession {
-  metadata: { getValue(key: string): unknown; setValue(key: string, value: never): void }
+  metadata: Pick<MetadataStore, 'getValue' | 'setValue'>
 }
 
 const isCount = (value: unknown): value is TokenCount => typeof value === 'object' && value !== null
@@ -12,10 +13,14 @@ const isCount = (value: unknown): value is TokenCount => typeof value === 'objec
 const isUsage = (value: unknown): value is TurnUsage => typeof value === 'object' && value !== null
   && typeof (value as TurnUsage).turn === 'number' && typeof (value as TurnUsage).runs === 'number' && isCount((value as TurnUsage).master) && isCount((value as TurnUsage).helpers)
 
+export const USAGE_CODEC: MetadataCodec<TurnUsage[]> = defineCodec<TurnUsage[]>(KEY, value => {
+  if (!Array.isArray(value)) return undefined
+  return value.filter(isUsage)
+})
+
 /** What each turn used, oldest first. The record belongs to the story's state, so taking the story back takes the turns that no longer count with it. */
 export function readUsage(session: UsageSession): TurnUsage[] {
-  const stored = session.metadata.getValue(KEY)
-  return Array.isArray(stored) ? stored.filter(isUsage) : []
+  return readMetadata(session.metadata, USAGE_CODEC) ?? []
 }
 
 /** Adds tokens to a turn's record: the game master's own, or a helper's run. */
@@ -27,5 +32,5 @@ export function addUsage(session: UsageSession, turn: number, who: 'master' | 'h
   if (at === -1) all.push(next)
   else all[at] = next
   all.sort((a, b) => a.turn - b.turn)
-  session.metadata.setValue(KEY, all as never)
+  writeMetadata(session.metadata, USAGE_CODEC, all)
 }

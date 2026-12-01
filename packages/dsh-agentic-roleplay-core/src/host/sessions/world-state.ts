@@ -7,7 +7,9 @@ import { SessionNotFoundError } from './errors.ts'
 import { API_PREFIX } from '../../shared/worlds.ts'
 import { referenceImagePath } from '../images/storage.ts'
 import { generateReferenceImage, uploadReferenceImage } from '../images/generator.ts'
-import { PLOTS_METADATA_KEY, plotProgressOf, populatePlots } from '../pacing/director.ts'
+import { PLOT_PROGRESS_CODEC, plotProgressOf, populatePlots } from '../pacing/director.ts'
+import { clearMetadata, readMetadata, writeMetadata } from '../storage/metadata.ts'
+import { NARRATION_VOICE_CODEC } from '../storage/story-meta.ts'
 import { parsePlotsFile, plotReferenceProblems } from '../plots/load.ts'
 import { sharedFile } from '../images/shared-media.ts'
 
@@ -25,7 +27,7 @@ function sessionOf(deps: WorldStateDeps, id: string): Session {
 const keyOf = (character: { sourceId?: string; id: number }): string => character.sourceId ?? String(character.id)
 
 function worldOf(session: Session, sessionsDir: string): WorldState {
-  const narrationVoice = session.metadata.getValue('roleplay.tts.narrationVoice')
+  const narrationVoice = readMetadata(session.metadata, NARRATION_VOICE_CODEC)
   const characters = session.characters.list().map((character): WorldCharacter => {
     const state = session.characterStates.get(character.id)
     const placement = session.placements.get('character', character.id)
@@ -130,13 +132,13 @@ export function editWorldPlots(deps: WorldStateDeps, id: string, edit: PlotsEdit
     const prior = existing.get(progress.plot.id)
     if (prior !== undefined) Object.assign(progress, { status: prior.status, introduced: prior.introduced, rejected: prior.rejected, lastNudgeTurn: prior.lastNudgeTurn, ...(prior.lastNudgeAt === undefined ? {} : { lastNudgeAt: prior.lastNudgeAt }) })
   }
-  session.metadata.setValue(PLOTS_METADATA_KEY, merged as never)
+  writeMetadata(session.metadata, PLOT_PROGRESS_CODEC, merged)
   return worldOf(session, deps.sessionsDir())
 }
 
 export function editSessionNarrationVoice(deps: WorldStateDeps, id: string, voice: string): WorldState {
   const session = sessionOf(deps, id)
-  if (voice.trim() === '') session.metadata.deleteValue('roleplay.tts.narrationVoice'); else session.metadata.setValue('roleplay.tts.narrationVoice', voice.trim())
+  if (voice.trim() === '') clearMetadata(session.metadata, NARRATION_VOICE_CODEC); else writeMetadata(session.metadata, NARRATION_VOICE_CODEC, voice.trim())
   return worldOf(session, deps.sessionsDir())
 }
 

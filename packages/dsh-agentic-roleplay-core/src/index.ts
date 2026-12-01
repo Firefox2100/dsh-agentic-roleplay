@@ -86,6 +86,7 @@ import { readTraces } from './host/sessions/trace.ts'
 import { createWorldPack, readWorldPackFile, writeWorldPackFile } from './host/authoring/pack-files.ts'
 import { deleteWorldPackFile } from './host/interface/world-packs.ts'
 import { readInterventions } from './host/sessions/interventions.ts'
+import { readProblems } from './host/sessions/problems.ts'
 import { InterfaceService } from './host/interface/service.ts'
 import { Presets } from './host/presets/service.ts'
 import { notesOfSession } from './host/sessions/notes.ts'
@@ -211,6 +212,7 @@ export function apply(ctx: Context, config: Config) {
     usage: (id: string) => readUsage(ctx.roleplayState.openSession(join(root.path, 'sessions'), id)),
     trace: (id: string) => readTraces(ctx.roleplayState.openSession(join(root.path, 'sessions'), id)),
     interventions: (id: string) => readInterventions(ctx.roleplayState.openSession(join(root.path, 'sessions'), id)),
+    problems: (id: string) => readProblems(ctx.roleplayState.openSession(join(root.path, 'sessions'), id)),
   }
   const staging = new ImportStaging()
   const purgeChat = purgeOf(ctx, config.sessionStorePath)

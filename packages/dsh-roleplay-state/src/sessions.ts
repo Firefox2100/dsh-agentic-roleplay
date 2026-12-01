@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { gzipSync, gunzipSync } from 'node:zlib'
 import type { NewSession, SessionMetadata } from 'dsh-roleplay-model'
 import { ConflictError, NotFoundError } from './errors.ts'
 import { createSessionStore, openSessionStore, type SessionStore, type StoreOptions } from './store.ts'
@@ -124,9 +125,7 @@ export function forkSession(sessionsDir: string, fromId: string, toId: string, s
   const target = sessionFolder(sessionsDir, toId)
   const from = sessionFolder(sessionsDir, fromId)
   const used = 'snapshot' in source ? [source.snapshot] : []
-  for (const name of [...options.keep, ...used]) {
-    if (!existsSync(snapshotPath(sessionsDir, fromId, name))) throw new NotFoundError(`session ${fromId} has no snapshot "${name}"`)
-  }
+  for (const name of [...options.keep, ...used]) sourceSnapshot(sessionsDir, fromId, name)
   try {
     mkdirSync(target)
   } catch (error) {
@@ -135,11 +134,15 @@ export function forkSession(sessionsDir: string, fromId: string, toId: string, s
   }
   try {
     const file = sessionDatabase(sessionsDir, toId)
-    if ('snapshot' in source) copyFileSync(snapshotPath(sessionsDir, fromId, source.snapshot), file)
+    if ('snapshot' in source) unpackSnapshot(sourceSnapshot(sessionsDir, fromId, source.snapshot), file)
     else source.live.snapshotTo(file)
     for (const name of ['settings.json', 'journal.json', 'folders.json']) if (existsSync(join(from, name))) copyFileSync(join(from, name), join(target, name))
     if (options.keep.length > 0) mkdirSync(join(target, SNAPSHOT_FOLDER))
-    for (const name of options.keep) copyFileSync(snapshotPath(sessionsDir, fromId, name), snapshotPath(sessionsDir, toId, name))
+    for (const name of options.keep) {
+      const sourceFile = sourceSnapshot(sessionsDir, fromId, name)
+      const data = sourceFile.endsWith(SNAPSHOT_SUFFIX) ? readFileSync(sourceFile) : gzipSync(readFileSync(sourceFile))
+      writeFileSync(snapshotPath(sessionsDir, toId, name), data)
+    }
     const store = openSessionStore(file, storeOptions)
     try { store.metadata.rebrand(toId, options.name) } finally { store.close() }
   } catch (error) {
@@ -150,11 +153,32 @@ export function forkSession(sessionsDir: string, fromId: string, toId: string, s
 
 const SNAPSHOT_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
 const SNAPSHOT_FOLDER = 'snapshots'
+const SNAPSHOT_SUFFIX = '.sqlite.gz'
+const LEGACY_SNAPSHOT_SUFFIX = '.sqlite'
+
+function checkedSnapshotName(name: string): string {
+  if (!SNAPSHOT_NAME.test(name)) throw new RangeError(`"${name}" is not a snapshot name`)
+  return name
+}
 
 /** The place of a named snapshot of a session's database. @throws {RangeError} for a name that is not lowercase letters, digits and hyphens. */
 export function snapshotPath(sessionsDir: string, id: string, name: string): string {
-  if (!SNAPSHOT_NAME.test(name)) throw new RangeError(`"${name}" is not a snapshot name`)
-  return join(sessionFolder(sessionsDir, id), SNAPSHOT_FOLDER, `${name}.sqlite`)
+  return join(sessionFolder(sessionsDir, id), SNAPSHOT_FOLDER, `${checkedSnapshotName(name)}${SNAPSHOT_SUFFIX}`)
+}
+
+/** The snapshot file that exists for a name: the compressed one, or one written before snapshots were compressed. */
+function sourceSnapshot(sessionsDir: string, id: string, name: string): string {
+  const compressed = snapshotPath(sessionsDir, id, name)
+  if (existsSync(compressed)) return compressed
+  const legacy = join(sessionFolder(sessionsDir, id), SNAPSHOT_FOLDER, `${checkedSnapshotName(name)}${LEGACY_SNAPSHOT_SUFFIX}`)
+  if (existsSync(legacy)) return legacy
+  throw new NotFoundError(`session ${id} has no snapshot "${name}"`)
+}
+
+/** Write a snapshot file in the database's place, decompressing it when it was written before snapshots were compressed. */
+function unpackSnapshot(source: string, target: string): void {
+  if (source.endsWith(SNAPSHOT_SUFFIX)) writeFileSync(target, gunzipSync(readFileSync(source)))
+  else copyFileSync(source, target)
 }
 
 /** Take a snapshot of an open session under a name, replacing one of that name; it is written aside and renamed, so a snapshot is never half written. */
@@ -162,16 +186,36 @@ export function takeSnapshot(sessionsDir: string, id: string, name: string, stor
   const target = snapshotPath(sessionsDir, id, name)
   mkdirSync(join(sessionFolder(sessionsDir, id), SNAPSHOT_FOLDER), { recursive: true })
   const aside = `${target}.writing`
+  const packed = `${target}.packing`
   rmSync(aside, { force: true })
-  store.snapshotTo(aside)
-  renameSync(aside, target)
+  rmSync(packed, { force: true })
+  try {
+    store.snapshotTo(aside)
+    writeFileSync(packed, gzipSync(readFileSync(aside)))
+    renameSync(packed, target)
+  } finally {
+    rmSync(aside, { force: true })
+    rmSync(packed, { force: true })
+  }
   return target
+}
+
+/** The database a snapshot holds, decompressed, for a caller that needs the bytes rather than a session. */
+export function snapshotBytes(sessionsDir: string, id: string, name: string): Buffer {
+  const source = sourceSnapshot(sessionsDir, id, name)
+  return source.endsWith(SNAPSHOT_SUFFIX) ? gunzipSync(readFileSync(source)) : readFileSync(source)
 }
 
 /** The names of a session's snapshots. */
 export function snapshotNames(sessionsDir: string, id: string): string[] {
   try {
-    return readdirSync(join(sessionFolder(sessionsDir, id), SNAPSHOT_FOLDER)).filter(file => file.endsWith('.sqlite')).map(file => file.slice(0, -'.sqlite'.length)).sort((left, right) => left.localeCompare(right))
+    const names = readdirSync(join(sessionFolder(sessionsDir, id), SNAPSHOT_FOLDER)).flatMap(file => {
+      const suffix = file.endsWith(SNAPSHOT_SUFFIX) ? SNAPSHOT_SUFFIX : file.endsWith(LEGACY_SNAPSHOT_SUFFIX) ? LEGACY_SNAPSHOT_SUFFIX : undefined
+      if (suffix === undefined) return []
+      const name = file.slice(0, -suffix.length)
+      return SNAPSHOT_NAME.test(name) ? [name] : []
+    })
+    return [...new Set(names)].sort((left, right) => left.localeCompare(right))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw error
@@ -180,6 +224,7 @@ export function snapshotNames(sessionsDir: string, id: string): string[] {
 
 export function removeSnapshot(sessionsDir: string, id: string, name: string): void {
   rmSync(snapshotPath(sessionsDir, id, name), { force: true })
+  rmSync(join(sessionFolder(sessionsDir, id), SNAPSHOT_FOLDER, `${checkedSnapshotName(name)}${LEGACY_SNAPSHOT_SUFFIX}`), { force: true })
 }
 
 /**
@@ -188,11 +233,10 @@ export function removeSnapshot(sessionsDir: string, id: string, name: string): v
  * @throws {NotFoundError} when there is no such snapshot.
  */
 export function restoreSnapshot(sessionsDir: string, id: string, name: string, storeOptions: StoreOptions = {}): void {
-  const source = snapshotPath(sessionsDir, id, name)
-  if (!existsSync(source)) throw new NotFoundError(`session ${id} has no snapshot "${name}"`)
+  const source = sourceSnapshot(sessionsDir, id, name)
   const database = sessionDatabase(sessionsDir, id)
   const aside = `${database}.restoring`
-  copyFileSync(source, aside)
+  unpackSnapshot(source, aside)
   for (const sidecar of ['-wal', '-shm', '-journal']) rmSync(`${database}${sidecar}`, { force: true })
   const previous = identityOf(database, storeOptions)
   renameSync(aside, database)
@@ -217,12 +261,11 @@ function identityOf(database: string, storeOptions: StoreOptions): { id: string;
  * @throws {NotFoundError} when there is no such snapshot.
  */
 export function readSnapshot<T>(sessionsDir: string, id: string, name: string, read: (store: SessionStore) => T, storeOptions: StoreOptions = {}): T {
-  const source = snapshotPath(sessionsDir, id, name)
-  if (!existsSync(source)) throw new NotFoundError(`session ${id} has no snapshot "${name}"`)
+  const source = sourceSnapshot(sessionsDir, id, name)
   const aside = mkdtempSync(join(tmpdir(), 'roleplay-snapshot-'))
   try {
     const copy = join(aside, 'snapshot.sqlite')
-    copyFileSync(source, copy)
+    unpackSnapshot(source, copy)
     const store = openSessionStore(copy, storeOptions)
     try { return read(store) } finally { store.close() }
   } finally {

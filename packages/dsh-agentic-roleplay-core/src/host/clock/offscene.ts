@@ -1,5 +1,6 @@
 import { ENGAGEMENT_GRACE, parseInstant, type Session } from '@dsh-agentic-roleplay/state'
 import { translator, type Language } from 'dsh-roleplay-model'
+import { defineCodec, readMetadata, stringArray, writeMetadata, type MetadataCodec } from '../storage/metadata.ts'
 import { describeWhen } from './story-clock.ts'
 
 type OffSceneSession = Pick<Session, 'characters' | 'placements' | 'locations' | 'engagements' | 'intents' | 'metadata'>
@@ -7,6 +8,8 @@ type OffSceneSession = Pick<Session, 'characters' | 'placements' | 'locations' |
 const HANDLED = 'offscene.handled'
 /** Only the most recent of what was handled is remembered: what is older is long past being due. */
 const KEPT = 500
+
+const HANDLED_CODEC: MetadataCodec<string[]> = defineCodec(HANDLED, (value) => stringArray(value))
 
 /** Something that fell due for characters who are not with the player, and what to tell them of it. */
 export interface OffSceneItem {
@@ -25,13 +28,12 @@ export interface OffSceneItem {
 const keyOf = (character: { id: number; sourceId?: string }): string => character.sourceId ?? String(character.id)
 
 function handledKeys(session: OffSceneSession): Set<string> {
-  const stored = session.metadata.getValue(HANDLED)
-  return new Set(Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === 'string') : [])
+  return new Set(readMetadata(session.metadata, HANDLED_CODEC) ?? [])
 }
 
 /** Remember that these were dealt with, so that they are not dealt with again. */
 export function markHandled(session: OffSceneSession, keys: readonly string[]): void {
-  session.metadata.setValue(HANDLED, [...handledKeys(session), ...keys].slice(-KEPT))
+  writeMetadata(session.metadata, HANDLED_CODEC, [...handledKeys(session), ...keys].slice(-KEPT))
 }
 
 /**

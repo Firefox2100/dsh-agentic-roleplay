@@ -6,9 +6,14 @@ import { estimateAnswer } from '../agents/budget.ts'
 import { childModel, childSampling, childTrace, runChild } from '../agents/child.ts'
 import { promptFor } from '../prompts/access.ts'
 import type { Strategist, StrategyJob, TurnStore } from '../orchestration/boundaries.ts'
+import { defineCodec, isFiniteNumber, isRecord, readMetadata, writeMetadata, type MetadataCodec } from '../storage/metadata.ts'
 import { describeWhen } from '../clock/story-clock.ts'
 
 const LAST_KEY = 'strategy.last'
+const LAST_CODEC: MetadataCodec<Record<string, number>> = defineCodec(LAST_KEY, (value) => {
+  if (!isRecord(value)) return undefined
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => isFiniteNumber(entry[1])))
+})
 const DAY_MS = 24 * 60 * 60 * 1000
 /** Rounds numbered from here belong to what organisations did, as off-stage rounds have their own range. */
 const STRATEGY_ROUND = 200
@@ -22,8 +27,7 @@ type StrategySession = Pick<Session, 'factions' | 'factionStates' | 'factionInte
 const keyOf = (faction: Pick<Faction, 'id' | 'sourceId'>): string => faction.sourceId ?? String(faction.id)
 
 function lastActed(session: Pick<Session, 'metadata'>): Record<string, number> {
-  const stored = session.metadata.getValue(LAST_KEY)
-  return typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, number] => typeof entry[1] === 'number')) : {}
+  return readMetadata(session.metadata, LAST_CODEC) ?? {}
 }
 
 /**
@@ -40,12 +44,12 @@ export function dueFactions(session: StrategySession, now: number, everyDays: nu
     if (session.factionIntents.list(faction.id, { status: 'active' }).length === 0) continue
     due.push({ faction, since: last[key]! })
   }
-  session.metadata.setValue(LAST_KEY, last)
+  writeMetadata(session.metadata, LAST_CODEC, last)
   return due.sort((a, b) => a.since - b.since).map(entry => entry.faction)
 }
 
 function markActed(session: Pick<Session, 'metadata'>, faction: Faction, now: number): void {
-  session.metadata.setValue(LAST_KEY, { ...lastActed(session), [keyOf(faction)]: now })
+  writeMetadata(session.metadata, LAST_CODEC, { ...lastActed(session), [keyOf(faction)]: now })
 }
 
 const RESULT: ObjectJsonSchema = {

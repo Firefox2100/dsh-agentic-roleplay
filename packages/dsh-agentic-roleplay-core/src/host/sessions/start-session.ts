@@ -12,8 +12,7 @@ import { DEFAULT_OPENING, writeOpening } from '../agent/history.ts'
 import type { WorldCatalog } from '../worlds/catalog.ts'
 import { WORLD_FILE_NAME, type OpeningSegment } from '../worlds/world-file.ts'
 import { DEFAULT_SETTINGS, parseSettings, type ChatSettings } from '../../shared/settings.ts'
-import { COMMANDS_KEY } from '../../shared/commands.ts'
-import { WORLD_RULES_KEY } from '../../shared/rules.ts'
+import { COMMANDS_CODEC, NARRATION_VOICE_CODEC, RULES_CODEC } from '../storage/story-meta.ts'
 import { combineAnswers } from '../../shared/start-questions.ts'
 import { MAX_RULES } from '../worlds/world-file.ts'
 import { writeSettings } from './settings.ts'
@@ -23,7 +22,9 @@ import { inheritImages } from '../images/storage.ts'
 import { copyWorldPrompts } from '../prompts/library.ts'
 import { copyPreset, recordPreset } from '../presets/apply.ts'
 import { loadPreset, type LoadedPreset } from '../presets/presets.ts'
-import { LOREBOOKS_KEY, lorebookLore } from '../lorebooks/apply.ts'
+import { lorebookLore } from '../lorebooks/apply.ts'
+import { LOREBOOKS_CODEC } from '../lorebooks/story.ts'
+import { writeMetadata } from '../storage/metadata.ts'
 import { copyWorldPacks } from '../interface/packs.ts'
 import { broughtAvatars, copyPortrait } from '../avatars/avatars.ts'
 import { parseCharacterFile } from '../characters/character-file.ts'
@@ -158,15 +159,15 @@ export async function startSession(deps: StartSessionDeps, request: StartSession
       populateRoutines(session, characters)
       populateItems(session, items, slots, locations)
       populateLore(session, [...authoredLore.lore, ...books.definitions])
-      if (books.applied.length > 0) session.metadata.setValue(LOREBOOKS_KEY, books.applied)
+      if (books.applied.length > 0) writeMetadata(session.metadata, LOREBOOKS_CODEC, books.applied)
       populateKnowledge(session, characters)
       populateVariables(session, declared.defs, { characters, items, locations, values: world.variables })
       populateTriggers(session, scripted.triggers)
       populatePlots(session.metadata, authoredPlots.plots.map(plot => (answers.plots?.[plot.id] === undefined ? plot : { ...plot, start: answers.plots[plot.id]! })))
       populateClock(session, settings.clock, startsAt === undefined ? undefined : { startingTime: startsAt }, (deps.now ?? Date.now)())
-      if (commands.length > 0) session.metadata.setValue(COMMANDS_KEY, commands.map(command => ({ ...command })))
-      if (storyRules.length > 0) session.metadata.setValue(WORLD_RULES_KEY, storyRules)
-      if (world.narrationVoice !== undefined) session.metadata.setValue('roleplay.tts.narrationVoice', world.narrationVoice)
+      if (commands.length > 0) writeMetadata(session.metadata, COMMANDS_CODEC, commands)
+      if (storyRules.length > 0) writeMetadata(session.metadata, RULES_CODEC, storyRules)
+      if (world.narrationVoice !== undefined) writeMetadata(session.metadata, NARRATION_VOICE_CODEC, world.narrationVoice)
     })
     if (!await shareWorldImages(sessionFolder(sessionsDir, id), world.directory)) await inheritImages(world.directory, sessionFolder(sessionsDir, id), [])
     if (avatars !== undefined) for (const entry of brought) await copyPortrait(avatars, entry.from, entry.document, sessionFolder(sessionsDir, id), entry.id)

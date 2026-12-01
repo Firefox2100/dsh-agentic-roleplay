@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { lintWorld } from '@dsh-agentic-roleplay/state'
-import type { VariableDefinitionInput } from 'dsh-roleplay-model'
+import type { CharacterDefinition, LocationDefinition, LoreDefinition, VariableDefinitionInput } from 'dsh-roleplay-model'
 import { readFile } from 'node:fs/promises'
 import { Reader } from '../validation.ts'
 import { subfolders } from '../folders.ts'
@@ -241,4 +241,77 @@ const unread: Check = {
   },
 }
 
-export const consistencyChecks: readonly Check[] = [validity, graph, values, names, confusable, prompts, unread]
+/** The places a character knows exist when the story starts: what its file says, plus what it can see from where it starts (as `populateKnowledge` fills them). */
+export function knownPlaces(character: CharacterDefinition, locations: readonly LocationDefinition[]): Set<string> {
+  const places = new Map(locations.map(place => [place.id, place]))
+  const known = new Set<string>(character.knowledge?.locations ?? [])
+  for (const way of character.knowledge?.exits ?? []) {
+    known.add(way.from)
+    known.add(way.to)
+  }
+  const start = character.start.place?.location
+  if (start === undefined) return known
+  known.add(start)
+  const here = places.get(start)
+  for (const exit of here?.exits ?? []) known.add(exit.to)
+  // A way back is made from the other side unless the file says one way.
+  for (const other of locations) for (const exit of other.exits) if (exit.to === start && !exit.oneWay) known.add(other.id)
+  return known
+}
+
+/**
+ * What the world's authored knowledge does not cover: a player character who knows only the place they start in, a day that
+ * takes someone somewhere they do not know exists, and lore that only characters who know it can recall but that nobody knows.
+ * These are warnings, not errors: a character cut off on purpose is a choice, and the check says so in the hint.
+ */
+export function knowledgeCoverage(characters: readonly CharacterDefinition[], locations: readonly LocationDefinition[], lore: readonly LoreDefinition[]): Found[] {
+  const names = new Map(locations.map(place => [place.id, place.name]))
+  const found: Found[] = []
+  for (const character of characters) {
+    const known = knownPlaces(character, locations)
+    if (character.role === 'playable' && locations.length > 1 && known.size <= 1) {
+      found.push({
+        severity: 'warning',
+        code: 'knowledge-only-start',
+        where: `characters/${character.id}`,
+        message: `${character.name} knows ${known.size === 0 ? 'no place at all' : 'only the place they start in'}, though the world has ${locations.length} places`,
+        hint: 'Add the places a person of this world would know (home, work, the settlement) to knowledge.locations. Ignore this if being cut off is the point.',
+      })
+    }
+    for (const window of character.routine ?? []) {
+      if (window.location === undefined || known.has(window.location)) continue
+      found.push({
+        severity: 'warning',
+        code: 'knowledge-routine-unknown',
+        where: `characters/${character.id}`,
+        message: `${character.name}'s day takes them to ${names.get(window.location) ?? window.location}, which they do not know exists`,
+        hint: `Add "${window.location}" to knowledge.locations, or change the routine.`,
+      })
+    }
+  }
+  for (const entry of lore) {
+    if (entry.scope !== 'listed' || entry.knownBy.length > 0) continue
+    found.push({
+      severity: 'warning',
+      code: 'lore-known-by-nobody',
+      where: `lore/${entry.id}`,
+      message: `"${entry.title}" is listed lore but no character knows it, so no character will ever recall it`,
+      hint: 'Name who knows it in known_by, or set its scope to everyone if it is common knowledge.',
+    })
+  }
+  return found
+}
+
+const knowledge: Check = {
+  id: 'knowledge-coverage',
+  kit: 'consistency',
+  mode: 'code',
+  needs: [],
+  description: 'Authored knowledge that leaves a player character knowing only where they start, a routine that goes where the character does not know, or listed lore nobody knows so no character can recall it.',
+  async run(input) {
+    const [{ characters }, { locations }, { lore }] = await Promise.all([loaded.characters(input), loaded.locations(input), loaded.lore(input)])
+    return foundBy('knowledge-coverage', knowledgeCoverage(characters, locations, lore))
+  },
+}
+
+export const consistencyChecks: readonly Check[] = [validity, graph, values, names, confusable, prompts, unread, knowledge]

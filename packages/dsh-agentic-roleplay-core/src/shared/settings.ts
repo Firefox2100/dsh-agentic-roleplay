@@ -3,6 +3,7 @@ import type { ActivityEntry } from './activity.ts'
 import type { TurnUsage } from './usage.ts'
 import type { TurnTrace } from './trace.ts'
 import type { Intervention } from './interventions.ts'
+import type { StoryProblem } from './problems.ts'
 import type { ReflectionStatus } from './reflection.ts'
 import { DECISION_MODES, EXTRA_MODES, GATE_MODES, REPEAT_MODES, type DecisionMode, type ExtraMode, type GateMode, type RepeatMode } from './decisions.ts'
 import type { VectorStatus } from './vectors.ts'
@@ -519,6 +520,8 @@ export interface SettingsPayload {
   trace: TurnTrace[]
   /** What the story's triggers delivered lately (beats for the game master, cues for characters) and what became of each. */
   interventions: Intervention[]
+  /** What the story's turns and background work could not do lately, oldest first: logged failures the player can see. */
+  problems: StoryProblem[]
   /** The state of the session's search by meaning. */
   vectors: VectorStatus
   /** Whether the characters are sorting what they took in into what they believe, and the latest time they did. */

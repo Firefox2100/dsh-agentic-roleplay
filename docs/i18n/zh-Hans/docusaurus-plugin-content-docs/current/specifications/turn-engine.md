@@ -189,9 +189,18 @@ DSH 的 MCP 资源插件还会在每个智能体的系统提示里加一段，�
 
 
 
-`<session>/timeline.json` 是数据库外的追加树，每个 `TimelineNode` 保存父节点、玩家消息 `userSeq`、回合范围、输入、输出和回合后状态快照名，`head` 指向当前故事位置。回合开始、交付和日志结束时分别补充节点。`TurnEngine.quiesce` 等待记录、整合和离场角色稳定后，把状态保存为 `snapshots/after-<id>.sqlite`。`start` 保存首回合前状态。`rewind.keepSnapshots` 默认保留最近 30 个；没有快照的回合不能返回。
+`<session>/timeline.json` 是数据库外的追加树，每个 `TimelineNode` 保存父节点、玩家消息 `userSeq`、回合范围、输入、输出和回合后状态快照名，`head` 指向当前故事位置。回合开始、交付和日志结束时分别补充节点。`TurnEngine.quiesce` 等待记录、整合和离场角色稳定后，把状态保存为 `snapshots/after-<id>.sqlite.gz`（旧的无压缩 `.sqlite` 快照仍可读取）。`start` 保存首回合前状态。`rewind.keepSnapshots` 默认保留最近 30 个；没有快照的回合不能返回。
 
 `Timelines.move` 取消运行任务、释放连接并从快照恢复数据库。离开的回合在模型对话中被替换为标记，重新进入的回合各用一次提示说明；日志本身只追加。客户端提供 regenerate、rewind、切换同一父节点下的版本和 forward。HTTP 接口为 `GET /roleplay-api/sessions/timeline?id=` 与 `POST .../timeline/move?id=&to=`，`start` 表示起点，没有状态时返回 409。
+
+## 回合编号
+
+有两个不同的数字都被叫作“回合”，而且它们故意不相等：
+
+- **对话回合号**是 DSH 聊天日志里的编号。DSH 只往对话里追加：每请求一回合，编号就增大，而且永不重用——回退、重新生成或分支之后都不会。`TimelineNode.turn`、`ChapterOrigin.openingTurn`、`payload.turn` 和 `TurnOwner.turn` 都是对话回合号。聊天日志、时间线，以及所有按回合记账的记录（事件、掷骰、笔记）都用它，因为它们必须和日志保持一致。
+- **故事回合数**是当前这条分支上已经玩过多少回合（`SessionMetadata.turns`）。它属于故事状态：回退时随数据库一起恢复，所以下一回合可以是“故事第 2 回合”，而它的对话回合号是 5。故事时间查询、自主行动、反思节奏、会话 doctor 和按分支的统计都用它。
+
+二者不能统一：聊天日志不能倒退，也不能重复编号，而故事可以。不要从一个推导另一个；按周围记录所用的编号来用。对话记录和时间线用对话回合号标注回合，因为它们展示的是对话里的行；故事自己的计数回答的是“这条分支已经发生了多少”。
 
 ## 故事分支
 

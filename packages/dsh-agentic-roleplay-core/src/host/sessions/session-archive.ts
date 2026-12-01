@@ -28,7 +28,7 @@ export interface ArchiveManifest {
 }
 
 export interface ArchiveDeps {
-  state: Pick<RoleplayState, 'snapshot' | 'removeSnapshot' | 'openSession'>
+  state: Pick<RoleplayState, 'snapshot' | 'snapshotBytes' | 'removeSnapshot' | 'openSession'>
   sessionsDir: () => string
   worldsDir: () => string
   /** Finds the folder of a world the person already has, so an archive does not add it twice. */
@@ -63,8 +63,7 @@ export function exportSession(deps: ArchiveDeps, id: string): { file: string; by
   const metadata = deps.state.openSession(directory, id).metadata.get()
   const files = new Map<string, Buffer>()
   deps.state.snapshot(directory, id, TEMPORARY_SNAPSHOT)
-  const copy = join(folder, 'snapshots', `${TEMPORARY_SNAPSHOT}.sqlite`)
-  try { files.set(`${SESSION_PREFIX}${SESSION_DATABASE_FILE}`, readFileSync(copy)) } finally { deps.state.removeSnapshot(directory, id, TEMPORARY_SNAPSHOT) }
+  try { files.set(`${SESSION_PREFIX}${SESSION_DATABASE_FILE}`, deps.state.snapshotBytes(directory, id, TEMPORARY_SNAPSHOT)) } finally { deps.state.removeSnapshot(directory, id, TEMPORARY_SNAPSHOT) }
   collect(folder, SESSION_PREFIX, files, path => LEFT_OUT.has(path.split('/')[0]!) || LEFT_OUT_SUFFIX.some(suffix => path.endsWith(suffix)))
   const source = metadata.world.source
   const worldFolder = source !== undefined && source.startsWith('worlds/') ? join(deps.worldsDir(), source.slice('worlds/'.length)) : undefined

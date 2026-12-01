@@ -351,12 +351,12 @@ beforeEach(async () => {
       send: (id, text) => { if (text.startsWith('/refused')) return Promise.reject(new CommandRefusedError('Say how long')); said.push(`${id}: ${text}`); return Promise.resolve() },
       readSettings: () => {
         if (settingsError !== undefined) throw settingsError
-        return { settings: DEFAULT_SETTINGS, bounds: SETTINGS_SPEC, pendingRecords: 0, pendingConsolidation: 0, activity: [], usage: [], trace: [], interventions: [], vectors: { available: true, embedded: 0, pending: 0 }, reflection: { running: false } }
+        return { settings: DEFAULT_SETTINGS, bounds: SETTINGS_SPEC, pendingRecords: 0, pendingConsolidation: 0, activity: [], usage: [], trace: [], interventions: [], problems: [], vectors: { available: true, embedded: 0, pending: 0 }, reflection: { running: false } }
       },
       writeSettings: (_id, value) => {
         if (settingsError !== undefined) throw settingsError
         writtenSettings = value
-        return { settings: { ...DEFAULT_SETTINGS, maxRounds: (value as { maxRounds: number }).maxRounds }, bounds: SETTINGS_SPEC, pendingRecords: 0, pendingConsolidation: 0, activity: [], usage: [], trace: [], interventions: [], vectors: { available: true, embedded: 0, pending: 0 }, reflection: { running: false } }
+        return { settings: { ...DEFAULT_SETTINGS, maxRounds: (value as { maxRounds: number }).maxRounds }, bounds: SETTINGS_SPEC, pendingRecords: 0, pendingConsolidation: 0, activity: [], usage: [], trace: [], interventions: [], problems: [], vectors: { available: true, embedded: 0, pending: 0 }, reflection: { running: false } }
       },
       timeline: (id) => {
         if (timelineError !== undefined) throw timelineError
@@ -1930,7 +1930,7 @@ describe('roleplay API', () => {
     it('are read, with the bounds', async () => {
       const response = await fetch(url())
       expect(response.status).toBe(200)
-      expect(await response.json()).toEqual({ settings: DEFAULT_SETTINGS, bounds: SETTINGS_SPEC, pendingRecords: 0, pendingConsolidation: 0, activity: [], usage: [], trace: [], interventions: [], vectors: { available: true, embedded: 0, pending: 0 }, reflection: { running: false } })
+      expect(await response.json()).toEqual({ settings: DEFAULT_SETTINGS, bounds: SETTINGS_SPEC, pendingRecords: 0, pendingConsolidation: 0, activity: [], usage: [], trace: [], interventions: [], problems: [], vectors: { available: true, embedded: 0, pending: 0 }, reflection: { running: false } })
     })
 
     it('are replaced by the body', async () => {

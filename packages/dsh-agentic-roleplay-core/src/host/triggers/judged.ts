@@ -1,4 +1,5 @@
 import type { Session } from '@dsh-agentic-roleplay/state'
+import { defineCodec, isInteger, isRecord, readMetadata, writeMetadata, type MetadataCodec } from '../storage/metadata.ts'
 
 const KEY = 'triggers.judged'
 
@@ -7,20 +8,22 @@ export type Verdict = { holds: boolean; turn: number }
 
 type VerdictSession = Pick<Session, 'metadata'>
 
-export function readVerdicts(session: VerdictSession): Record<string, Verdict> {
-  const stored = session.metadata.getValue(KEY)
-  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {}
+const VERDICTS_CODEC: MetadataCodec<Record<string, Verdict>> = defineCodec(KEY, (value) => {
+  if (!isRecord(value)) return undefined
   const verdicts: Record<string, Verdict> = {}
-  for (const [statement, value] of Object.entries(stored)) {
-    const verdict = value as Partial<Verdict> | null
-    if (typeof verdict === 'object' && verdict !== null && typeof verdict.holds === 'boolean' && typeof verdict.turn === 'number') verdicts[statement] = { holds: verdict.holds, turn: verdict.turn }
+  for (const [statement, entry] of Object.entries(value)) {
+    if (isRecord(entry) && typeof entry.holds === 'boolean' && isInteger(entry.turn)) verdicts[statement] = { holds: entry.holds, turn: entry.turn }
   }
   return verdicts
+})
+
+export function readVerdicts(session: VerdictSession): Record<string, Verdict> {
+  return readMetadata(session.metadata, VERDICTS_CODEC) ?? {}
 }
 
 /** Keeps the verdicts of the given statements as they stand and drops every other: a statement no trigger waits on is no longer judged. */
 export function writeVerdicts(session: VerdictSession, verdicts: Record<string, Verdict>, keep: ReadonlySet<string>): void {
-  session.metadata.setValue(KEY, Object.fromEntries(Object.entries(verdicts).filter(([statement]) => keep.has(statement))))
+  writeMetadata(session.metadata, VERDICTS_CODEC, Object.fromEntries(Object.entries(verdicts).filter(([statement]) => keep.has(statement))))
 }
 
 /** For `runTriggers`: a statement is true when its last verdict says so, and false when nobody judged it. */

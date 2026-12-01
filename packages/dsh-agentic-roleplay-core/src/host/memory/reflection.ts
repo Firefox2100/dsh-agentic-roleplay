@@ -14,6 +14,7 @@ import { promptFor } from '../prompts/access.ts'
 import type { Reflector, TurnStore } from '../orchestration/boundaries.ts'
 import { referent } from '../orchestration/referent.ts'
 import { sameScene } from '../orchestration/whereabouts.ts'
+import { clearMetadata, defineCodec, isFiniteNumber, isRecord, readMetadata, writeMetadata, type MetadataCodec } from '../storage/metadata.ts'
 
 const LAST_KEY = 'reflection.last'
 const CURSOR_KEY = 'reflection.cursor'
@@ -33,25 +34,29 @@ type ReflectionSession = Pick<Session, 'metadata' | 'characters' | 'events' | 'm
 type Last = NonNullable<ReflectionStatus['last']>
 interface Anchor { place?: number; now: number }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** What the latest pass finished, where the story stood when it last looked, and why it last failed. */
+export const LAST_CODEC: MetadataCodec<Last> = defineCodec<Last>(LAST_KEY, value => (isRecord(value) && isFiniteNumber(value.turn) ? value as unknown as Last : undefined))
+export const CURSOR_CODEC: MetadataCodec<Record<string, number>> = defineCodec<Record<string, number>>(CURSOR_KEY, value => {
+  if (!isRecord(value)) return undefined
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => isFiniteNumber(entry[1])))
+})
+export const ANCHOR_CODEC: MetadataCodec<Anchor> = defineCodec<Anchor>(ANCHOR_KEY, value => (isRecord(value) && isFiniteNumber(value.now) ? { now: value.now, ...(isFiniteNumber(value.place) ? { place: value.place } : {}) } : undefined))
+export const REFLECTION_ERROR_CODEC: MetadataCodec<{ at: string; message: string }> = defineCodec(ERROR_KEY, value => (isRecord(value) && typeof value.at === 'string' && typeof value.message === 'string' ? { at: value.at, message: value.message } : undefined))
 
 function readLast(session: Pick<Session, 'metadata'>): Last | undefined {
-  const stored = session.metadata.getValue(LAST_KEY)
-  return isRecord(stored) && typeof stored['turn'] === 'number' ? stored as unknown as Last : undefined
+  return readMetadata(session.metadata, LAST_CODEC)
 }
 
 function readCursor(session: Pick<Session, 'metadata'>): Record<string, number> {
-  const stored = session.metadata.getValue(CURSOR_KEY)
-  return isRecord(stored) ? Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, number] => typeof entry[1] === 'number')) : {}
+  return readMetadata(session.metadata, CURSOR_CODEC) ?? {}
 }
 
 function readAnchor(session: Pick<Session, 'metadata'>): Anchor | undefined {
-  const stored = session.metadata.getValue(ANCHOR_KEY)
-  return isRecord(stored) && typeof stored['now'] === 'number' ? { now: stored['now'], ...(typeof stored['place'] === 'number' ? { place: stored['place'] } : {}) } : undefined
+  return readMetadata(session.metadata, ANCHOR_CODEC)
 }
 
 function writeAnchor(session: Pick<Session, 'metadata'>, place: Location | undefined, now: number): void {
-  session.metadata.setValue(ANCHOR_KEY, { now, ...(place === undefined ? {} : { place: place.id }) })
+  writeMetadata(session.metadata, ANCHOR_CODEC, { now, ...(place === undefined ? {} : { place: place.id }) })
 }
 
 const playerPlace = (store: TurnStore): Location | undefined => store.cast().find(member => member.character.control === 'player')?.place?.location
@@ -59,16 +64,16 @@ const playerPlace = (store: TurnStore): Location | undefined => store.cast().fin
 /** What is known of the story's reflection: whether a pass runs, the latest that finished, and why the latest failed. */
 export function reflectionStatus(session: Pick<Session, 'metadata'>, running: boolean): ReflectionStatus {
   const last = readLast(session)
-  const failure = session.metadata.getValue(ERROR_KEY)
+  const failure = readMetadata(session.metadata, REFLECTION_ERROR_CODEC)
   return {
     running,
     ...(last === undefined ? {} : { last }),
-    ...(isRecord(failure) && typeof failure['message'] === 'string' && typeof failure['at'] === 'string' ? { error: { at: failure['at'], message: failure['message'] } } : {}),
+    ...(failure === undefined ? {} : { error: failure }),
   }
 }
 
 export function recordFailure(session: Pick<Session, 'metadata'>, message: string): void {
-  session.metadata.setValue(ERROR_KEY, { at: new Date().toISOString(), message: message.slice(0, 500) })
+  writeMetadata(session.metadata, REFLECTION_ERROR_CODEC, { at: new Date().toISOString(), message: message.slice(0, 500) })
 }
 
 /**
@@ -643,7 +648,7 @@ export function memoryReflector(deps: { agentOf: (chat: string) => Agent | undef
         const reached = Math.max(...material.fresh.map(entry => entry.perception.id))
         session.transaction(() => {
           session.edit(editOf(job.turn, material.character, proposal, resolveName, belief => shown.beliefs.get(belief)?.confidence))
-          session.metadata.setValue(CURSOR_KEY, { ...readCursor(session), [characterKey(material.character)]: reached })
+          writeMetadata(session.metadata, CURSOR_CODEC, { ...readCursor(session), [characterKey(material.character)]: reached })
         })
         return { name: material.character.name, added: proposal.add?.length ?? 0, revised: (proposal.revise?.length ?? 0) + (proposal.doubt?.length ?? 0), dropped: proposal.drop?.length ?? 0 }
       }
@@ -661,10 +666,10 @@ export function memoryReflector(deps: { agentOf: (chat: string) => Agent | undef
         }
       }
       if (failures.length > 0 && characters.length === 0) throw new Error(failures.join('; '))
-      session.metadata.setValue(LAST_KEY, { turn: job.turn, at: new Date().toISOString(), reason: job.reason, characters } satisfies Last)
+      writeMetadata(session.metadata, LAST_CODEC, { turn: job.turn, at: new Date().toISOString(), reason: job.reason, characters } satisfies Last)
       writeAnchor(session, playerPlace(store), now)
       if (failures.length > 0) recordFailure(session, tr('{names} could not be sorted this time and will be tried again: {reason}', { names: failures.map(entry => entry.split(':')[0]).join(', '), reason: failures[0]!.slice(failures[0]!.indexOf(':') + 2) }))
-      else session.metadata.deleteValue(ERROR_KEY)
+      else clearMetadata(session.metadata, REFLECTION_ERROR_CODEC)
       return { characters }
     },
   }

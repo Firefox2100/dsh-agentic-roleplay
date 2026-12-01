@@ -7,6 +7,7 @@ import { sessionDatabase, sessionFolder, type RoleplayState } from '@dsh-agentic
 import { SerialQueue } from '../serial.ts'
 import { roleplaySessionOf } from '../../shared/chat.ts'
 import type { TurnOutput } from '../../shared/narration.ts'
+import type { StoryProblem } from '../../shared/problems.ts'
 import { START_SNAPSHOT, childrenOf, noticeText, pathTo, snapshotOf, viewOf, type Timeline, type TimelineNode, type TimelineView } from '../../shared/timeline.ts'
 import { readTimeline, writeTimeline } from './file.ts'
 import { branchName, branchTimeline } from './branch.ts'
@@ -39,6 +40,8 @@ export interface TimelineDeps {
   agentOf: (chat: string) => Promise<Agent | undefined>
   /** How many turns keep a snapshot; 0 keeps none. */
   keepSnapshots: (id: string) => number
+  /** What the story had to carry on without; read when the view is built, best effort when the session is closed. */
+  problems?: (id: string) => StoryProblem[]
 }
 
 /**
@@ -71,7 +74,8 @@ export class Timelines {
   }
 
   view(id: string): TimelineView {
-    return viewOf(this.read(id))
+    const view = viewOf(this.read(id))
+    return { ...view, problems: this.deps.problems?.(id) ?? [] }
   }
 
   /** What the narration of the last `count` turns before the one being played told, oldest first, on the path the story has taken; never what an alternative or a withdrawn turn said. */
@@ -88,9 +92,14 @@ export class Timelines {
    */
   begin(chat: string, turn: number, player: string): Promise<TimelineNode> {
     return this.serial(chat, async () => {
-      this.deps.cancel?.(chat)
       const id = this.idOf(chat)
       const timeline = this.read(id)
+      // The first step of a turn can run again: a request is retried, or the harness restarts
+      // before the turn ends. The turn is already on the timeline, so it is taken up, not added
+      // a second time (and the work that belongs to it is not cancelled again).
+      const head = timeline.nodes.find(node => node.id === timeline.head)
+      if (head !== undefined && head.turn === turn && head.output === undefined) return head
+      this.deps.cancel?.(chat)
       this.keep(id, timeline, timeline.head)
       const node: TimelineNode = { id: `n${timeline.next}`, parent: timeline.head, turn, userSeq: UNKNOWN_SEQ, player, createdAt: new Date().toISOString() }
       timeline.nodes.push(node)

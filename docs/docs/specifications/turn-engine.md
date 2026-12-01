@@ -258,7 +258,7 @@ The story's turns are kept in `<session folder>/timeline.json` (outside the data
 played, each with the turn it follows, the log seq of the player's message (`userSeq`) and where the turn ends (`endSeq`, `startSeq`), what was said, what was delivered and the name
 of the state snapshot taken after it; `head` is where the story stands. A turn is added when it begins (`Timelines.begin`, in the first step), its output when it is delivered
 (`delivered`), its place in the log when it ends (`ended`, from `session/event`). The state is snapshotted when what the turn wrote has settled (`TurnEngine.quiesce`, which waits for the
-records, the consolidation and the characters away), as `snapshots/after-<id>.sqlite`; `start` holds the state before the first turn. `rewind.keepSnapshots` (default 30) keeps the latest
+records, the consolidation and the characters away), as `snapshots/after-<id>.sqlite.gz` (older uncompressed `.sqlite` snapshots are still read); `start` holds the state before the first turn. `rewind.keepSnapshots` (default 30) keeps the latest
 ones; a turn without one cannot be returned to.
 
 `Timelines.move(chat, target)` takes the story to the state after a turn (`null` for the start): what is running is cancelled and stopped, the database is put back from the snapshot
@@ -267,6 +267,15 @@ come back are told once each as a notice (`noticeText`); the chat's log is only 
 offers regenerate (move to the parent and send the same words), rewind (move to before a turn and put its words in the input), swapping the last turn for another played from the same
 state, and forward again; what belongs to turns the story is not at is left out of the transcript. Over HTTP: `GET /roleplay-api/sessions/timeline?id=`, `POST .../timeline/move?id=&to=`
 (`start` for the start; 409 when the state was not kept).
+
+## Turn numbers
+
+Two different numbers are both called a turn, and they are deliberately not the same:
+
+- The **chat turn** is DSH's number in the chat's log. DSH only ever appends to a chat: the number grows for every turn it is asked for and is never reused, not after a rewind, a regeneration, or a branch. `TimelineNode.turn`, `ChapterOrigin.openingTurn`, `payload.turn` and `TurnOwner.turn` are chat turns. It is what the chat log, the timeline, and every record keyed to a turn (events, dice, notes) use, because that is what has to stay in step with the log.
+- The **story turn** is how many turns have been played on the branch the story stands on (`SessionMetadata.turns`). It is part of the story state: a rewind restores it with the database, so the next turn can be story turn 2 while its chat turn is 5. Story-time queries, autonomy, reflection cadence, the session doctor and per-branch statistics use it.
+
+They cannot be made equal, because the chat log cannot go back or repeat a number while the story can. Do not derive one from the other: use the number the record around it is keyed by. The transcript and the timeline label a turn with its chat turn, because they show rows of the chat; the story's own count answers "how much of this branch has happened".
 
 ## Branching a story
 

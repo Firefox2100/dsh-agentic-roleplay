@@ -41,6 +41,10 @@ export type RunAnswer = (request: CharacterRequest, signal: AbortSignal) => Prom
 export interface TurnOwner {
   /** The chat the turn belongs to. */
   chat: string
+  /**
+   * The turn's number in the chat's log, as DSH counts it: it grows and is never reused, unlike the story's own count
+   * of turns played (`SessionMetadata.turns`). See "Turn numbers" in `docs/docs/specifications/turn-engine.md`.
+   */
   turn: number
 }
 
@@ -129,11 +133,11 @@ export class TurnEngine {
     private readonly boundaries: () => Boundaries,
     private readonly stores: (chat: string) => TurnStore | undefined,
     /** Told about a run of the records that failed; the rounds stay queued and the next run writes them with its own. */
-    private readonly problem: (message: string) => void = () => undefined,
+    private readonly problem: (message: string, chat?: string) => void = () => undefined,
     /** Told when the records of a chat were written, so that what is new in them can be indexed. */
     private readonly written: (chat: string) => void = () => undefined,
   ) {
-    this.afterTurn = new AfterTurnJobs({ boundaries: () => this.boundaries(), stores: chat => this.stores(chat), track: (chat, job, optional) => { this.track(chat, job, optional) }, problem: message => { this.problem(message) }, written: chat => { this.written(chat) } })
+    this.afterTurn = new AfterTurnJobs({ boundaries: () => this.boundaries(), stores: chat => this.stores(chat), track: (chat, job, optional) => { this.track(chat, job, optional) }, problem: (message, chat) => { this.problem(message, chat) }, written: chat => { this.written(chat) } })
   }
 
   /**
@@ -499,7 +503,7 @@ export class TurnEngine {
     try {
       return this.storeOf(owner).runTriggers(owner.turn, round).fired
     } catch (error) {
-      this.problem(`the triggers could not be looked at: ${error instanceof Error ? error.message : String(error)}`)
+      this.problem(`the triggers could not be looked at: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
       return []
     }
   }
@@ -598,7 +602,7 @@ export class TurnEngine {
     this.offstage.add(owner.chat)
     this.track(owner.chat, this.runOffScene(owner, state, store, due, limit, run)
       .catch((error: unknown) => {
-        if (!state.cancel.signal.aborted) this.problem(`characters away from the player were not asked about what fell due: ${error instanceof Error ? error.message : String(error)}`)
+        if (!state.cancel.signal.aborted) this.problem(`characters away from the player were not asked about what fell due: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
       })
       .finally(() => { this.offstage.delete(owner.chat) }))
   }
@@ -853,7 +857,7 @@ export class TurnEngine {
     try {
       await this.runOffScene({ chat, turn }, state, store, due, limit, run, () => !this.playing(chat))
     } catch (error) {
-      if (!signal.aborted) this.problem(`characters away from the player were not asked about what fell due: ${error instanceof Error ? error.message : String(error)}`)
+      if (!signal.aborted) this.problem(`characters away from the player were not asked about what fell due: ${error instanceof Error ? error.message : String(error)}`, chat)
     } finally {
       this.offstage.delete(chat)
       signal.removeEventListener('abort', stop)
@@ -881,7 +885,7 @@ export class TurnEngine {
 
   private ask(owner: TurnOwner, number: 1 | 2, keys: readonly string[], cast: readonly CastMember[], state: TurnState, run: RunCharacter, signal: AbortSignal, away = false): Promise<Attempt> {
     const done = this.observe?.(owner.chat, { turn: owner.turn, attempt: number, characters: keys, away })
-    const asked = askCharacters({ boundaries: this.boundaries(), store: this.stores(owner.chat), storeOf: o => this.storeOf(o), problem: message => { this.problem(message) } }, owner, number, keys, cast, state, run, signal, away)
+    const asked = askCharacters({ boundaries: this.boundaries(), store: this.stores(owner.chat), storeOf: o => this.storeOf(o), problem: (message, chat) => { this.problem(message, chat) } }, owner, number, keys, cast, state, run, signal, away)
     if (done === undefined) return asked
     return asked.then(attempt => { done(attempt); return attempt }, (error: unknown) => { done(error instanceof Error ? error : new Error(String(error))); throw error })
   }
@@ -926,11 +930,11 @@ export class TurnEngine {
         if (state.cancel.signal.aborted) return
         const failed = (this.failedRuns.get(owner.chat) ?? 0) + 1
         const label = rounds.map(round => `${round.turn}.${round.round}`).join(', ')
-        this.problem(`the records of ${label} were not written: ${error instanceof Error ? error.message : String(error)}`)
+        this.problem(`the records of ${label} were not written: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
         if (failed < MAX_FAILED_RUNS) { this.failedRuns.set(owner.chat, failed); return }
         this.failedRuns.delete(owner.chat)
         store.completeCommits(rounds)
-        this.problem(`the records of ${label} were given up after ${MAX_FAILED_RUNS} failed runs: what the game master decided stands, but those rounds are not in the memory`)
+        this.problem(`the records of ${label} were given up after ${MAX_FAILED_RUNS} failed runs: what the game master decided stands, but those rounds are not in the memory`, owner.chat)
       }
     }).finally(() => { this.runs.set(owner.chat, (this.runs.get(owner.chat) ?? 1) - 1) }))
   }
@@ -950,13 +954,13 @@ export class TurnEngine {
       })
       .catch((error: unknown) => {
         if (state.cancel.signal.aborted) return
-        this.problem(`suggestions for turn ${owner.turn} were not made: ${error instanceof Error ? error.message : String(error)}`)
+        this.problem(`suggestions for turn ${owner.turn} were not made: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
         if (this.states.get(owner.chat) !== state) return
         try {
           const lines = fallbackSuggestions(store, count)
           if (lines.length > 0) store.putNote({ kind: 'suggestions', turn: owner.turn, lines })
         } catch (failed) {
-          this.problem(`suggestions for turn ${owner.turn} could not be made from the story either: ${failed instanceof Error ? failed.message : String(failed)}`)
+          this.problem(`suggestions for turn ${owner.turn} could not be made from the story either: ${failed instanceof Error ? failed.message : String(failed)}`, owner.chat)
         }
       }))
   }
