@@ -17,7 +17,7 @@ import { openTrace, traceFolder, type Trace } from './trace.ts'
  *
  *   BENCH_LIVE=1 BENCH_LABEL=pictures npx vitest run tests/benchmark/pictures.spec.ts
  *
- * Choices (environment): BENCH_COMFYUI_LIB (the provider's built lib/index.js), BENCH_COMFYUI_URL, BENCH_IMAGE_MODEL, BENCH_IMAGE_SIZE, BENCH_IMAGE_STEPS, BENCH_IDENTITY_WEIGHT, BENCH_IDENTITY_METHOD,
+ * Choices (environment): BENCH_COMFYUI_LIB (the provider's built lib/index.js), BENCH_COMFYUI_URL, BENCH_IMAGE_MODEL, BENCH_IMAGE_STYLE (anime or photo), BENCH_IMAGE_SIZE, BENCH_IMAGE_STEPS, BENCH_IDENTITY_WEIGHT, BENCH_IDENTITY_METHOD,
  * BENCH_PICTURE_MODES, BENCH_CASES, BENCH_REPEAT, BENCH_VISION_URL, BENCH_VISION_MODEL, BENCH_OUT. The server is asked to free its memory at the end.
  */
 const live = process.env['BENCH_LIVE'] !== undefined
@@ -46,7 +46,7 @@ async function service(mode: Mode): Promise<ImageGenerationService> {
   const config = {
     connections: field([{ id: 'comfyui', name: 'ComfyUI', baseUrl: comfy, apiKeyRef: '' }]), imageConnection: field('comfyui'), imageModel: field(env('BENCH_IMAGE_MODEL', 'SDXL/Hassaku-XL-Illustrious.safetensors')),
     imageWorkflow: field('auto'), imageWorkflowFile: field(''), imageSize: field(env('BENCH_IMAGE_SIZE', '1216x832')), imageParams: field({}), freeAfter: field('never'), timeoutMs: field(600_000), pollMs: field(500),
-    identity: field(mode === 'faces' ? 'pulid' : 'off'), identityWeight: field(Number(env('BENCH_IDENTITY_WEIGHT', '0.8'))), identityMethod: field(env('BENCH_IDENTITY_METHOD', 'fidelity')), identityDevice: field('CUDA'),
+    identity: field(mode === 'faces' ? 'pulid' : 'off'), identityWeight: field(Number(env('BENCH_IDENTITY_WEIGHT', '0.4'))), identityMethod: field(env('BENCH_IDENTITY_METHOD', 'style')), identityDevice: field('CUDA'),
   }
   const client = new lib.ComfyUiClient({ connection: () => lib.resolveConnection(config, 'comfyui'), credentials: () => undefined })
   const made = new lib.ComfyUiImageService({ config, client: () => client })
@@ -55,7 +55,13 @@ async function service(mode: Mode): Promise<ImageGenerationService> {
   return new Proxy(made, { get: (target, key, receiver) => (key === 'capabilities' ? (): ImageCapabilities => { const { regions: _regions, identity: _identity, ...rest } = target.capabilities() as ImageCapabilities & { regions?: number; identity?: boolean }; return rest } : Reflect.get(target, key, receiver)) })
 }
 
-const direction = { ...ART_DIRECTION_DEFAULTS, promptStyle: 'tags' as const, quality: 'masterpiece, best quality, very aesthetic', style: 'anime coloring', negative: 'lowres, bad anatomy, text, watermark, child, loli', steps: Number(env('BENCH_IMAGE_STEPS', '28')) }
+const STYLES = {
+  anime: { quality: 'masterpiece, best quality, very aesthetic', style: 'anime coloring', negative: 'lowres, bad anatomy, text, watermark, child, loli' },
+  photo: { quality: 'best quality, high detail, sharp focus', style: 'photo, photorealistic, natural lighting', negative: 'lowres, bad anatomy, text, watermark, child, anime, cartoon, drawing, painting' },
+}
+const look = env('BENCH_IMAGE_STYLE', 'anime')
+if (!(look in STYLES)) throw new Error(`BENCH_IMAGE_STYLE must be one of ${Object.keys(STYLES).join(', ')}`)
+const direction = { ...ART_DIRECTION_DEFAULTS, promptStyle: 'tags' as const, ...STYLES[look as keyof typeof STYLES], steps: Number(env('BENCH_IMAGE_STEPS', '28')) }
 
 function subjects(made: PictureCase) {
   return made.people.map((who, index) => ({
@@ -106,7 +112,7 @@ function summarise(): Record<string, unknown> {
     return { pictures: selected.length, count: share('count'), held: share('held'), crossed: share('crossed'), grown: share('grown'), clean: `${selected.filter(row => row.answers.every(answer => answer.said === answer.truth)).length}/${selected.length}` }
   }
   return {
-    label, vision: vision.model, image: env('BENCH_IMAGE_MODEL', 'SDXL/Hassaku-XL-Illustrious.safetensors'),
+    label, vision: vision.model, style: look, identity: modes.includes('faces') ? `${env('BENCH_IDENTITY_METHOD', 'style')} ${env('BENCH_IDENTITY_WEIGHT', '0.4')}` : undefined, image: env('BENCH_IMAGE_MODEL', 'SDXL/Hassaku-XL-Illustrious.safetensors'),
     byMode: Object.fromEntries(modes.map(mode => [mode, score(rows.filter(row => row.mode === mode))])),
     byCase: Object.fromEntries(cases.map(made => [made.id, Object.fromEntries(modes.map(mode => [mode, score(rows.filter(row => row.id === made.id && row.mode === mode))]))])),
     wrong: rows.flatMap(row => row.answers.filter(answer => answer.said !== answer.truth).map(answer => `${row.mode} ${row.id}#${row.run} ${answer.key}: said ${String(answer.said)}`)),

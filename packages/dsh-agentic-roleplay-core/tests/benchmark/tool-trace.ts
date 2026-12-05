@@ -105,6 +105,8 @@ export type ToolExpect =
   | { type: 'guide-first'; guide: string }
   | { type: 'max-failures'; n: number }
   | { type: 'no-churn' }
+  /** The first call of `then` that went through came after a call of `first` that went through. */
+  | { type: 'before'; first: string; then: string }
 
 /** Why the calls do not meet what the case expects; empty when they do. */
 export function toolProblems(expect: readonly ToolExpect[], calls: readonly ToolCall[]): string[] {
@@ -117,6 +119,11 @@ export function toolProblems(expect: readonly ToolExpect[], calls: readonly Tool
       case 'guide-first': if (metrics.guidesSkipped.includes(wanted.guide)) problems.push(`${wanted.guide} was not loaded before the first write that needs it`); break
       case 'max-failures': if (metrics.failed > wanted.n) problems.push(`${metrics.failed} calls failed, more than ${wanted.n}`); break
       case 'no-churn': if (metrics.churn > 0) problems.push('something was deleted and made again to change it'); break
+      case 'before': {
+        const then = calls.findIndex(call => call.name === wanted.then && !call.error)
+        if (then >= 0 && !calls.slice(0, then).some(call => call.name === wanted.first && !call.error)) problems.push(`${wanted.then} was used before ${wanted.first}`)
+        break
+      }
     }
   }
   return problems

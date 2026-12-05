@@ -5,7 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ImageGenerationService, RequestPriority } from '@dsh-ai-providers/core'
 import { sessionDatabase, sessionFolder, type RoleplayState } from '@dsh-agentic-roleplay/state'
 import type { GalleryImage } from '../../shared/gallery.ts'
-import type { SceneImageStatus } from '../../shared/images.ts'
+import type { ImageJobList, SceneImageStatus } from '../../shared/images.ts'
 import type { TurnOutput } from '../../shared/narration.ts'
 import { wordsOf } from '../../shared/narration.ts'
 import type { ChatSettings } from '../../shared/settings.ts'
@@ -13,7 +13,9 @@ import { artDirectionOf } from '../../shared/art-direction.ts'
 import { API_PREFIX } from '../../shared/worlds.ts'
 import { chatSessionId, roleplaySessionOf } from '../../shared/chat.ts'
 import { describeGalleryImage, galleryFile, listGallery, updateImage, type ImageUpdate } from './gallery.ts'
-import { remakeImage } from './generator.ts'
+import { changeImage, remakeImage, type ImageChange } from './generator.ts'
+import { recordedWorkflow, storyRendering } from './rendering.ts'
+import { maskPng, pngSize, type Box } from './mask.ts'
 import { readImageMetadata } from './storage.ts'
 import type { Timelines } from '../timeline/service.ts'
 import { childSampling, childTrace } from '../agents/child.ts'
@@ -36,6 +38,8 @@ function withPriority(service: ImageGenerationService, priority: RequestPriority
 
 interface ActiveJob {
   node: string
+  turn: number
+  startedAt: number
   controller: AbortController
   promise: Promise<void>
 }
@@ -68,6 +72,8 @@ export interface ImageJobsDeps {
 export class ImageJobs {
   private readonly active = new Map<string, ActiveJob>()
   private readonly failures = new Map<string, string>()
+  /** When each failure of `failures` happened and at which turn, for the list of jobs. */
+  private readonly failedAt = new Map<string, { turn: number; at: number }>()
   private readonly describing = new Map<string, Promise<void>>()
   private readonly interpretFailures = new Map<string, string>()
 
@@ -86,12 +92,25 @@ export class ImageJobs {
     return await this.readStatus(id, node)
   }
 
-  /** The scene pictures of a story made since midnight, by this computer's clock. */
-  private madeToday(id: string): number {
+  /** The scene pictures of a story made since `since` (ms), by this computer's clock; all of them without it. */
+  private made(id: string, since = 0): number {
     const directory = join(sessionFolder(this.deps.sessionsDir(), id), 'images', 'scenes')
     if (!existsSync(directory)) return 0
-    const midnight = new Date(); midnight.setHours(0, 0, 0, 0)
-    return readdirSync(directory).filter(name => name.endsWith('.png') && statSync(join(directory, name)).mtimeMs >= midnight.getTime()).length
+    return readdirSync(directory).filter(name => name.endsWith('.png') && (since === 0 || statSync(join(directory, name)).mtimeMs >= since)).length
+  }
+
+  /** Why no picture is made on its own after a turn: the story has reached its daily or overall limit. */
+  private capReached(id: string, images: { perDay: number; perStory: number }): string | undefined {
+    if (images.perStory > 0) {
+      const made = this.made(id)
+      if (made >= images.perStory) return `no picture was made on its own: the story has ${made} scene pictures, its limit (images.perStory); Generate still makes one`
+    }
+    if (images.perDay > 0) {
+      const midnight = new Date(); midnight.setHours(0, 0, 0, 0)
+      const made = this.made(id, midnight.getTime())
+      if (made >= images.perDay) return `no picture was made on its own: the story made ${made} today, its limit (images.perDay); Generate still makes one`
+    }
+    return undefined
   }
 
   /** A picture of the turn the story stands at, asked for by the player (`/image`): as Generate under that turn. */
@@ -106,9 +125,9 @@ export class ImageJobs {
     if (id === undefined) return
     const settings = this.deps.settings(id)
     if (settings.images.mode !== 'every-turn' && settings.images.mode !== 'important') return
-    const made = settings.images.perDay > 0 ? this.madeToday(id) : 0
-    if (settings.images.perDay > 0 && made >= settings.images.perDay) {
-      this.failures.set(this.key(id, node), `no picture was made on its own: the story made ${made} today, its limit (images.perDay); Generate still makes one`)
+    const capped = this.capReached(id, settings.images)
+    if (capped !== undefined) {
+      this.failures.set(this.key(id, node), capped)
       return
     }
     try { this.start(id, node, this.assertNode(id, node).turn, output, settings, 'background', true, settings.images.mode === 'important') } catch (error) {
@@ -123,6 +142,36 @@ export class ImageJobs {
     if (id === undefined) return
     this.active.get(id)?.controller.abort()
     this.active.delete(id)
+  }
+
+  /** The picture being made for a story, if one is, and the pictures that could not be made, newest first. */
+  jobs(id: string): ImageJobList {
+    this.assertSession(id)
+    const running = this.active.get(id)
+    const failed = [...this.failures.entries()].flatMap(([key, message]) => {
+      if (!key.startsWith(`${id}/`)) return []
+      const node = key.slice(id.length + 1)
+      const when = this.failedAt.get(key)
+      return [{ node, message, ...(when === undefined ? {} : { turn: when.turn, at: new Date(when.at).toISOString() }) }]
+    }).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''))
+    return { ...(running === undefined ? {} : { running: { node: running.node, turn: running.turn, startedAt: new Date(running.startedAt).toISOString() } }), failed }
+  }
+
+  /** Stops the picture being made for a story. @returns whether one was. */
+  stop(id: string): boolean {
+    this.assertSession(id)
+    const running = this.active.get(id)
+    if (running === undefined) return false
+    running.controller.abort()
+    this.active.delete(id)
+    return true
+  }
+
+  /** Forgets that a picture of a turn could not be made, so that it is no longer listed. */
+  dismiss(id: string, node: string): void {
+    this.assertSession(id)
+    this.failures.delete(this.key(id, node))
+    this.failedAt.delete(this.key(id, node))
   }
 
   cancelAll(): void {
@@ -145,13 +194,14 @@ export class ImageJobs {
     if (parent === undefined) throw new Error('the roleplay agent is not loaded')
     const controller = new AbortController()
     this.failures.delete(this.key(id, node))
+    this.failedAt.delete(this.key(id, node))
     const request = wordsOf(output.segments, segment => `${segment.name}: “${segment.text}”`).join('\n')
     const reuse = automatic && settings.images.reuse
     const tr = translator(languageOf(settings.prompts.language))
     const present = async (): Promise<ImagePresenterResult> => { const turns = store(); const story = this.deps.state.openSession(this.deps.sessionsDir(), id); const folder = sessionFolder(this.deps.sessionsDir(), id); return await (this.deps.presenter ?? runImagePresenter)({
       parent, signal: controller.signal, service: withPriority(service, priority, settings.images.highRes), story,
       root: folder, turn, timelineNode: node, request, purpose: 'transient', reuse,
-      language: settings.prompts.language, ...(turns === undefined ? {} : { trace: childTrace(turns, 'records', tr('Scene picture')) }), sampling: childSampling(settings, 'records'), referenceMode: settings.images.references, direction: artDirectionOf(settings.images), ...(settings.images.setting.trim() === '' ? { setting: { ...await settingFacts(story, this.deps.sessionsDir()), save: (text: string) => { saveSetting(folder, text) } } } : {}), ...(reuse && this.deps.attachments?.() !== undefined ? { attachments: this.deps.attachments() as ImageAttachments } : {}), ...(reuse && this.deps.embedder?.() !== undefined ? { embedder: this.deps.embedder() as Embedder } : {}), ...(settings.reasoning.children === '' ? {} : { reasoningEffort: settings.reasoning.children }),
+      language: settings.prompts.language, ...(turns === undefined ? {} : { trace: childTrace(turns, 'records', tr('Scene picture')) }), sampling: childSampling(settings, 'records'), referenceMode: settings.images.references, ...storyRendering(folder, artDirectionOf(settings.images)), ...(settings.images.setting.trim() === '' ? { setting: { ...await settingFacts(story, this.deps.sessionsDir()), save: (text: string) => { saveSetting(folder, text) } } } : {}), ...(reuse && this.deps.attachments?.() !== undefined ? { attachments: this.deps.attachments() as ImageAttachments } : {}), ...(reuse && this.deps.embedder?.() !== undefined ? { embedder: this.deps.embedder() as Embedder } : {}), ...(settings.reasoning.children === '' ? {} : { reasoningEffort: settings.reasoning.children }),
     }) }
     const store = (): TurnStore | undefined => this.deps.turnStore?.(chatSessionId(id))
     const begin = (): Promise<unknown> => {
@@ -171,11 +221,12 @@ export class ImageJobs {
       if (controller.signal.aborted) return
       const message = error instanceof Error ? error.message : String(error)
       this.failures.set(this.key(id, node), message)
+      this.failedAt.set(this.key(id, node), { turn, at: Date.now() })
       this.deps.problem(`image for ${id}/${node} was not made: ${message}`)
     }).finally(() => {
       if (this.active.get(id)?.controller === controller) this.active.delete(id)
     })
-    this.active.set(id, { node, controller, promise })
+    this.active.set(id, { node, turn, startedAt: Date.now(), controller, promise })
   }
 
   /** The images of a session and why any of the pictures brought could not be described. Describing what is waiting starts on its own. */
@@ -237,7 +288,24 @@ export class ImageJobs {
     const { file } = await galleryFile(folder, path)
     const from = await readImageMetadata(file)
     if (from === undefined) throw new Error(`${path} records nothing it could be made again from`)
-    const made = await remakeImage(service, { root: folder, from, ...(change.prompt === undefined ? {} : { prompt: change.prompt }), sameSeed: change.sameSeed })
+    const workflow = recordedWorkflow(folder, from.workflow)
+    const made = await remakeImage(service, { root: folder, from, ...(change.prompt === undefined ? {} : { prompt: change.prompt }), sameSeed: change.sameSeed, ...(workflow === undefined ? {} : { workflow }) })
+    return relative(join(folder, 'images'), made).split(sep).join('/')
+  }
+
+  /** Draws a scene picture of the story again over itself, whole or where the mask is white: see `changeImage`. @returns the new picture's path. */
+  async change(id: string, path: string, change: Omit<ImageChange, 'mask'> & { boxes?: Box[] }, signal?: AbortSignal): Promise<string> {
+    this.assertSession(id)
+    const service = this.deps.service()
+    if (service === undefined) throw new Error('no image service is configured')
+    const folder = sessionFolder(this.deps.sessionsDir(), id)
+    const { file } = await galleryFile(folder, path)
+    const from = await readImageMetadata(file)
+    if (from === undefined) throw new Error(`${path} is not a picture of the story`)
+    const workflow = recordedWorkflow(folder, from.workflow) ?? storyRendering(folder, artDirectionOf(this.deps.settings(id).images)).workflow
+    const { boxes, ...asked } = change
+    const mask = boxes === undefined ? undefined : new Blob([maskPng(await pngSize(file), boxes)], { type: 'image/png' })
+    const made = await changeImage(service, { root: folder, file, from, change: { ...asked, ...(mask === undefined ? {} : { mask }) }, ...(workflow === undefined ? {} : { workflow }), ...(signal === undefined ? {} : { signal }) })
     return relative(join(folder, 'images'), made).split(sep).join('/')
   }
 

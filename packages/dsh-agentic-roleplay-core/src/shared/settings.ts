@@ -10,6 +10,7 @@ import type { VectorStatus } from './vectors.ts'
 import { MAX_OWN_PINS } from './pins.ts'
 import { MAX_OWN_RULES } from './rules.ts'
 import { ART_DIRECTION_DEFAULTS, ART_TEXT_MAX, MAX_PROMPT_TOKENS, MAX_STEPS, PROMPT_STYLES, sizeProblem, type PromptStyle } from './art-direction.ts'
+import { workflowNameProblem } from './image-workflows.ts'
 
 /** What can be set for one chat. Stored as a file next to the chat's database: it is configuration, not story state. */
 export interface ChatSettings {
@@ -315,6 +316,12 @@ export interface ChatSettings {
     promptStyle: PromptStyle
     /** Most tokens a tag list may hold, estimated; 0 = no limit. */
     promptTokens: number
+    /** The workflow of the image library pictures are drawn with (the story's, its world's, the root's or a shipped one, by name); empty is the image service's own. */
+    workflow: string
+    /** Values the workflow lets a picture set, by the names it declares. */
+    workflowParams: EmbeddingOptions
+    /** At most this many pictures in the whole story made without being asked; 0 is no limit. */
+    perStory: number
   }
   dice: {
     /** Whether the player sees what was rolled: a collapsed card under the narration that can be opened, or nothing, to stay in the story. The dice are rolled either way. */
@@ -404,7 +411,7 @@ export const SETTINGS_SPEC = {
   pins: { own: text(MAX_OWN_PINS, '') },
   preview: { enabled: flag(true) },
   suggestions: { count: integer(0, 5, 3) },
-  images: { mode: choice(['off', 'manual', 'important', 'every-turn'], 'manual'), references: choice(['text-only', 'prefer-reference', 'require-reference'], 'prefer-reference'), reuse: flag(true), highRes: flag(false), perDay: integer(0, 1000, 0), interpret: flag(true), interpreterModel: text(200, ''), captioner: text(200, ''), style: text(ART_TEXT_MAX.style, ''), setting: text(ART_TEXT_MAX.setting, ''), negative: text(ART_TEXT_MAX.negative, ''), quality: text(ART_TEXT_MAX.quality, ''), portraitSize: text(9, ART_DIRECTION_DEFAULTS.portraitSize), wideSize: text(9, ART_DIRECTION_DEFAULTS.wideSize), squareSize: text(9, ART_DIRECTION_DEFAULTS.squareSize), steps: integer(0, MAX_STEPS, 0), promptStyle: choice(PROMPT_STYLES, 'natural'), promptTokens: integer(0, MAX_PROMPT_TOKENS, 0) },
+  images: { mode: choice(['off', 'manual', 'important', 'every-turn'], 'manual'), references: choice(['text-only', 'prefer-reference', 'require-reference'], 'prefer-reference'), reuse: flag(true), highRes: flag(false), perDay: integer(0, 1000, 0), interpret: flag(true), interpreterModel: text(200, ''), captioner: text(200, ''), style: text(ART_TEXT_MAX.style, ''), setting: text(ART_TEXT_MAX.setting, ''), negative: text(ART_TEXT_MAX.negative, ''), quality: text(ART_TEXT_MAX.quality, ''), portraitSize: text(9, ART_DIRECTION_DEFAULTS.portraitSize), wideSize: text(9, ART_DIRECTION_DEFAULTS.wideSize), squareSize: text(9, ART_DIRECTION_DEFAULTS.squareSize), steps: integer(0, MAX_STEPS, 0), promptStyle: choice(PROMPT_STYLES, 'natural'), promptTokens: integer(0, MAX_PROMPT_TOKENS, 0), workflow: text(64, ''), workflowParams: record(), perStory: integer(0, 100000, 0) },
   dice: { visibility: choice(['hidden', 'card'], 'card') },
   tools: switchboard(),
   embedding: { options: record() },
@@ -527,6 +534,10 @@ export function parseSettings(value: unknown): SettingsParse {
     const size = images[field]
     const problem = typeof size === 'string' ? sizeProblem(size) : undefined
     if (problem !== undefined) problems.push(`"images.${field}" ${problem}`)
+  }
+  if (typeof images['workflow'] === 'string' && images['workflow'] !== '') {
+    const problem = workflowNameProblem(images['workflow'])
+    if (problem !== undefined) problems.push(`"images.workflow": ${problem}`)
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, value: parsed as unknown as ChatSettings }
 }

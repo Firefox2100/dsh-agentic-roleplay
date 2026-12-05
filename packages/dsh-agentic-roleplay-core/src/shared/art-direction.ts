@@ -1,3 +1,5 @@
+import { parseWorkflowValues, workflowNameProblem, type WorkflowValues } from './image-workflows.ts'
+
 /** How a world's or a story's pictures look, whatever the picture shows: kept once instead of being invented by the model at each picture. */
 export interface ArtDirection {
   /** The art style, medium and palette every picture shares. */
@@ -18,6 +20,10 @@ export interface ArtDirection {
   promptStyle: PromptStyle
   /** Most tokens a tag list may hold, estimated (77 for a CLIP encoder); 0 = no limit. */
   promptTokens: number
+  /** The workflow of the image library the pictures are drawn with; empty is the image service's own. */
+  workflow: string
+  /** Values the workflow lets a picture set (a model file, a LoRA, sampler settings), by the names it declares. */
+  workflowParams: WorkflowValues
 }
 
 export const PROMPT_STYLES = ['natural', 'tags', 'mixed'] as const
@@ -26,7 +32,7 @@ export const MAX_PROMPT_TOKENS = 1000
 
 export type PictureShape = 'portrait' | 'wide' | 'square'
 
-export const ART_DIRECTION_DEFAULTS: ArtDirection = { style: '', setting: '', negative: '', quality: '', portraitSize: '832x1216', wideSize: '1216x832', squareSize: '1024x1024', steps: 0, promptStyle: 'natural', promptTokens: 0 }
+export const ART_DIRECTION_DEFAULTS: ArtDirection = { style: '', setting: '', negative: '', quality: '', portraitSize: '832x1216', wideSize: '1216x832', squareSize: '1024x1024', steps: 0, promptStyle: 'natural', promptTokens: 0, workflow: '', workflowParams: {} }
 
 export const ART_TEXT_MAX = { style: 1000, setting: 300, negative: 1000, quality: 300 } as const
 export const MAX_STEPS = 150
@@ -50,11 +56,11 @@ export function sizeFor(direction: Pick<ArtDirection, 'portraitSize' | 'wideSize
 
 /** The art direction a story's settings hold. */
 export function artDirectionOf(images: ArtDirection): ArtDirection {
-  return { style: images.style, setting: images.setting, negative: images.negative, quality: images.quality, portraitSize: images.portraitSize, wideSize: images.wideSize, squareSize: images.squareSize, steps: images.steps, promptStyle: images.promptStyle, promptTokens: images.promptTokens }
+  return { style: images.style, setting: images.setting, negative: images.negative, quality: images.quality, portraitSize: images.portraitSize, wideSize: images.wideSize, squareSize: images.squareSize, steps: images.steps, promptStyle: images.promptStyle, promptTokens: images.promptTokens, workflow: images.workflow, workflowParams: { ...images.workflowParams } }
 }
 
 /** The names a world file writes the fields under. */
-const FILE_KEYS: Record<keyof ArtDirection, string> = { style: 'style', setting: 'setting', negative: 'negative', quality: 'quality', portraitSize: 'portrait_size', wideSize: 'wide_size', squareSize: 'square_size', steps: 'steps', promptStyle: 'prompt_style', promptTokens: 'prompt_tokens' }
+const FILE_KEYS: Record<keyof ArtDirection, string> = { style: 'style', setting: 'setting', negative: 'negative', quality: 'quality', portraitSize: 'portrait_size', wideSize: 'wide_size', squareSize: 'square_size', steps: 'steps', promptStyle: 'prompt_style', promptTokens: 'prompt_tokens', workflow: 'workflow', workflowParams: 'workflow_params' }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const SAME_KEYS = Object.fromEntries(Object.keys(FILE_KEYS).map(key => [key, key])) as Record<keyof ArtDirection, string>
@@ -89,6 +95,13 @@ function readFields(value: Record<string, unknown>, where: string, problems: str
     if (typeof count !== 'number' || !Number.isInteger(count) || count < 0 || count > max) problems.push(`${where}.${keys[field]} must be a whole number from 0 to ${max}`)
     else direction[field] = count
   }
+  const workflow = value[keys.workflow]
+  if (workflow !== undefined) {
+    const problem = workflow === '' ? undefined : workflowNameProblem(workflow)
+    if (problem !== undefined) problems.push(`${where}.${keys.workflow}: ${problem}`)
+    else direction.workflow = workflow as string
+  }
+  if (value[keys.workflowParams] !== undefined) direction.workflowParams = parseWorkflowValues(value[keys.workflowParams], `${where}.${keys.workflowParams}`, problems)
   const style = value[keys.promptStyle]
   if (style !== undefined) {
     if (typeof style !== 'string' || !(PROMPT_STYLES as readonly string[]).includes(style)) problems.push(`${where}.${keys.promptStyle} must be one of ${PROMPT_STYLES.join(', ')}`)
@@ -98,6 +111,7 @@ function readFields(value: Record<string, unknown>, where: string, problems: str
 }
 
 /** An art direction as a world file writes it, leaving out what is not chosen. */
-export function artDirectionToFile(direction: Partial<ArtDirection>): Record<string, string | number> {
-  return Object.fromEntries((Object.keys(FILE_KEYS) as (keyof ArtDirection)[]).flatMap(field => (direction[field] === undefined ? [] : [[FILE_KEYS[field], direction[field]] as const])))
+export function artDirectionToFile(direction: Partial<ArtDirection>): Record<string, string | number | WorkflowValues> {
+  const unset = (field: keyof ArtDirection): boolean => direction[field] === undefined || (field === 'workflow' && direction.workflow === '') || (field === 'workflowParams' && Object.keys(direction.workflowParams ?? {}).length === 0)
+  return Object.fromEntries((Object.keys(FILE_KEYS) as (keyof ArtDirection)[]).flatMap(field => (unset(field) ? [] : [[FILE_KEYS[field], direction[field]] as const]))) as Record<string, string | number | WorkflowValues>
 }

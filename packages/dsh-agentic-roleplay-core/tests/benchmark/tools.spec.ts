@@ -58,10 +58,14 @@ describe.skipIf(!live)(`the tools and skills benchmark, live (${label})`, () => 
   for (const language of languages) {
     for (const kind of TOOL_CASES.filter(candidate => only === undefined || only.includes(candidate))) {
       for (let run = 1; run <= repeat; run += 1) {
-        it(`${language} ${kind}${repeat > 1 ? ` #${run}` : ''}`, async () => {
+        it(`${language} ${kind}${repeat > 1 ? ` #${run}` : ''}`, async (context) => {
           if (url === '' || root === '') throw new Error('set BENCH_URL (the DSH url with its token) and BENCH_ROOT (the rig\'s roleplay root)')
           await rig.login()
           const made = toolCases(language).find(entry => entry.kind === kind)!
+          if (made.needs === 'image-workflows') {
+            const library = await rig.api<{ service?: { takesWorkflows?: boolean } }>('/image-workflows').catch(() => undefined)
+            if (library?.service?.takesWorkflows !== true) { context.skip('the rig\'s image service runs no workflows (select ComfyUI for this case)'); return }
+          }
           const trace = openTrace(traceFolder(out, label), `${language}-${kind}-${run}`, { id: made.id, label, language, run, options: { models: 'the rig\'s' } })
           const worldId = `bench-tools-${made.id}-${run}-${Date.now().toString(36)}`
           const folder = join(root, 'worlds', worldId)

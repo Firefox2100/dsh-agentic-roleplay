@@ -18,6 +18,8 @@ import { registerAuthoringSkills } from './host/authoring/skills.ts'
 import { worldPackTools } from './host/authoring/pack-tools.ts'
 import { worldPromptTools } from './host/authoring/prompt-tools.ts'
 import { worldImageTools } from './host/authoring/image-tools.ts'
+import { worldWorkflowTools } from './host/authoring/workflow-tools.ts'
+import type { WorkflowService } from './host/images/workflows.ts'
 import { importHooks, importTools } from './host/import/tools.ts'
 import { cardTools } from './host/import/card-tools.ts'
 import { updateHooks, updateTools } from './host/import/update-tools.ts'
@@ -54,7 +56,9 @@ export function apply(ctx: Context): void {
   for (const tool of worldPromptTools(reader)) ctx.tools.register(tool)
   for (const tool of worldPackTools(reader)) ctx.tools.register(tool)
   for (const tool of worldImageTools(reader, { language: world => ctx.roleplayAuthoringLanguages.get(world), attachments: () => ctx.get('attachments') })) ctx.tools.register(tool)
-  const writeTools = authoredWorldWriteTools(reader)
+  const workflowTools = worldWorkflowTools(reader, () => (ctx as Context & { get(name: 'imageGeneration'): WorkflowService | undefined }).get('imageGeneration') as never)
+  for (const tool of workflowTools.filter(tool => tool.name !== 'choose_image_workflow')) ctx.tools.register(tool)
+  const writeTools = [...authoredWorldWriteTools(reader), ...workflowTools.filter(tool => tool.name === 'choose_image_workflow')]
   const stagedTools = importTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting)
   const sourceTools = cardTools(ctx.roleplayWorlds)
   const newerCardTools = updateTools(ctx.roleplayWorlds)

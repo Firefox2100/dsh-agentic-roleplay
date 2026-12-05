@@ -3,6 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { ImageGenerationService } from '@dsh-ai-providers/core'
 import type { ArtDirection } from '../../shared/art-direction.ts'
+import type { FoundWorkflow } from './workflows.ts'
 import type { Session } from '@dsh-agentic-roleplay/state'
 import { runChild, type ChildSampling, type ChildTask } from '../agents/child.ts'
 import { imageTools, looklessNearPlayer } from './tools.ts'
@@ -34,6 +35,8 @@ export interface ImagePresenterJob {
   referenceMode?: 'text-only' | 'prefer-reference' | 'require-reference'
   /** How every picture of the story looks. */
   direction?: Partial<ArtDirection>
+  /** The library workflow the direction names. */
+  workflow?: FoundWorkflow
   /** What the world says of itself and the story's date, given when the pictures have no setting yet, with where the setting chosen from them is kept. */
   setting?: { world: string; date?: string; save: (setting: string) => void }
   /** Files the run in the story's record of what the helpers did, where the person can read what the agent was told and did. */
@@ -78,7 +81,7 @@ export async function runImagePresenter(job: ImagePresenterJob): Promise<ImagePr
       ]),
       ...(lookless.length === 0 ? [] : [`These have no look of their own and are drawn from their names: ${lookless.map(entry => `${entry.kind} ${entry.key} (${entry.name})`).join(', ')}. Set the look of those this picture shows with set_visual_identity before generating.`]),
     ].join('\n'),
-    tools: imageTools({ root: job.root, story: job.story, service: job.service, turn: job.turn, timelineNode: job.timelineNode, generated, signal: job.signal, ...(job.reuse === true ? { library: true, sees, ...(job.attachments === undefined ? {} : { attachments: job.attachments }), ...(job.embedder === undefined ? {} : { embedder: job.embedder }) } : {}), ...(job.referenceMode === undefined ? {} : { referenceMode: job.referenceMode }), ...(job.direction === undefined ? {} : { direction: job.direction }), ...(job.setting === undefined ? {} : { setting: { save: job.setting.save } }) }),
+    tools: imageTools({ root: job.root, story: job.story, service: job.service, turn: job.turn, timelineNode: job.timelineNode, generated, signal: job.signal, ...(job.reuse === true ? { library: true, sees, ...(job.attachments === undefined ? {} : { attachments: job.attachments }), ...(job.embedder === undefined ? {} : { embedder: job.embedder }) } : {}), ...(job.referenceMode === undefined ? {} : { referenceMode: job.referenceMode }), ...(job.direction === undefined ? {} : { direction: job.direction }), ...(job.workflow === undefined ? {} : { workflow: job.workflow }), ...(job.setting === undefined ? {} : { setting: { save: job.setting.save } }) }),
     result: RESULT,
     beforeSubmit: () => generated.length === 0 ? 'you have not shown or generated an image: use the appropriate tool before finishing' : undefined,
     ...(job.trace === undefined ? {} : { trace: job.trace }),

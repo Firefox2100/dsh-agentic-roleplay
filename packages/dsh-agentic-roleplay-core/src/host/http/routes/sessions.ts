@@ -244,6 +244,20 @@ export function sessionsRoutes({ imageCopies, sessions, externalTools, redundant
         catch (error) { return sendError(res, 409, error instanceof Error ? error.message : String(error)) }
       },
     },
+    '/sessions/images/jobs': {
+      GET: async (_req, res, url) => {
+        try { sendJson(res, 200, sessions.imageJobs(url.searchParams.get('id') ?? '')) }
+        catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
+      },
+      DELETE: async (_req, res, url) => {
+        const id = url.searchParams.get('id') ?? ''
+        const node = url.searchParams.get('node')
+        try {
+          if (node === null) sendJson(res, 200, { stopped: sessions.stopImage(id) })
+          else { sessions.dismissImage(id, node); sendJson(res, 200, { dismissed: true }) }
+        } catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
+      },
+    },
     '/sessions/gallery': {
       GET: async (_req, res, url) => {
         try { sendJson(res, 200, galleryAnswer(url, await sessions.gallery(url.searchParams.get('id') ?? ''))) }

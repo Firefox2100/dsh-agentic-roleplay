@@ -2,11 +2,13 @@ import { withDictionaries, type Dictionaries } from '../i18n.ts'
 import { dictionaries as form, type SettingsFormKey } from '../settings-form/locales.ts'
 import { dictionaries as trace, type TraceKey } from './trace-locales.ts'
 import { dictionaries as toolSwitches, type ToolSwitchKey } from '../widgets/tool-switches/locales.ts'
+import { dictionaries as workflowPicker, type WorkflowPickerKey } from '../widgets/workflow-picker/locales.ts'
 
 export type ChatSettingsLocaleKey =
   | SettingsFormKey
   | ToolSwitchKey
   | TraceKey
+  | WorkflowPickerKey
   | 'tab' | 'title' | 'description' | 'loading' | 'loadFailed' | 'notRoleplay'
   | 'authoringTitle' | 'authoringDescription' | 'authoringHideTitle' | 'authoringHideOff' | 'authoringHideOffHelp' | 'authoringHideCard' | 'authoringHideCardHelp' | 'authoringHidePhase' | 'authoringHidePhaseHelp' | 'authoringCacheNote' | 'authoringKeepTitle' | 'authoringKeepHelp'
   | 'statsTitle' | 'statsHelp' | 'statsFailed' | 'statsTurns' | 'statsWaited' | 'statsStoryTime' | 'statsMinutes' | 'statsHours' | 'statsDays' | 'statsScenes' | 'statsNarration' | 'statsVoice' | 'statsThreads' | 'statsRelationships' | 'statsBranches' | 'statsUsage' | 'briefCount' | 'briefOpening' | 'briefTokens' | 'causeOffStage' | 'activityTitle' | 'activityHelp' | 'activityRefresh' | 'activityEmpty' | 'activityWhen' | 'activityHelper' | 'activityModel' | 'activityTook' | 'activityCalls' | 'activityTokens' | 'usageTitle' | 'usageHelp' | 'usageTurn' | 'usageMaster' | 'usageHelpers' | 'usageRuns' | 'usageTotal' | 'usageCached' | 'usageUnreported' | 'usageMasterTime' | 'reqPrompt' | 'reqWait' | 'reqTook' | 'reqCutOff' | 'reqError' | 'reqCount' | 'usageEmpty' | 'activityResult' | 'activityOwnModel' | 'activityDone' | 'activityFailed' | 'runShow' | 'runHide' | 'runGone' | 'runFailed' | 'runPersona' | 'runPrompt' | 'runRefused' | 'runResult' | 'runNoResult'
@@ -22,7 +24,7 @@ export type ChatSettingsLocaleKey =
   | 'language' | 'doctorTitle' | 'doctorHelp' | 'doctorOpen' | 'doctorChat' | 'doctorFailed'
   | 'pendingRecords' | 'pendingConsolidation' | 'save' | 'saving' | 'saved' | 'saveFailed'
 
-type OwnKey = Exclude<ChatSettingsLocaleKey, SettingsFormKey | ToolSwitchKey | TraceKey>
+type OwnKey = Exclude<ChatSettingsLocaleKey, SettingsFormKey | ToolSwitchKey | TraceKey | WorkflowPickerKey>
 
 const base = {
   en: {
@@ -589,4 +591,4 @@ const own: Dictionaries<OwnKey> = {
   },
 }
 
-export const dictionaries = withDictionaries(withDictionaries(withDictionaries(own, form), toolSwitches), trace)
+export const dictionaries = withDictionaries(withDictionaries(withDictionaries(withDictionaries(own, form), toolSwitches), trace), workflowPicker)

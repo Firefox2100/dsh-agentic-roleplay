@@ -112,6 +112,11 @@ async function changeWorldInfo(directory: string, edit: WorldInfoEdit): Promise<
   if (edit.lorebooks !== undefined) { if (edit.lorebooks.length === 0) delete document['lorebooks']; else document['lorebooks'] = edit.lorebooks }
   if (edit.alternateOpenings !== undefined) { if (edit.alternateOpenings.length === 0) delete document['alternate_openings']; else document['alternate_openings'] = edit.alternateOpenings.map(entry => ({ title: entry.title === '' ? entry.text.slice(0, 40) : entry.title, ...(entry.parts === undefined ? { text: entry.text } : { parts: entry.parts }), ...(entry.character === undefined || entry.character === '' ? {} : { character: entry.character }) })) }
   if (edit.sampling !== undefined) { if (Object.keys(edit.sampling).length === 0) delete document['sampling']; else document['sampling'] = edit.sampling }
+  if (edit.artDirection !== undefined) {
+    // the About page edits the look and leaves the workflow, which is chosen apart
+    const kept = { ...(before.artDirection.workflow === undefined ? {} : { workflow: before.artDirection.workflow }), ...(before.artDirection.workflowParams === undefined ? {} : { workflowParams: before.artDirection.workflowParams }) }
+    edit = { ...edit, artDirection: { ...kept, ...edit.artDirection } }
+  }
   if (edit.artDirection !== undefined) { const file = artDirectionToFile(edit.artDirection); if (Object.keys(file).length === 0) delete document['art_direction']; else document['art_direction'] = file }
   if (edit.autonomy !== undefined) { if (edit.autonomy) document['autonomy'] = true; else delete document['autonomy'] }
   if (edit.tools !== undefined) { if (Object.keys(edit.tools).length === 0) delete document['tools']; else document['tools'] = edit.tools }

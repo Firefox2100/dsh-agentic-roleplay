@@ -7,6 +7,7 @@ import { CatalogueSettings } from './CatalogueSettings.tsx'
 import { OffloadSettings } from './OffloadSettings.tsx'
 import { SetupNotice } from './SetupNotice.tsx'
 import { SyncSettings } from './SyncSettings.tsx'
+import { WorkflowPicker } from '../widgets/workflow-picker/WorkflowPicker.tsx'
 import { formLabels } from './locales.ts'
 import type { RoleplaySettingsFace } from './settings-controller.ts'
 
@@ -44,6 +45,7 @@ export function RoleplaySection(props: RoleplaySectionProps) {
         <AssistantSettings t={t} group="limits" fields={state.assistants} disabled={!state.writable} onEdit={(field, text) => { props.edit(field, text) }} onReset={(field) => { props.resetField(field) }} />
         <AuthoringToolSettings t={t} text={state.authoringTools.text} disabled={!state.writable} onEdit={(text) => { props.edit('authoringTools', text) }} />
       </SettingsForm>
+      <WorkflowPicker scope={{ kind: 'root' }} t={t} />
     </div>
   )
 }

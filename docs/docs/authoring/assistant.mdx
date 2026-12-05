@@ -68,6 +68,10 @@ The results of the assistant's tool calls, such as a character sheet it read or 
 
 The arguments of a call, for example the whole document of a replaced character, cannot be shortened this way, so a request that replaces many large documents stays large until those turns are no longer in the conversation. Ask for one change per turn when a document is large, and start a new conversation (delete the old one in the chat list) when a session has grown too big.
 
+## Image workflows
+
+When the image service runs workflows (ComfyUI), the assistant can read the image library with `list_image_workflows` and `inspect_image_workflow` (each workflow's values and the model files installed for them) and set the workflow the world's pictures are drawn with, and its values, with `choose_image_workflow`. Choosing asks for your approval like its other edits, and the values are checked against what is installed first. It cannot change a workflow's graph; add or replace workflows under **Image workflow** on the world's About page. See [the image system](../specifications/image-system#image-workflows).
+
 ## Checkpoints
 
 Before the assistant's first edit in each turn, the plugin copies the world's files into `.checkpoints` inside the world folder. These copies are neither synced nor published. You can also create a checkpoint yourself. Pictures are excluded, and stories that have already started keep their own world copies.

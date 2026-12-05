@@ -50,4 +50,11 @@ describe('what a case expects of the calls', () => {
     ])
     expect(toolProblems([{ type: 'not-used', tool: 'delete_world_element' }], [call('update_world_element')])).toEqual([])
   })
+
+  it('sees a call made before the one it should have followed, and not one made after it or after a failed attempt of its own', () => {
+    const before = { type: 'before' as const, first: 'inspect_image_workflow', then: 'choose_image_workflow' }
+    expect(toolProblems([before], [call('choose_image_workflow'), call('inspect_image_workflow')])).toEqual(['choose_image_workflow was used before inspect_image_workflow'])
+    expect(toolProblems([before], [call('choose_image_workflow', {}, true), call('inspect_image_workflow'), call('choose_image_workflow')])).toEqual([])
+    expect(toolProblems([before], [call('inspect_image_workflow', {}, true), call('choose_image_workflow')])).toEqual(['choose_image_workflow was used before inspect_image_workflow'])
+  })
 })

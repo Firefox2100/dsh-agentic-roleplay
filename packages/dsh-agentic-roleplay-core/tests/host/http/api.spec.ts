@@ -408,6 +408,7 @@ beforeEach(async () => {
       },
       imageStatus: id => Promise.resolve({ node: 'n2', mode: 'manual', state: 'absent', images: [], message: id }),
       generateImage: () => Promise.resolve({ node: 'n2', mode: 'manual', state: 'generating', images: [] }),
+      imageJobs: () => ({ running: { node: 'n2', turn: 2, startedAt: '2026-01-01T00:00:00.000Z' }, failed: [] }), stopImage: () => true, dismissImage: () => undefined,
       imageFile: () => Promise.resolve({ file: join(base, 'worlds', 'harbor', 'media', 'files', 'm.png'), size: 9 }),
       world: (id) => {
         if (archiveError !== undefined) throw archiveError

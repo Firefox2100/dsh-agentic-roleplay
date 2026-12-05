@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { WorkflowPicker } from '../widgets/workflow-picker/WorkflowPicker.tsx'
 import { Button } from '../ui/Button.tsx'
 import type { AlternateOpeningText, WorldInfo, WorldInfoEdit } from '../../shared/world-info.ts'
 import type { OpeningPart } from '../../shared/opening.ts'
@@ -210,6 +211,9 @@ export function InfoPanel({ t, worldId, onSaved, actions }: { t: Translate; worl
                 </label>
               ))}
               <span className={css.help}>{t('infoArtHelp')}</span>
+            </div>
+            <div className={`${css.field} ${css.wide}`}>
+              <WorkflowPicker scope={{ kind: 'world', id: worldId }} t={t} />
             </div>
           </section>
         </article>

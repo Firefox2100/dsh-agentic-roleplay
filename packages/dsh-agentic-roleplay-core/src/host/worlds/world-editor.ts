@@ -1,4 +1,5 @@
 import { existsSync, statSync } from 'node:fs'
+import { worldRendering } from '../images/rendering.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CharacterDefinition, VisualIdentityInput } from 'dsh-roleplay-model'
@@ -485,7 +486,7 @@ export async function generateWorldEntityImage(world: EditableWorld, kind: Entit
     root: world.directory,
     subject: { kind: IMAGE_SUBJECT[kind], localId: subject.id, name: subject.name, ...(subject.identity.globalId === undefined ? {} : { globalId: subject.identity.globalId }) },
     identity: { ...subject.identity, subjectKind: IMAGE_SUBJECT[kind], subjectId: 0, version: 1, updatedAt: '' },
-    direction: (await readWorldInfo(world.directory)).artDirection,
+    ...worldRendering(world.directory, (await readWorldInfo(world.directory)).artDirection),
   })
   return await readWorldEditor(world)
 }
@@ -515,7 +516,7 @@ export async function generateWorldCharacterPortrait(world: EditableWorld, key: 
     root: world.directory,
     subject: { kind: 'character', localId: character.id, name: character.name, ...(identity.globalId === undefined ? {} : { globalId: identity.globalId }) },
     identity: { ...identity, subjectKind: 'character', subjectId: 0, version: 1, updatedAt: '' },
-    direction: (await readWorldInfo(world.directory)).artDirection,
+    ...worldRendering(world.directory, (await readWorldInfo(world.directory)).artDirection),
   })
   return await readWorldEditor(world)
 }

@@ -14,6 +14,7 @@ import { inheritImages } from '../images/storage.ts'
 import { inheritPacks } from '../interface/packs.ts'
 import { inheritPreset } from '../presets/apply.ts'
 import { inheritPrompts } from '../prompts/library.ts'
+import { inheritWorkflows } from '../images/workflows.ts'
 import { readTimeline } from '../timeline/file.ts'
 import type { AgentSessions } from '../agent/agent-sessions.ts'
 
@@ -169,6 +170,7 @@ export async function startChapter(deps: ChapterDeps, request: ChapterRequest): 
     inheritPrompts(from, folder)
     inheritPreset(from, folder)
     inheritPacks(from, folder)
+    inheritWorkflows(from, folder)
     writeOpening(folder, opening)
     writeChapter(folder, { openingTurn, from: { id: request.from, name: old.metadata.get().name }, createdAt: new Date((deps.now ?? Date.now)()).toISOString() })
     const chatId = await deps.agent.ensure(id, name, opening, openingEvents(opening, openingTurn))

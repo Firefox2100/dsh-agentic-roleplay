@@ -5,7 +5,7 @@ import { isSessionId } from '@dsh-agentic-roleplay/state'
 import type { SyncKind } from '../../shared/sync.ts'
 
 /** Folders of the root that are one unit each, whatever they hold. */
-export const SHARED_UNITS = ['prompts', 'presets', 'lorebooks', 'avatars', 'ui'] as const
+export const SHARED_UNITS = ['prompts', 'presets', 'lorebooks', 'avatars', 'ui', 'image-workflows'] as const
 
 /** The sessions' files belong together (one database, its timeline and snapshots), so a session moves whole; the rest are independent files. */
 export type SyncMode = 'whole' | 'files'

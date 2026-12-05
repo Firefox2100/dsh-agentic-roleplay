@@ -31,6 +31,8 @@ The image author first searches reusable pictures when reuse is enabled. It may 
 
 Reference images are stable and replaceable. Scene images are immutable and numbered per timeline node. See [Visual identity](../authoring/visual-identity) and [Images and context](../concepts/images-context).
 
+With an image service that runs workflows (ComfyUI), **Image workflow** in the world's About page or a story's Chat settings chooses how pictures are drawn, for example with a second, larger pass or a LoRA, and which installed model files it uses. With a service that changes pictures, a scene in the Gallery has **Change**: drag boxes over the parts to draw again, or mark none to change the whole picture, and set how far it may move from the original. The top of the Gallery lists a picture being made, which can be stopped, and pictures that failed, which can be tried again. `images.perDay` and `images.perStory` cap the pictures made on their own; a picture you ask for is always made. See [the image system](../specifications/image-system) for the details.
+
 ## The gallery and reuse
 
 The session **Gallery** shows generated and uploaded images together with their subjects, origin and other metadata. Reuse lets the image author search this library before requesting a new generation. This is useful for recurring rooms, establishing shots and other material that should not consume another generation whenever it appears.

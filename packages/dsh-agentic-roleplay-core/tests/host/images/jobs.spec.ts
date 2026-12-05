@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, utimes, rm, writeFile } from 'node:fs/promises'
 import { readSettings } from '../../../src/host/sessions/settings.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -85,6 +85,28 @@ describe('scene image jobs', () => {
     expect((await jobs.status(id, 'n1')).message).toMatch(/limit \(images\.perDay\)/)
     await jobs.generate(id, 'n1')
     await vi.waitFor(() => { expect(author).toHaveBeenCalledTimes(1) })
+    release()
+  })
+
+  it('makes no picture on its own once the story holds its limit of scene pictures, whatever day they were made', async () => {
+    const { id, directory, output, author, jobs } = await fixture('every-turn', { settings: () => ({ ...DEFAULT_SETTINGS, images: { ...DEFAULT_SETTINGS.images, mode: 'every-turn', perStory: 2 } }) })
+    const scenes = join(directory, id, 'images', 'scenes')
+    await mkdir(scenes, { recursive: true })
+    for (const name of ['turn-a-01.png', 'turn-b-01.png']) await writeFile(join(scenes, name), '')
+    await utimes(join(scenes, 'turn-a-01.png'), new Date(2000, 0, 1), new Date(2000, 0, 1))
+    jobs.afterDelivery(`session-${id}`, 'n1', output)
+    expect(author).not.toHaveBeenCalled()
+    expect((await jobs.status(id, 'n1')).message).toMatch(/limit \(images\.perStory\)/)
+  })
+
+  it('lists the picture being made and stops it, and lists one that failed until it is dismissed', async () => {
+    const { id, output, author, jobs, release } = await fixture('every-turn')
+    jobs.afterDelivery(`session-${id}`, 'n1', output)
+    await vi.waitFor(() => { expect(author).toHaveBeenCalledTimes(1) })
+    expect(jobs.jobs(id).running).toMatchObject({ node: 'n1' })
+    expect(jobs.stop(id)).toBe(true)
+    expect(jobs.jobs(id).running).toBeUndefined()
+    expect(jobs.stop(id)).toBe(false)
     release()
   })
 

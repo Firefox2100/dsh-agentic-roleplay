@@ -30,6 +30,7 @@ function carriedOut(kind: (typeof TOOL_CASES)[number], language: (typeof LANGUAG
     case 'one-plot': return [changed(seed, 'plots.json', value => [value[0], { ...value[1], premise: p('Someone cut the weir.', '有人弄断了堰坝。') }]), {}]
     case 'one-variable': return [changed(seed, 'variables.json', value => [value[0], { ...value[1], update: p('Falls as the mill grinds and when the weir is broken; rises at harvest.', '磨坊开工和堰坝损坏时下降，收获时上升。') }]), {}]
     case 'faction': return [seed, { 'factions/guild/faction.json': { name: p('Millers\' Guild', '磨坊行会'), summary: p('The mill-owners of the valley.', '山谷里的磨坊主们。') } }]
+    case 'workflow': return [changed(seed, 'world.json', value => ({ ...value, art_direction: { workflow: 'checkpoint-lora', workflow_params: { checkpoint: 'base.safetensors', lora: 'style.safetensors', steps: 30 } } })), {}]
     case 'trigger': return [seed, { 'triggers.json': [{ key: 'bell', name: 'Bell', when: { type: 'place', character: 'visitor', location: 'mill' }, effects: [{ type: 'beat', text: p('The mill bell rings once.', '磨坊的钟响了一声。') }] }] }]
   }
 }

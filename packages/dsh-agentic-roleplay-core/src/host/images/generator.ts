@@ -1,17 +1,20 @@
 import { randomInt } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { mkdir, readFile } from 'node:fs/promises'
+import { dirname, join, relative } from 'node:path'
 import { pictureAsPng } from './copies.ts'
 import type { ImageCapabilities, ImageGenerationOptions, ImageGenerationService } from '@dsh-ai-providers/core'
 import type { VisualIdentity, VisualSubjectKind } from 'dsh-roleplay-model'
 import { ART_DIRECTION_DEFAULTS, sizeFor, type ArtDirection, type PictureShape } from '../../shared/art-direction.ts'
 import { compilePrompt, type CompiledRegion, type PictureBackground, type PictureParts } from './compile.ts'
+import { workflowProblem, type FoundWorkflow } from './workflows.ts'
 import { IMAGE_SCHEMA, linkOrCopy, nextSceneSerial, readImageMetadata, referenceImagePath, sceneImagePath, writeImage, type EntityImageAddress, type VisualImageMetadata, type VisualImageSubject } from './storage.ts'
 
-/** How every picture of a world or story looks, and a seed to repeat one picture with. */
+/** How every picture of a world or story looks, the library workflow it is drawn with, and a seed to repeat one picture with. */
 export interface Rendering {
   direction?: Partial<ArtDirection>
+  /** The document the direction's `workflow` names, found in the library by the caller. */
+  workflow?: FoundWorkflow
   seed?: number
 }
 
@@ -116,12 +119,12 @@ export function shapeOf(kind: VisualSubjectKind): PictureShape {
 }
 
 /** What a picture was asked with beyond its prompt, kept in its file so that it can be made again. */
-export interface RenderRecord { negativePrompt?: string; size?: string; seed?: number; steps?: number; regions?: { prompt: string; x: number; y: number; width: number; height: number }[] }
+export interface RenderRecord { negativePrompt?: string; size?: string; seed?: number; steps?: number; regions?: { prompt: string; x: number; y: number; width: number; height: number }[]; workflow?: string; workflowParams?: Record<string, string | number | boolean> }
 
 /** A part of a picture with a prompt of its own; `@dsh-ai-providers/core` from 0.8.1 types it, typed here so that an older core still builds. */
 interface Region { prompt: string; x: number; y: number; width: number; height: number; references?: number[] }
-type Options = ImageGenerationOptions & { regions?: Region[] }
-type Capabilities = ImageCapabilities & { regions?: number; identity?: boolean }
+type Options = ImageGenerationOptions & { regions?: Region[]; edit?: { image: Blob; mask?: Blob; strength?: number } }
+type Capabilities = ImageCapabilities & { regions?: number; identity?: boolean; workflows?: { format: string }; edit?: 'repaint' | 'inpaint' }
 
 interface Composed { prompt: string; options: Options; record: RenderRecord; regions?: CompiledRegion[] }
 
@@ -130,7 +133,7 @@ interface Composed { prompt: string; options: Options; record: RenderRecord; reg
  * What it must not show goes to the negative prompt where the service has one; only sentences may carry it otherwise, as an
  * "Avoid:" line, because in a tag list a diffusion model reads the tag as a wish for it.
  */
-function composed(capabilities: Capabilities, parts: Omit<PictureParts, 'quality' | 'style'>, shape: PictureShape, given: Partial<ArtDirection> = {}, seed?: number): Composed {
+function composed(capabilities: Capabilities, parts: Omit<PictureParts, 'quality' | 'style'>, shape: PictureShape, given: Partial<ArtDirection> = {}, seed?: number, workflow?: FoundWorkflow): Composed {
   const direction = { ...ART_DIRECTION_DEFAULTS, ...given }
   const compiled = compilePrompt({ ...parts, quality: direction.quality, style: direction.style, setting: direction.setting, avoided: [...parts.avoided, direction.negative] }, { style: direction.promptStyle, tokens: direction.promptTokens, regions: capabilities.regions ?? 0 })
   const avoidLine = !capabilities.negativePrompt && compiled.negative !== '' && direction.promptStyle === 'natural' ? `\nAvoid: ${compiled.negative}.` : ''
@@ -141,8 +144,24 @@ function composed(capabilities: Capabilities, parts: Omit<PictureParts, 'quality
     ...(capabilities.steps && direction.steps > 0 ? { steps: direction.steps } : {}),
   }
   if (compiled.regions !== undefined) record.regions = compiled.regions.map(({ subject: _subject, ...region }) => region)
-  const { regions: _regions, ...asked } = record
-  return { prompt: compiled.prompt + avoidLine, options: { count: 1, ...asked }, record, ...(compiled.regions === undefined ? {} : { regions: compiled.regions }) }
+  const extra = workflowExtra(capabilities, direction, workflow)
+  if (workflow !== undefined) record.workflow = workflow.name
+  if (extra !== undefined && Object.keys(direction.workflowParams).length > 0) record.workflowParams = { ...direction.workflowParams }
+  const { regions: _regions, workflow: _workflow, workflowParams: _params, ...asked } = record
+  return { prompt: compiled.prompt + avoidLine, options: { count: 1, ...asked, ...(extra === undefined ? {} : { extra }) }, record, ...(compiled.regions === undefined ? {} : { regions: compiled.regions }) }
+}
+
+/**
+ * What the service is given for the library workflow and its values: the document and the values by name, for a service that takes workflows. The values alone
+ * name the parameters of the service's own workflow. A workflow the service cannot take is refused, so that a picture is not drawn some other way in silence.
+ */
+function workflowExtra(capabilities: Capabilities, direction: ArtDirection, workflow: FoundWorkflow | undefined): Record<string, unknown> | undefined {
+  if (workflow !== undefined) {
+    const problem = workflowProblem({ capabilities: () => capabilities, checkWorkflow: () => Promise.reject(new Error('unused')) }, workflow.document)
+    if (problem !== undefined) throw new Error(`workflow "${workflow.name}": ${problem}`)
+    return { workflow: workflow.document, ...direction.workflowParams }
+  }
+  return capabilities.workflows !== undefined && Object.keys(direction.workflowParams).length > 0 ? { ...direction.workflowParams } : undefined
 }
 
 /** The parts of a picture as the service takes them, each naming the references of the person in it. */
@@ -169,31 +188,76 @@ async function firstPng(service: ImageGenerationService, request: Composed, opti
 
 /**
  * Makes a scene picture again from what its file records: the same prompt or one the person edited, the same seed or a new one, the same size, steps, negative
- * prompt and parts. The new picture is another picture of the same moment, beside the first; the portraits a scene was drawn with are not recorded, so none are sent.
+ * prompt, parts and workflow. The new picture is another picture of the same moment, beside the first; the portraits a scene was drawn with are not recorded, so none are sent.
  * @throws when the picture is not a generated scene that records its prompt.
  */
-export async function remakeImage(service: ImageGenerationService, request: { root: string; from: VisualImageMetadata; prompt?: string; sameSeed: boolean; signal?: AbortSignal }): Promise<string> {
+export async function remakeImage(service: ImageGenerationService, request: { root: string; from: VisualImageMetadata; prompt?: string; sameSeed: boolean; workflow?: FoundWorkflow; signal?: AbortSignal }): Promise<string> {
   const { from } = request
   if (from.purpose !== 'transient' || from.origin === 'uploaded' || from.prompt === undefined || from.source === undefined) throw new Error('only a scene picture that was generated, and records its prompt, can be made again')
   const prompt = (request.prompt ?? from.prompt).trim()
   if (prompt === '') throw new Error('the prompt is empty')
   const seed = from.seed === undefined ? undefined : request.sameSeed ? from.seed : randomInt(0, 2 ** 31 - 1)
-  const record: RenderRecord = {
-    ...(from.negativePrompt === undefined ? {} : { negativePrompt: from.negativePrompt }), ...(from.size === undefined ? {} : { size: from.size }),
-    ...(seed === undefined ? {} : { seed }), ...(from.steps === undefined ? {} : { steps: from.steps }), ...(from.regions === undefined ? {} : { regions: from.regions }),
-  }
-  const { regions, ...asked } = record
-  const image = await firstPng(service, { prompt, options: { count: 1, ...asked, ...(regions === undefined ? {} : { regions }) }, record }, request.signal === undefined ? {} : { signal: request.signal })
+  const record: RenderRecord = { ...recordedRender(from), ...(seed === undefined ? {} : { seed }) }
+  const image = await firstPng(service, { prompt, options: { count: 1, ...renderOptions(service, record, request.workflow) }, record }, request.signal === undefined ? {} : { signal: request.signal })
   request.signal?.throwIfAborted()
   const path = sceneImagePath(request.root, from.source.timelineNode, await nextSceneSerial(request.root, from.source.timelineNode))
-  const { revisedPrompt: _old, ...kept } = from
+  const { revisedPrompt: _old, editedFrom: _from, editStrength: _strength, ...kept } = from
   await writeImage(path, image.data, { ...kept, schema: IMAGE_SCHEMA, origin: 'generated', createdAt: new Date().toISOString(), prompt, ...image.record, ...(image.revisedPrompt === undefined ? {} : { revisedPrompt: image.revisedPrompt }), provider: service.provider, model: image.model })
+  return path
+}
+
+/** The rest of what a picture was asked with, as its file records it. */
+function recordedRender(from: VisualImageMetadata): RenderRecord {
+  return {
+    ...(from.negativePrompt === undefined ? {} : { negativePrompt: from.negativePrompt }), ...(from.size === undefined ? {} : { size: from.size }), ...(from.seed === undefined ? {} : { seed: from.seed }),
+    ...(from.steps === undefined ? {} : { steps: from.steps }), ...(from.regions === undefined ? {} : { regions: from.regions }),
+    ...(from.workflow === undefined ? {} : { workflow: from.workflow }), ...(from.workflowParams === undefined ? {} : { workflowParams: from.workflowParams }),
+  }
+}
+
+/** The service's options for a recorded render: the workflow found again by the name the file records. */
+function renderOptions(service: ImageGenerationService, record: RenderRecord, workflow: FoundWorkflow | undefined): Options {
+  if (record.workflow !== undefined && workflow?.name !== record.workflow) throw new Error(`the picture was drawn with workflow "${record.workflow}", which this story's library no longer has`)
+  const { workflow: _workflow, workflowParams, regions, ...asked } = record
+  const extra = workflowExtra(capabilitiesOf(service), { ...ART_DIRECTION_DEFAULTS, workflowParams: workflowParams ?? {} }, workflow)
+  return { ...asked, ...(regions === undefined ? {} : { regions }), ...(extra === undefined ? {} : { extra }) }
+}
+
+/** What a change to a picture is: the words for what it should show, how far it may move, and where (white in the mask) when not all over. */
+export interface ImageChange { prompt: string; strength: number; mask?: Blob }
+
+/**
+ * Draws a picture again over itself with a prompt, the whole of it or only where the mask is white, as a new scene picture beside the first (the first is kept).
+ * The size, negative prompt, steps and workflow are the first picture's; the seed is new. Only for an image service that takes edits (`capabilities().edit`).
+ * @throws when the service cannot change pictures or the picture is not a scene of the story.
+ */
+export async function changeImage(service: ImageGenerationService, request: { root: string; file: string; from: VisualImageMetadata; change: ImageChange; workflow?: FoundWorkflow; signal?: AbortSignal }): Promise<string> {
+  const { from, change } = request
+  const edit = capabilitiesOf(service).edit
+  if (edit === undefined) throw new Error(`the image service of ${service.provider} cannot change a picture`)
+  if (change.mask !== undefined && edit !== 'inpaint') throw new Error(`the image service of ${service.provider} can only change a whole picture, not a part of it`)
+  if (from.source === undefined) throw new Error('only a scene picture of the story can be changed')
+  const prompt = change.prompt.trim()
+  if (prompt === '') throw new Error('say what the changed picture should show')
+  if (!(change.strength > 0 && change.strength <= 1)) throw new Error('the strength of a change must be above 0 and at most 1')
+  const { regions: _regions, ...render } = recordedRender(from)
+  const record: RenderRecord = { ...render, ...(capabilitiesOf(service).seed ? { seed: randomInt(0, 2 ** 31 - 1) } : {}) }
+  const picture = new Blob([new Uint8Array(await readFile(request.file))], { type: 'image/png' })
+  const options = { ...renderOptions(service, record, request.workflow), edit: { image: picture, strength: change.strength, ...(change.mask === undefined ? {} : { mask: change.mask }) } }
+  const image = await firstPng(service, { prompt, options: { count: 1, ...options } as Options, record }, request.signal === undefined ? {} : { signal: request.signal })
+  request.signal?.throwIfAborted()
+  const path = sceneImagePath(request.root, from.source.timelineNode, await nextSceneSerial(request.root, from.source.timelineNode))
+  const { revisedPrompt: _old, regions: _parts, ...kept } = from
+  await writeImage(path, image.data, {
+    ...kept, schema: IMAGE_SCHEMA, origin: 'generated', reusable: false, createdAt: new Date().toISOString(), prompt, ...image.record, provider: service.provider, model: image.model,
+    editedFrom: relative(request.root, request.file), editStrength: change.strength, ...(image.revisedPrompt === undefined ? {} : { revisedPrompt: image.revisedPrompt }),
+  })
   return path
 }
 
 /** Generates the stable reference.png of one entity. It is intentionally not registered in the live roleplay loop yet. */
 export async function generateReferenceImage(service: ImageGenerationService, request: ReferenceImageRequest): Promise<string> {
-  const asked = composed(capabilitiesOf(service), referenceParts(request), shapeOf(request.subject.kind), request.direction, request.seed)
+  const asked = composed(capabilitiesOf(service), referenceParts(request), shapeOf(request.subject.kind), request.direction, request.seed, request.workflow)
   const image = await firstPng(service, asked, request.signal === undefined ? {} : { signal: request.signal })
   request.signal?.throwIfAborted()
   const path = referenceImagePath(request.root, request.subject)
@@ -236,7 +300,7 @@ export async function uploadReferenceImage(request: { root: string; subject: Vis
 /** Generates one immutable picture of an established moment, kept under the timeline node that showed it. */
 export async function generateTransientImage(service: ImageGenerationService, request: TransientImageRequest): Promise<string> {
   if (request.subjects.length === 0) throw new Error('a transient image needs at least one subject')
-  const asked = composed(capabilitiesOf(service), transientParts(request), 'wide', request.direction, request.seed)
+  const asked = composed(capabilitiesOf(service), transientParts(request), 'wide', request.direction, request.seed, request.workflow)
   const image = await firstPng(service, asked, { ...(request.references === undefined ? {} : { references: request.references }), ...(request.signal === undefined ? {} : { signal: request.signal }) })
   request.signal?.throwIfAborted()
   const path = sceneImagePath(request.root, request.timelineNode, request.serial)

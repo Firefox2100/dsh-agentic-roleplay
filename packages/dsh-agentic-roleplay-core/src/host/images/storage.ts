@@ -38,6 +38,12 @@ export interface VisualImageMetadata {
   steps?: number
   /** v4: the parts of the picture drawn with a prompt of their own, one per person, as fractions of the picture. */
   regions?: { prompt: string; x: number; y: number; width: number; height: number }[]
+  /** The workflow of the image library the picture was drawn with, and the values set for it; none for the image service's own. */
+  workflow?: string
+  workflowParams?: Record<string, string | number | boolean>
+  /** The picture this one was changed from (a path under the story's folder), and how far it was allowed to move from it. */
+  editedFrom?: string
+  editStrength?: number
   /** What the picture shows, in plain words that stand on their own: for finding an image again and using it where its prompt would be too much. */
   description?: string
   /** Names of the subjects and their stable visual traits. */

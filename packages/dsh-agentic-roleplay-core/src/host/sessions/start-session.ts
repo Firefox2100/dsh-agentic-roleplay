@@ -20,6 +20,7 @@ import { InvalidStartError, InvalidWorldError, WorldNotFoundError } from './erro
 import { populateCalendar, populateCharacters, populateDice, populateClock, populateFactions, populateItems, knowsCharacter, populateKnowledge, populateLocations, populateLore, populateRoutines, populateTriggers, populateVariables } from './populate.ts'
 import { inheritImages } from '../images/storage.ts'
 import { copyWorldPrompts } from '../prompts/library.ts'
+import { copyWorldWorkflows } from '../images/workflows.ts'
 import { copyPreset, recordPreset } from '../presets/apply.ts'
 import { loadPreset, type LoadedPreset } from '../presets/presets.ts'
 import { lorebookLore } from '../lorebooks/apply.ts'
@@ -180,6 +181,7 @@ export async function startSession(deps: StartSessionDeps, request: StartSession
     const promptProblems = copyWorldPrompts(world.directory, folder)
     if (promptProblems.length > 0) throw new InvalidWorldError(`the prompts of "${world.summary.name}" have ${promptProblems.length} problem(s)`, promptProblems)
     if (preset !== undefined) { if (request.preset !== undefined) copyPreset(preset, folder); recordPreset(folder, preset) }
+    copyWorldWorkflows(world.directory, folder)
     const packProblems = copyWorldPacks(world.directory, sessionFolder(sessionsDir, id))
     if (packProblems.length > 0) throw new InvalidWorldError(`the interface packs of "${world.summary.name}" have ${packProblems.length} problem(s)`, packProblems)
     writeSettings(sessionFolder(sessionsDir, id), settings)

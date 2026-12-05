@@ -5,8 +5,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { ENTRY_ID } from '../../shared/ids.ts'
 import { RoleplaySection } from './RoleplaySection.tsx'
-import { dictionaries, type SettingsLocaleKey } from './locales.ts'
+import { dictionaries as own, type SettingsLocaleKey as OwnKey } from './locales.ts'
+import { dictionaries as workflowPicker, type WorkflowPickerKey } from '../widgets/workflow-picker/locales.ts'
+import { withDictionaries } from '../i18n.ts'
 import { RoleplaySettingsController } from './settings-controller.ts'
+
+type SettingsLocaleKey = OwnKey | WorkflowPickerKey
+const dictionaries = withDictionaries(own, workflowPicker)
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {

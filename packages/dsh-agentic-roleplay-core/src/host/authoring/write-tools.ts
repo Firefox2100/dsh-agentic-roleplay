@@ -17,6 +17,7 @@ import { WORLD_FILE_KINDS, isWorldFileKind, writeWorldFile } from './world-files
 import { PACK_MUTATION_TOOLS } from './pack-tools.ts'
 import { PROMPT_MUTATION_TOOLS, PROSE_PROMPTS } from './prompt-tools.ts'
 import { IMAGE_MUTATION_TOOLS } from './image-tools.ts'
+import { WORKFLOW_MUTATION_TOOLS } from './workflow-tools.ts'
 import { updatePlot, updateTrigger, updateWorldFileEntry } from './partial.ts'
 import { changedFields, createdFields, plain, sizeOf, type Summary } from './approval-summary.ts'
 
@@ -28,7 +29,7 @@ const keyParameter = { type: 'string' as const, required: true as const, descrip
 /** The fields of `world.json` the assistant changes: what the world says about itself. The name, the preset, the lorebooks, the sampling and the tool switches are the person's choices and stay theirs. */
 export const WORLD_INFO_FIELDS = ['description', 'tags', 'rules', 'opening', 'openingParts', 'alternateOpenings', 'startQuestions', 'startingTime', 'timeZone', 'version', 'authorName', 'authorUrl'] as const
 
-export const AUTHORING_MUTATION_TOOLS = new Set(['import_preset', 'reshape_opening', 'edit_world_info', 'create_world_element', 'replace_world_element', 'update_world_element', 'delete_world_element', 'edit_world_relationship', 'replace_world_plots', 'update_world_plot', 'write_world_trigger', 'update_world_trigger', 'delete_world_trigger', 'write_world_file', 'update_world_file', ...PROMPT_MUTATION_TOOLS, ...PACK_MUTATION_TOOLS, ...IMAGE_MUTATION_TOOLS])
+export const AUTHORING_MUTATION_TOOLS = new Set(['import_preset', 'reshape_opening', 'edit_world_info', 'create_world_element', 'replace_world_element', 'update_world_element', 'delete_world_element', 'edit_world_relationship', 'replace_world_plots', 'update_world_plot', 'write_world_trigger', 'update_world_trigger', 'delete_world_trigger', 'write_world_file', 'update_world_file', ...PROMPT_MUTATION_TOOLS, ...PACK_MUTATION_TOOLS, ...IMAGE_MUTATION_TOOLS, ...WORKFLOW_MUTATION_TOOLS])
 
 function result(action: string, kind: string, key: string, state: Awaited<ReturnType<typeof readWorldEditor>>, extra: Record<string, unknown> = {}): unknown {
   return { action, kind, key, counts: { characters: state.characters.length, locations: state.places.length, items: state.things.length, factions: state.factions.length, lore: state.lore?.length ?? 0, plots: state.plots.length, relationships: state.relations.length }, ...extra }
@@ -314,6 +315,12 @@ export async function authoringApproval(exec: ToolExecution, next: () => Promise
       reason: `${describing ? 'have a model describe' : 'change what is said about'} the authored world's ${target}`,
       displayReason: { en: `${describing ? 'Have a model describe' : 'Change the description, tags or subjects of'} the ${target}?`, zh: `${describing ? '让模型描述' : '修改'}${target.replace('picture', '图片')}${describing ? '' : '的描述、标签或主体'}？` },
     }
+  }
+  if (exec.name === 'choose_image_workflow') {
+    const workflow = String(args['workflow'] ?? '')
+    const values = JSON.stringify(args['params'] ?? {})
+    const named = workflow === '' ? { en: 'the image service\'s own workflow', zh: '图像服务自带的工作流' } : { en: `workflow “${workflow}”`, zh: `工作流“${workflow}”` }
+    return { kind: 'ask', reason: `draw the authored world's pictures with ${named.en}`, displayReason: { en: `Draw the world's pictures with ${named.en}, setting ${values}?`, zh: `用${named.zh}绘制世界的图片，设置 ${values}？` } }
   }
   if (exec.name === 'reshape_opening') {
     const target = String(args['target'])

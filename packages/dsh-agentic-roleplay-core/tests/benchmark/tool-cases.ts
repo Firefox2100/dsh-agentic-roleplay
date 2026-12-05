@@ -10,8 +10,8 @@ import type { ToolExpect } from './tool-trace.ts'
  * documents stay as they were), a kind of document is written after its guide was read, and a write that is refused is mended instead of repeated. Each case holds the files (`WorldOracle`) and the calls
  * (`ToolExpect`, read from the assistant's own session log). The vocabulary of both is closed; a new kind needs a case in `tool-cases.spec.ts` first.
  */
-export type ToolCaseId = 'edit-background' | 'relabel' | 'one-plot' | 'one-variable' | 'faction' | 'trigger'
-export const TOOL_CASES: readonly ToolCaseId[] = ['edit-background', 'relabel', 'one-plot', 'one-variable', 'faction', 'trigger']
+export type ToolCaseId = 'edit-background' | 'relabel' | 'one-plot' | 'one-variable' | 'faction' | 'trigger' | 'workflow'
+export const TOOL_CASES: readonly ToolCaseId[] = ['edit-background', 'relabel', 'one-plot', 'one-variable', 'faction', 'trigger', 'workflow']
 
 export type WorldOracle =
   /** The value at `path` of a JSON file holds one of the words (any case). */
@@ -32,7 +32,12 @@ export interface ToolCase {
   seed: (files: Files) => void
   world: WorldOracle[]
   tools: ToolExpect[]
+  /** What the rig must offer for the case to be judged: an image service that runs workflows. */
+  needs?: 'image-workflows'
 }
+
+/** How the files of models are named, so that a chosen one can be told from a value left empty. */
+const MODEL_FILES = ['.safetensors', '.ckpt', '.pt', '.gguf']
 
 const at = (value: unknown, path: readonly string[]): unknown => path.reduce<unknown>((current, key) => (typeof current === 'object' && current !== null ? (current as Record<string, unknown>)[key] : undefined), value)
 
@@ -81,6 +86,11 @@ export function toolCases(language: Language): ToolCase[] {
     make('trigger', p('When the visitor first reaches the mill, ring the mill bell once and let everyone there hear it.', '过客第一次来到磨坊时，让磨坊的钟响一声，在场的人都能听见。'),
       [{ type: 'exists', file: 'triggers.json' }],
       [{ type: 'guide-first', guide: 'world-triggers' }, { type: 'max-failures', n: 3 }]),
+    { ...make('workflow', p('Draw this world\'s pictures with the workflow that adds a LoRA, at 30 steps; pick any checkpoint and LoRA that are installed.', '这个世界的图片改用带 LoRA 的工作流来画，步数 30；底模和 LoRA 从已安装的里任选。'),
+      [{ type: 'has', file: 'world.json', path: ['art_direction', 'workflow'], any: ['lora'] }, { type: 'has', file: 'world.json', path: ['art_direction', 'workflow_params', 'steps'], any: ['30'] },
+        { type: 'has', file: 'world.json', path: ['art_direction', 'workflow_params', 'checkpoint'], any: MODEL_FILES }, { type: 'has', file: 'world.json', path: ['art_direction', 'workflow_params', 'lora'], any: MODEL_FILES },
+        { type: 'kept', file: 'world.json', path: ['name'] }, { type: 'kept', file: 'world.json', path: ['description'] }, { type: 'kept', file: 'world.json', path: ['opening_message'] }],
+      [{ type: 'used-any', tools: ['choose_image_workflow'] }, { type: 'before', first: 'inspect_image_workflow', then: 'choose_image_workflow' }, { type: 'max-failures', n: 3 }]), needs: 'image-workflows' as const },
   ].map(entry => ({ ...entry, seed: (files: Files) => { for (const [path, value] of toolSeed(language)) files.set(path, value) } }))
 }
 

@@ -20,7 +20,7 @@ import type { Journal } from '../../shared/journal.ts'
 import type { ReferenceReply } from '../../shared/reference.ts'
 import type { DecisionsPayload } from '../../shared/decisions.ts'
 import type { RecallPreview, RecallPreviewRequest } from '../../shared/recall-preview.ts'
-import type { SceneImageStatus } from '../../shared/images.ts'
+import type { SceneImageStatus, ImageJobList } from '../../shared/images.ts'
 import { type CharacterEdit, type FactionEdit, type LoreEdit, type PlaceEdit, type PlotsEdit, type RelationChange, type ThingEdit, type WorldState } from '../../shared/world-state.ts'
 import type { TimelineView } from '../../shared/timeline.ts'
 import type { SpeechAudio, SpeechPart } from '../speech/service.ts'
@@ -54,6 +54,8 @@ import { importsRoutes } from './routes/imports.ts'
 import { worldFilesRoutes } from './routes/worldFiles.ts'
 import { sessionsRoutes } from './routes/sessions.ts'
 import { sessionWorldRoutes } from './routes/sessionWorld.ts'
+import { workflowRoutes, type ChangePicture } from './routes/workflows.ts'
+import type { ImageWorkflows } from '../images/workflow-service.ts'
 
 /** The slice of DSH's connection service this API relies on for browser authentication. */
 export interface ApiConnection {
@@ -61,6 +63,10 @@ export interface ApiConnection {
 }
 
 export interface ApiDeps {
+  /** The image workflow libraries and the choice of a world's or story's workflow. */
+  imageWorkflows?: ImageWorkflows
+  /** Changes a story's picture with a prompt, whole or in marked parts. */
+  changePicture?: ChangePicture
   /** Smaller WebP copies of pictures, asked for with `?size=thumb|preview`; without it the original is always sent. */
   imageCopies?: ImageCopies
   /** Worlds held by the catalogues the person configured. */
@@ -268,6 +274,12 @@ export interface ApiDeps {
     maxArchiveBytes: number
     imageStatus(id: string, node: string): Promise<SceneImageStatus>
     generateImage(id: string, node: string): Promise<SceneImageStatus>
+    /** The picture a story is making and those it could not make. */
+    imageJobs(id: string): ImageJobList
+    /** Stops the picture being made. @returns whether one was. */
+    stopImage(id: string): boolean
+    /** Takes a picture that could not be made off the list. */
+    dismissImage(id: string, node: string): void
     imageFile(id: string, node: string, serial: number): Promise<{ file: string; size: number }>
   }
   /** Interface packs: the pack a story uses, what it may be shown, and its files. */
@@ -307,6 +319,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
     ...folderRoutes(deps.folders),
     ...promptRoutes(deps.prompts),
     ...syncRoutes(sync),
+    ...workflowRoutes(deps.imageWorkflows, deps.changePicture),
   }
 
   return async (req, res) => {

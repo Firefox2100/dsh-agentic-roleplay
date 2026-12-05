@@ -73,6 +73,7 @@
     "icon.svg",
     "locale",
     "lib/*.js",
+    "image-workflows",
     "packs",
     "prompts",
     "skills",

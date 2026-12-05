@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import type { FoundWorkflow } from './workflows.ts'
 import { readFile } from 'node:fs/promises'
 import { relative, sep } from 'node:path'
 import type { ImageGenerationService } from '@dsh-ai-providers/core'
@@ -45,6 +46,8 @@ export interface ImageToolDeps {
   referenceMode?: 'text-only' | 'prefer-reference' | 'require-reference'
   /** How every picture of the story looks; the model's art_direction only adds this picture's composition. */
   direction?: Partial<ArtDirection>
+  /** The library workflow the direction names. */
+  workflow?: FoundWorkflow
   /** Offers the tools that look for an image already in the session's library and show it instead of making a new one. `root` must then be the session's folder. */
   library?: boolean
   /** With a model that can see (`sees`), the pictures of what a search finds are shown to the agent with the results, saved through this service. */
@@ -303,7 +306,7 @@ export function imageTools(deps: ImageToolDeps): ToolDefinition[] {
       if (subject.hidden === true) throw new Error(`${subject.key} is hidden until the story reveals it, and a reference picture would show it in the gallery`)
       const identity = identityOf(deps.story, subject)
       const person = personOf(deps.story, subject)
-      const path = await generateReferenceImage(deps.service, { root: deps.root, subject: imageSubject(subject, identity), identity, ...(person === undefined ? {} : { person }), ...(args.art_direction === undefined ? {} : { artDirection: args.art_direction }), ...(direction === undefined ? {} : { direction }), ...(deps.signal === undefined ? {} : { signal: deps.signal }) })
+      const path = await generateReferenceImage(deps.service, { root: deps.root, subject: imageSubject(subject, identity), identity, ...(person === undefined ? {} : { person }), ...(args.art_direction === undefined ? {} : { artDirection: args.art_direction }), ...(direction === undefined ? {} : { direction }), ...(deps.workflow === undefined ? {} : { workflow: deps.workflow }), ...(deps.signal === undefined ? {} : { signal: deps.signal }) })
       const local = relative(deps.root, path).split(sep).join('/')
       recorded.push(local)
       return { path: local }
@@ -364,7 +367,7 @@ export function imageTools(deps: ImageToolDeps): ToolDefinition[] {
       }
       const references = referenceMode === 'text-only' ? [] : await Promise.all(referencePaths.flatMap((entry, subject) => (usable(entry, subject) ? [{ entry, subject }] : [])).map(async ({ entry, subject }) => ({ data: new Blob([await readFile(entry.path)], { type: 'image/png' }), description: `${entry.subject.kind} ${entry.subject.name}`, subject })))
       const serial = await nextSceneSerial(deps.root, deps.timelineNode)
-      const path = await generateTransientImage(deps.service, { root: deps.root, timelineNode: deps.timelineNode, turn: deps.turn, serial, scene: args.scene, subjects: selected, ...(place === undefined ? {} : { place }), ...(args.art_direction === undefined ? {} : { artDirection: args.art_direction }), ...(direction === undefined ? {} : { direction }), ...(args.segment === undefined ? {} : { segment: args.segment }), ...(args.reusable === undefined ? {} : { reusable: args.reusable }), ...(references.length === 0 ? {} : { references }), ...(deps.signal === undefined ? {} : { signal: deps.signal }) })
+      const path = await generateTransientImage(deps.service, { root: deps.root, timelineNode: deps.timelineNode, turn: deps.turn, serial, scene: args.scene, subjects: selected, ...(place === undefined ? {} : { place }), ...(args.art_direction === undefined ? {} : { artDirection: args.art_direction }), ...(direction === undefined ? {} : { direction }), ...(deps.workflow === undefined ? {} : { workflow: deps.workflow }), ...(args.segment === undefined ? {} : { segment: args.segment }), ...(args.reusable === undefined ? {} : { reusable: args.reusable }), ...(references.length === 0 ? {} : { references }), ...(deps.signal === undefined ? {} : { signal: deps.signal }) })
       const local = relative(deps.root, path).split(sep).join('/')
       recorded.push(local)
       return { path: local, serial, ...(portraitsMade.length === 0 ? {} : { portraits_made: portraitsMade }), ...(outdated.size === 0 ? {} : { outdated_portraits: [...outdated].map(index => `${found[index]!.subject.kind} ${found[index]!.subject.key}`), outdated_note: 'their reference pictures show an earlier look and were not used: make them again with generate_reference_image' }), ...(lookless.length === 0 ? {} : { drawn_from_names: lookless.map(entry => `${entry.kind} ${entry.key} (${entry.name})`), note: 'these have no look of their own and were drawn from their names: set each with set_visual_identity so that later pictures keep them' }) }

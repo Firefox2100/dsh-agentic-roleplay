@@ -83,6 +83,7 @@ export const FORM_FIELDS = [
   { path: ['images', 'reuse'], kind: 'flag', label: 'imagesReuse', help: 'imagesReuseHelp' },
   { path: ['images', 'highRes'], kind: 'flag', label: 'imagesHighRes', help: 'imagesHighResHelp' },
   { path: ['images', 'perDay'], kind: 'integer', label: 'imagesPerDay', help: 'imagesPerDayHelp' },
+  { path: ['images', 'perStory'], kind: 'integer', label: 'imagesPerStory', help: 'imagesPerStoryHelp' },
   { path: ['images', 'interpret'], kind: 'flag', label: 'imagesInterpret', help: 'imagesInterpretHelp' },
   { path: ['images', 'interpreterModel'], kind: 'text', label: 'imagesInterpreterModel', help: 'imagesInterpreterModelHelp', zone: false, placeholder: 'localai/model-id' },
   { path: ['images', 'captioner'], kind: 'text', label: 'imagesCaptioner', help: 'imagesCaptionerHelp', zone: false, placeholder: 'localai/joycaption' },

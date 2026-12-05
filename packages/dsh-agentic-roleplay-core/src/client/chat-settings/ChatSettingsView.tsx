@@ -14,6 +14,7 @@ import { InterfaceSection } from './InterfaceSection.tsx'
 import { LorebookSection } from './LorebookSection.tsx'
 import { FoldersSection } from './FoldersSection.tsx'
 import { PresetSection } from './PresetSection.tsx'
+import { WorkflowPicker } from '../widgets/workflow-picker/WorkflowPicker.tsx'
 import { PlanSection } from './PlanSection.tsx'
 import { ReflectionSection } from './ReflectionSection.tsx'
 import { VectorsSection } from './VectorsSection.tsx'
@@ -162,6 +163,7 @@ function RoleplaySettingsView({ t, sessionId, openChat }: ChatSettingsViewProps)
       <SettingsFields t={t} drafts={drafts} onChange={change} onPreset={(changes) => { setDrafts({ ...drafts, ...changes }); setSaved(false) }} options={options} disabled={saving} hidden={['interface.pack']} locked={payload.clockMode === 'simulated' ? { 'clock.mode': { real: t('clockLocked') } } : {}} />
       {session !== undefined && <InterfaceSection t={t} session={session} value={String(drafts['interface.pack'] ?? '')} onChange={(next) => { change('interface.pack', next) }} saved={payload.settings.interface.pack} disabled={saving} />}
       {session !== undefined && <PresetSection t={t} session={session} disabled={saving} />}
+      {session !== undefined && <WorkflowPicker scope={{ kind: 'story', id: session }} t={t} disabled={saving} />}
       {session !== undefined && <LorebookSection t={t} session={session} disabled={saving} />}
       {session !== undefined && <FoldersSection t={t} session={session} disabled={saving} />}
       <ToolSwitches board={payload.settings.tools} onChange={setTools} disabled={saving} external={external} {...(toolsError === undefined ? {} : { error: toolsError })} t={t} />
