@@ -56,6 +56,19 @@ describe('the commands every roleplay chat has', () => {
     const elsewhere = run('ooc', ' x', { agent: { session: { id: 'session-abc', header: {} }, followup: vi.fn() }, followup: vi.fn() } as never)
     expect(elsewhere.result.kind).toBe('error')
   })
+
+  it('offer /image only with pictures: it makes a picture of the last turn and plays no turn', async () => {
+    const picture = vi.fn(async (_chat: string) => {})
+    const specs = playerCommands(new PlayerIntents(), picture)
+    expect(specs.map(spec => spec.name)).toContain('image')
+    const who = gameMaster()
+    const image = specs.find(spec => spec.name === 'image')!
+    expect(await image.handler({ agent: who.agent as never, rawInput: '', signal: new AbortController().signal })).toMatchObject({ kind: 'success' })
+    expect(picture).toHaveBeenCalledWith('session-0e6827af-624f-4436-9df8-79f8655d796a')
+    expect(who.followup).not.toHaveBeenCalled()
+    picture.mockRejectedValueOnce(new Error('no turn has been played yet'))
+    expect(await image.handler({ agent: who.agent as never, rawInput: '', signal: new AbortController().signal })).toEqual({ kind: 'error', text: 'No picture: no turn has been played yet' })
+  })
 })
 
 describe('the commands of a world', () => {

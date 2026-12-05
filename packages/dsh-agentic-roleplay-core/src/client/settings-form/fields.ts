@@ -1,4 +1,5 @@
 import type { RequestOption } from '@dsh-ai-providers/core'
+import { sizeProblem } from '../../shared/art-direction.ts'
 import { MODEL_NAME, SETTINGS_SPEC, isTimeZone, type ChatSettings, type EmbeddingOptions, type EmbeddingValue } from '../../shared/settings.ts'
 
 /** The settings the form offers, in the order shown. The rest are in the settings file. */
@@ -81,9 +82,20 @@ export const FORM_FIELDS = [
   { path: ['images', 'references'], kind: 'choice', label: 'imageReferences', help: 'imageReferencesHelp', choices: [{ value: 'text-only', label: 'imageReferencesText' }, { value: 'prefer-reference', label: 'imageReferencesPrefer' }, { value: 'require-reference', label: 'imageReferencesRequire' }] },
   { path: ['images', 'reuse'], kind: 'flag', label: 'imagesReuse', help: 'imagesReuseHelp' },
   { path: ['images', 'highRes'], kind: 'flag', label: 'imagesHighRes', help: 'imagesHighResHelp' },
+  { path: ['images', 'perDay'], kind: 'integer', label: 'imagesPerDay', help: 'imagesPerDayHelp' },
   { path: ['images', 'interpret'], kind: 'flag', label: 'imagesInterpret', help: 'imagesInterpretHelp' },
   { path: ['images', 'interpreterModel'], kind: 'text', label: 'imagesInterpreterModel', help: 'imagesInterpreterModelHelp', zone: false, placeholder: 'localai/model-id' },
   { path: ['images', 'captioner'], kind: 'text', label: 'imagesCaptioner', help: 'imagesCaptionerHelp', zone: false, placeholder: 'localai/joycaption' },
+  { path: ['images', 'style'], kind: 'text', label: 'imagesStyle', help: 'imagesStyleHelp', zone: false, placeholder: '', rows: 2 },
+  { path: ['images', 'setting'], kind: 'text', label: 'imagesSetting', help: 'imagesSettingHelp', zone: false, placeholder: '', rows: 2 },
+  { path: ['images', 'negative'], kind: 'text', label: 'imagesNegative', help: 'imagesNegativeHelp', zone: false, placeholder: '', rows: 2 },
+  { path: ['images', 'quality'], kind: 'text', label: 'imagesQuality', help: 'imagesQualityHelp', zone: false, placeholder: '' },
+  { path: ['images', 'portraitSize'], kind: 'text', label: 'imagesPortraitSize', help: 'imagesSizeHelp', zone: false, placeholder: '832x1216' },
+  { path: ['images', 'wideSize'], kind: 'text', label: 'imagesWideSize', help: 'imagesSizeHelp', zone: false, placeholder: '1216x832' },
+  { path: ['images', 'squareSize'], kind: 'text', label: 'imagesSquareSize', help: 'imagesSizeHelp', zone: false, placeholder: '1024x1024' },
+  { path: ['images', 'steps'], kind: 'integer', label: 'imagesSteps', help: 'imagesStepsHelp' },
+  { path: ['images', 'promptStyle'], kind: 'choice', label: 'imagesPromptStyle', help: 'imagesPromptStyleHelp', choices: [{ value: 'natural', label: 'imagesPromptNatural' }, { value: 'tags', label: 'imagesPromptTags' }, { value: 'mixed', label: 'imagesPromptMixed' }] },
+  { path: ['images', 'promptTokens'], kind: 'integer', label: 'imagesPromptTokens', help: 'imagesPromptTokensHelp' },
   { path: ['sampling', 'master'], kind: 'decimal', label: 'samplingMaster', help: 'samplingMasterHelp' },
   { path: ['sampling', 'characters'], kind: 'decimal', label: 'samplingCharacters', help: 'samplingCharactersHelp' },
   { path: ['sampling', 'topP'], kind: 'decimal', label: 'samplingTopP', help: 'samplingTopPHelp' },
@@ -182,6 +194,7 @@ export function problemsOf(drafts: Drafts, options: readonly RequestOption[] = [
       const draft = drafts[keyOf(field)]
       if (field.zone && typeof draft === 'string' && draft.trim() !== '' && !isTimeZone(draft.trim())) bad.add(keyOf(field))
       if (field.path[0] === 'models' && typeof draft === 'string' && draft.trim() !== '' && !MODEL_NAME.test(draft.trim())) bad.add(keyOf(field))
+      if (field.path[0] === 'images' && field.path[1].endsWith('Size') && typeof draft === 'string' && sizeProblem(draft.trim()) !== undefined) bad.add(keyOf(field))
       continue
     }
     const draft = drafts[keyOf(field)]

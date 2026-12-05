@@ -50,9 +50,14 @@ export interface VariableDefinition {
   bands: VariableBand[]
   /** Whether it is always told, even at its default; otherwise only once it differs from it. */
   always: boolean
+  /** What a picture shows of a subject while the value is one of these (a band's word, an option, or `yes`/`no`), as picture tags; only a public value is drawn. */
+  looks: VariableLook[]
   /** Built in: it cannot be removed, and what it is cannot be changed. */
   builtin: boolean
 }
+
+/** Picture tags for one value of a variable: `when` is a band's word, an option, or `yes`/`no` for a flag. */
+export interface VariableLook { when: string; tags: string[] }
 
 /** A variable as the world's files write it: what is left out takes its default. */
 export type VariableDefinitionInput = Pick<VariableDefinition, 'key' | 'name' | 'kind' | 'subject'> & Partial<Omit<VariableDefinition, 'key' | 'name' | 'kind' | 'subject' | 'builtin'>>
@@ -76,5 +81,5 @@ export const EMOTION_VARIABLES: readonly VariableDefinition[] = [
   { key: 'dominance', name: 'Dominance', update: '', description: 'How much in control it feels: -1 helpless, 0 even, 1 commanding.', labels: [{ upTo: -0.6, label: 'helpless' }, { upTo: -0.25, label: 'uneasy' }, { upTo: 0.25, label: 'steady' }, { upTo: 0.6, label: 'confident' }, { upTo: 1, label: 'commanding' }] },
 ].map(({ labels, ...rest }): VariableDefinition => ({
   ...rest, kind: 'number', subject: 'character', only: [], min: -1, max: 1, integer: false, options: [], default: 0, baseline: true, visibility: 'private',
-  bands: labels.map(band => ({ upTo: band.upTo, label: band.label })), always: false, builtin: true,
+  bands: labels.map(band => ({ upTo: band.upTo, label: band.label })), always: false, looks: [], builtin: true,
 }))

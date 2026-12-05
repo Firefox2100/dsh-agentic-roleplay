@@ -1,22 +1,47 @@
-import type { ImageGenerationService } from '@dsh-ai-providers/core'
-import type { VisualIdentity } from 'dsh-roleplay-model'
-import { referenceImagePath, sceneImagePath, writeImage, type EntityImageAddress, type VisualImageMetadata, type VisualImageSubject } from './storage.ts'
+import { randomInt } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { pictureAsPng } from './copies.ts'
+import type { ImageCapabilities, ImageGenerationOptions, ImageGenerationService } from '@dsh-ai-providers/core'
+import type { VisualIdentity, VisualSubjectKind } from 'dsh-roleplay-model'
+import { ART_DIRECTION_DEFAULTS, sizeFor, type ArtDirection, type PictureShape } from '../../shared/art-direction.ts'
+import { compilePrompt, type CompiledRegion, type PictureBackground, type PictureParts } from './compile.ts'
+import { IMAGE_SCHEMA, linkOrCopy, nextSceneSerial, readImageMetadata, referenceImagePath, sceneImagePath, writeImage, type EntityImageAddress, type VisualImageMetadata, type VisualImageSubject } from './storage.ts'
 
-export interface ReferenceImageRequest {
+/** How every picture of a world or story looks, and a seed to repeat one picture with. */
+export interface Rendering {
+  direction?: Partial<ArtDirection>
+  seed?: number
+}
+
+export interface ReferenceImageRequest extends Rendering {
   root: string
   subject: VisualImageSubject
   identity: VisualIdentity
+  /** Composition for this picture only; the shared style is the direction's. */
   artDirection?: string
+  /** A person's gender and apparent age as the story records them. */
+  person?: Person
   signal?: AbortSignal
 }
+
+export interface Person { gender?: string; age?: string }
+
+/** A reference picture of one subject of a request, by that subject's place in the request's subjects. */
+export interface SubjectReference { data: Blob; description?: string; subject?: number }
 
 export interface TransientSubject extends VisualImageSubject {
   identity: VisualIdentity
   /** Only what differs for this image: expression, clothing, condition, activity, pose and interaction. */
   transient: string
+  /** A person's look in this picture without its clothes, and the clothes apart (the story's worn things, else the usual attire). */
+  look?: string[]
+  attire?: string[]
+  person?: Person
 }
 
-export interface TransientImageRequest {
+export interface TransientImageRequest extends Rendering {
   root: string
   timelineNode: string
   turn: number
@@ -24,8 +49,12 @@ export interface TransientImageRequest {
   segment?: number
   scene: string
   subjects: TransientSubject[]
+  /** Camera and composition for this picture only; the shared style is the direction's. */
   artDirection?: string
-  references?: { data: Blob; description?: string }[]
+  /** Reference pictures, each with the place in `subjects` of the one it shows. */
+  references?: SubjectReference[]
+  /** The place behind the subjects, when none of them is a place. */
+  place?: PictureBackground
   /** Whether the picture may be shown again in a later scene: true when it shows a place, a lasting look or a repeatable mood rather than a one-off event. */
   reusable?: boolean
   signal?: AbortSignal
@@ -43,65 +72,150 @@ export function transientDescription(request: Pick<TransientImageRequest, 'scene
   return [request.scene.trim(), ...request.subjects.map(subject => (subject.transient.trim() === '' ? undefined : `${subject.name}: ${subject.transient.trim()}`))].filter(part => part !== undefined && part !== '').join('\n')
 }
 
-function lines(parts: readonly (string | undefined)[]): string {
-  return parts.filter((part): part is string => part !== undefined && part.trim() !== '').join('\n')
+const personParts = (person: Person | undefined): { gender?: string; age?: string } => ({ ...(person?.gender === undefined ? {} : { gender: person.gender }), ...(person?.age === undefined ? {} : { age: person.age }) })
+
+function referenceParts(request: Pick<ReferenceImageRequest, 'subject' | 'identity' | 'artDirection' | 'person'>): Omit<PictureParts, 'quality' | 'style'> {
+  const { subject, identity } = request
+  return { purpose: 'reference', subjects: [{ kind: subject.kind, name: subject.name, description: identity.description, tags: identity.tags, ...personParts(request.person) }], ...(request.artDirection === undefined ? {} : { composition: request.artDirection }), avoided: identity.negativeTags }
 }
 
-export function referencePrompt(request: Pick<ReferenceImageRequest, 'subject' | 'identity' | 'artDirection'>): string {
-  const { subject, identity } = request
-  return lines([
-    request.artDirection,
-    `Create a canonical reference image of the ${subject.kind} ${subject.name}.`,
-    identity.description,
-    identity.tags.length === 0 ? undefined : `Stable visual traits: ${identity.tags.join(', ')}.`,
-    'Show the subject clearly and neutrally. Do not add story events or temporary changes.',
-    identity.negativeTags.length === 0 ? undefined : `Avoid: ${identity.negativeTags.join(', ')}.`,
-  ])
+/** The prompt of a reference picture for a service that has no negative prompt. */
+export function referencePrompt(request: Pick<ReferenceImageRequest, 'subject' | 'identity' | 'artDirection' | 'direction' | 'person'>): string {
+  return composed(BASIC_IMAGE, referenceParts(request), shapeOf(request.subject.kind), request.direction).prompt
 }
 
 /** What one subject must not look like may well be what another in the same picture does look like, so a trait that any subject has is not avoided. */
-function avoidedIn(subjects: TransientImageRequest['subjects']): string | undefined {
-  const wanted = new Set(subjects.flatMap(subject => subject.identity.tags.map(tag => tag.trim().toLowerCase())))
-  const avoided = [...new Set(subjects.flatMap(subject => subject.identity.negativeTags))].filter(tag => !wanted.has(tag.trim().toLowerCase()))
-  return avoided.length === 0 ? undefined : `Avoid: ${avoided.join(', ')}.`
+function avoidedIn(subjects: TransientImageRequest['subjects']): string[] {
+  const wanted = new Set(subjects.flatMap(subject => [...subject.identity.tags, ...(subject.look ?? []), ...(subject.attire ?? [])].map(tag => tag.trim().toLowerCase())))
+  return [...new Set(subjects.flatMap(subject => subject.identity.negativeTags))].filter(tag => !wanted.has(tag.trim().toLowerCase()))
 }
 
-export function transientPrompt(request: Pick<TransientImageRequest, 'scene' | 'subjects' | 'artDirection'>): string {
-  return lines([
-    request.artDirection,
-    `Illustrate this established story moment: ${request.scene}`,
-    ...request.subjects.map(subject => lines([
-      `${subject.kind} ${subject.name}: ${subject.identity.description}`,
-      subject.identity.tags.length === 0 ? undefined : `Stable visual traits: ${subject.identity.tags.join(', ')}.`,
-      subject.transient === '' ? undefined : `Current visible state: ${subject.transient}`,
-    ])),
-    'Preserve every canonical identity. Depict only the stated subjects, state and action; do not invent story facts.',
-    avoidedIn(request.subjects),
-  ])
+function transientParts(request: Pick<TransientImageRequest, 'scene' | 'subjects' | 'artDirection' | 'place'>): Omit<PictureParts, 'quality' | 'style'> {
+  return {
+    purpose: 'scene', scene: request.scene, ...(request.place === undefined ? {} : { place: request.place }),
+    subjects: request.subjects.map(subject => ({ kind: subject.kind, name: subject.name, description: subject.identity.description, tags: subject.look ?? subject.identity.tags, ...(subject.attire === undefined ? {} : { attire: subject.attire }), transient: subject.transient, ...personParts(subject.person) })),
+    ...(request.artDirection === undefined ? {} : { composition: request.artDirection }), avoided: avoidedIn(request.subjects),
+  }
 }
 
-async function firstPng(service: ImageGenerationService, prompt: string, options: { references?: { data: Blob; description?: string }[]; signal?: AbortSignal } = {}): Promise<{ data: Uint8Array; model: string; revisedPrompt?: string }> {
-  const result = await service.generate(prompt, { count: 1, ...options })
+/** The prompt of a scene picture for a service that has no negative prompt. */
+export function transientPrompt(request: Pick<TransientImageRequest, 'scene' | 'subjects' | 'artDirection' | 'direction' | 'place'>): string {
+  return composed(BASIC_IMAGE, transientParts(request), 'wide', request.direction).prompt
+}
+
+/** What a service that says nothing of itself is taken to do: an image service from before capabilities existed. */
+const BASIC_IMAGE: ImageCapabilities = { negativePrompt: false, seed: false, size: false, steps: false, references: 'none', maxCount: 1, formats: ['image/png'] }
+
+export function capabilitiesOf(service: ImageGenerationService): Capabilities {
+  return typeof (service as { capabilities?: unknown }).capabilities === 'function' ? service.capabilities() : BASIC_IMAGE
+}
+
+/** People are drawn upright, places wide, things square. */
+export function shapeOf(kind: VisualSubjectKind): PictureShape {
+  return kind === 'character' ? 'portrait' : kind === 'location' ? 'wide' : 'square'
+}
+
+/** What a picture was asked with beyond its prompt, kept in its file so that it can be made again. */
+export interface RenderRecord { negativePrompt?: string; size?: string; seed?: number; steps?: number; regions?: { prompt: string; x: number; y: number; width: number; height: number }[] }
+
+/** A part of a picture with a prompt of its own; `@dsh-ai-providers/core` from 0.8.1 types it, typed here so that an older core still builds. */
+interface Region { prompt: string; x: number; y: number; width: number; height: number; references?: number[] }
+type Options = ImageGenerationOptions & { regions?: Region[] }
+type Capabilities = ImageCapabilities & { regions?: number; identity?: boolean }
+
+interface Composed { prompt: string; options: Options; record: RenderRecord; regions?: CompiledRegion[] }
+
+/**
+ * Puts a picture's request together for one service, written the way its model reads (`promptStyle`).
+ * What it must not show goes to the negative prompt where the service has one; only sentences may carry it otherwise, as an
+ * "Avoid:" line, because in a tag list a diffusion model reads the tag as a wish for it.
+ */
+function composed(capabilities: Capabilities, parts: Omit<PictureParts, 'quality' | 'style'>, shape: PictureShape, given: Partial<ArtDirection> = {}, seed?: number): Composed {
+  const direction = { ...ART_DIRECTION_DEFAULTS, ...given }
+  const compiled = compilePrompt({ ...parts, quality: direction.quality, style: direction.style, setting: direction.setting, avoided: [...parts.avoided, direction.negative] }, { style: direction.promptStyle, tokens: direction.promptTokens, regions: capabilities.regions ?? 0 })
+  const avoidLine = !capabilities.negativePrompt && compiled.negative !== '' && direction.promptStyle === 'natural' ? `\nAvoid: ${compiled.negative}.` : ''
+  const record: RenderRecord = {
+    ...(capabilities.negativePrompt && compiled.negative !== '' ? { negativePrompt: compiled.negative } : {}),
+    ...(capabilities.size ? { size: sizeFor(direction, shape) } : {}),
+    ...(capabilities.seed ? { seed: seed ?? randomInt(0, 2 ** 31 - 1) } : {}),
+    ...(capabilities.steps && direction.steps > 0 ? { steps: direction.steps } : {}),
+  }
+  if (compiled.regions !== undefined) record.regions = compiled.regions.map(({ subject: _subject, ...region }) => region)
+  const { regions: _regions, ...asked } = record
+  return { prompt: compiled.prompt + avoidLine, options: { count: 1, ...asked }, record, ...(compiled.regions === undefined ? {} : { regions: compiled.regions }) }
+}
+
+/** The parts of a picture as the service takes them, each naming the references of the person in it. */
+function regionOptions(regions: readonly CompiledRegion[] | undefined, references: readonly SubjectReference[]): Pick<Options, 'regions'> {
+  if (regions === undefined) return {}
+  return { regions: regions.map(({ subject, ...region }) => {
+    const own = references.flatMap((reference, index) => (reference.subject === subject ? [index] : []))
+    return own.length === 0 ? region : { ...region, references: own }
+  }) }
+}
+
+async function firstPng(service: ImageGenerationService, request: Composed, options: { references?: SubjectReference[]; signal?: AbortSignal } = {}): Promise<{ data: Uint8Array; model: string; revisedPrompt?: string; record: RenderRecord }> {
+  const references = options.references?.map(({ subject: _subject, ...reference }) => reference)
+  const asked: Options = { ...request.options, ...regionOptions(request.regions, options.references ?? []), ...(references === undefined ? {} : { references }), ...(options.signal === undefined ? {} : { signal: options.signal }) }
+  const result = await service.generate(request.prompt, asked)
   const image = result.images[0]
   if (image === undefined) throw new Error(`${service.provider} returned no image`)
-  if (image.mediaType !== 'image/png') throw new Error(`${service.provider} returned ${image.mediaType}; roleplay image storage currently requires PNG`)
-  return { data: new Uint8Array(await image.data.arrayBuffer()), model: result.model, ...(image.revisedPrompt === undefined ? {} : { revisedPrompt: image.revisedPrompt }) }
+  const record = image.seed === undefined ? request.record : { ...request.record, seed: image.seed }
+  const bytes = new Uint8Array(await image.data.arrayBuffer())
+  // Pictures are stored as PNG whatever the service returns: the metadata and the reference pictures depend on it.
+  const data = image.mediaType === 'image/png' ? bytes : await pictureAsPng(bytes)
+  return { data, model: result.model, ...(image.revisedPrompt === undefined ? {} : { revisedPrompt: image.revisedPrompt }), record }
+}
+
+/**
+ * Makes a scene picture again from what its file records: the same prompt or one the person edited, the same seed or a new one, the same size, steps, negative
+ * prompt and parts. The new picture is another picture of the same moment, beside the first; the portraits a scene was drawn with are not recorded, so none are sent.
+ * @throws when the picture is not a generated scene that records its prompt.
+ */
+export async function remakeImage(service: ImageGenerationService, request: { root: string; from: VisualImageMetadata; prompt?: string; sameSeed: boolean; signal?: AbortSignal }): Promise<string> {
+  const { from } = request
+  if (from.purpose !== 'transient' || from.origin === 'uploaded' || from.prompt === undefined || from.source === undefined) throw new Error('only a scene picture that was generated, and records its prompt, can be made again')
+  const prompt = (request.prompt ?? from.prompt).trim()
+  if (prompt === '') throw new Error('the prompt is empty')
+  const seed = from.seed === undefined ? undefined : request.sameSeed ? from.seed : randomInt(0, 2 ** 31 - 1)
+  const record: RenderRecord = {
+    ...(from.negativePrompt === undefined ? {} : { negativePrompt: from.negativePrompt }), ...(from.size === undefined ? {} : { size: from.size }),
+    ...(seed === undefined ? {} : { seed }), ...(from.steps === undefined ? {} : { steps: from.steps }), ...(from.regions === undefined ? {} : { regions: from.regions }),
+  }
+  const { regions, ...asked } = record
+  const image = await firstPng(service, { prompt, options: { count: 1, ...asked, ...(regions === undefined ? {} : { regions }) }, record }, request.signal === undefined ? {} : { signal: request.signal })
+  request.signal?.throwIfAborted()
+  const path = sceneImagePath(request.root, from.source.timelineNode, await nextSceneSerial(request.root, from.source.timelineNode))
+  const { revisedPrompt: _old, ...kept } = from
+  await writeImage(path, image.data, { ...kept, schema: IMAGE_SCHEMA, origin: 'generated', createdAt: new Date().toISOString(), prompt, ...image.record, ...(image.revisedPrompt === undefined ? {} : { revisedPrompt: image.revisedPrompt }), provider: service.provider, model: image.model })
+  return path
 }
 
 /** Generates the stable reference.png of one entity. It is intentionally not registered in the live roleplay loop yet. */
 export async function generateReferenceImage(service: ImageGenerationService, request: ReferenceImageRequest): Promise<string> {
-  const prompt = referencePrompt(request)
-  const image = await firstPng(service, prompt, request.signal === undefined ? {} : { signal: request.signal })
+  const asked = composed(capabilitiesOf(service), referenceParts(request), shapeOf(request.subject.kind), request.direction, request.seed)
+  const image = await firstPng(service, asked, request.signal === undefined ? {} : { signal: request.signal })
   request.signal?.throwIfAborted()
   const path = referenceImagePath(request.root, request.subject)
+  await keepEarlierPortrait(path)
   const metadata: VisualImageMetadata = {
-    schema: 'dsh-roleplay-image/v3', purpose: 'reference', origin: 'generated', reusable: true, createdAt: new Date().toISOString(), prompt,
+    schema: IMAGE_SCHEMA, purpose: 'reference', origin: 'generated', reusable: true, createdAt: new Date().toISOString(), prompt: asked.prompt, ...image.record,
     description: referenceDescription(request), tags: unique([request.subject.name, ...request.identity.tags]),
     ...(image.revisedPrompt === undefined ? {} : { revisedPrompt: image.revisedPrompt }),
     provider: service.provider, model: image.model, subjects: [{ ...request.subject, identityVersion: request.identity.version }],
   }
   await writeImage(path, image.data, metadata, { replace: true })
   return path
+}
+
+/** A portrait being replaced is kept beside it in `earlier/`, named by when it was made, so a look the story had stays in the gallery. */
+async function keepEarlierPortrait(path: string): Promise<void> {
+  if (!existsSync(path)) return
+  const made = (await readImageMetadata(path).catch(() => undefined))?.createdAt ?? new Date().toISOString()
+  const target = join(dirname(path), 'earlier', `${made.replace(/[^0-9A-Za-z]/g, '')}.png`)
+  if (existsSync(target)) return
+  await mkdir(dirname(target), { recursive: true })
+  await linkOrCopy(path, target)
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
@@ -111,7 +225,7 @@ export async function uploadReferenceImage(request: { root: string; subject: Vis
   if (request.png.length < PNG_SIGNATURE.length || PNG_SIGNATURE.some((byte, index) => request.png[index] !== byte)) throw new Error('the portrait must be a PNG picture: convert it first')
   const path = referenceImagePath(request.root, request.subject)
   const metadata: VisualImageMetadata = {
-    schema: 'dsh-roleplay-image/v3', purpose: 'reference', origin: 'uploaded', reusable: true, createdAt: new Date().toISOString(),
+    schema: IMAGE_SCHEMA, purpose: 'reference', origin: 'uploaded', reusable: true, createdAt: new Date().toISOString(),
     description: `${request.subject.name}, a picture brought by the author.`, tags: [request.subject.name],
     ...(request.originalName === undefined ? {} : { originalName: request.originalName }), subjects: [request.subject],
   }
@@ -119,19 +233,19 @@ export async function uploadReferenceImage(request: { root: string; subject: Vis
   return path
 }
 
-/** Generates one immutable scene image for a timeline node. It is intentionally not registered in the live roleplay loop yet. */
+/** Generates one immutable picture of an established moment, kept under the timeline node that showed it. */
 export async function generateTransientImage(service: ImageGenerationService, request: TransientImageRequest): Promise<string> {
   if (request.subjects.length === 0) throw new Error('a transient image needs at least one subject')
-  const prompt = transientPrompt(request)
-  const image = await firstPng(service, prompt, { ...(request.references === undefined ? {} : { references: request.references }), ...(request.signal === undefined ? {} : { signal: request.signal }) })
+  const asked = composed(capabilitiesOf(service), transientParts(request), 'wide', request.direction, request.seed)
+  const image = await firstPng(service, asked, { ...(request.references === undefined ? {} : { references: request.references }), ...(request.signal === undefined ? {} : { signal: request.signal }) })
   request.signal?.throwIfAborted()
   const path = sceneImagePath(request.root, request.timelineNode, request.serial)
   const metadata: VisualImageMetadata = {
-    schema: 'dsh-roleplay-image/v3', purpose: 'transient', origin: 'generated', reusable: request.reusable === true, createdAt: new Date().toISOString(), prompt,
-    description: transientDescription(request), tags: unique(request.subjects.flatMap(subject => [subject.name, ...subject.identity.tags])),
+    schema: IMAGE_SCHEMA, purpose: 'transient', origin: 'generated', reusable: request.reusable === true, createdAt: new Date().toISOString(), prompt: asked.prompt, ...image.record,
+    description: transientDescription(request), tags: unique([...request.subjects.flatMap(subject => [subject.name, ...(subject.look ?? subject.identity.tags), ...(subject.attire ?? [])]), ...(request.place === undefined ? [] : [request.place.name])]),
     ...(image.revisedPrompt === undefined ? {} : { revisedPrompt: image.revisedPrompt }),
     provider: service.provider, model: image.model,
-    subjects: request.subjects.map(({ identity, transient: _transient, ...subject }) => ({ ...subject, identityVersion: identity.version })),
+    subjects: request.subjects.map(({ identity, transient: _transient, look: _look, attire: _attire, person: _person, ...subject }) => ({ ...subject, identityVersion: identity.version })),
     source: { turn: request.turn, timelineNode: request.timelineNode, ...(request.segment === undefined ? {} : { segment: request.segment }) },
   }
   await writeImage(path, image.data, metadata)

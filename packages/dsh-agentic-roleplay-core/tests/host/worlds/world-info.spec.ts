@@ -49,6 +49,16 @@ describe('the world\'s own fields', () => {
     expect(JSON.parse(await readFile(join(directory, 'world.json'), 'utf8'))).not.toHaveProperty('preset')
   })
 
+  it('carry the world\'s art direction under the file\'s own names, and clear it as a whole', async () => {
+    const directory = await world({ id: 'w1', name: 'Harbour', art_direction: { style: 'gouache', square_size: '512x512' } })
+    expect(await readWorldInfo(directory)).toMatchObject({ artDirection: { style: 'gouache', squareSize: '512x512' } })
+    expect(await editWorldInfo(directory, parseWorldInfoEdit({ artDirection: { negative: 'text', portraitSize: '768x1152' } }))).toMatchObject({ artDirection: { negative: 'text', portraitSize: '768x1152' } })
+    expect(JSON.parse(await readFile(join(directory, 'world.json'), 'utf8'))).toMatchObject({ art_direction: { negative: 'text', portrait_size: '768x1152' } })
+    expect(() => parseWorldInfoEdit({ artDirection: { portraitSize: '32x32' } })).toThrow(/artDirection.portraitSize must have sides/)
+    expect(await editWorldInfo(directory, { artDirection: {} })).toMatchObject({ artDirection: {} })
+    expect(JSON.parse(await readFile(join(directory, 'world.json'), 'utf8'))).not.toHaveProperty('art_direction')
+  })
+
   it('carry the sampling the world suggests, set, replaced and cleared as a whole, and refuse values out of range or unknown', async () => {
     const directory = await world({ id: 'w1', name: 'Harbour', sampling: { master: 0.6, topP: 0.9 } })
     expect(await readWorldInfo(directory)).toMatchObject({ sampling: { master: 0.6, topP: 0.9 } })

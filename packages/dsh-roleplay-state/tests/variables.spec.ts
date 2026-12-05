@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { ConflictError, EMOTION_VARIABLES, InvalidEditError, InvalidValueError, NotFoundError, changeVariable, describeValue, planVariableChange, shownVariables, valueIssue, type SessionStore } from '../src/index.ts'
+import { ConflictError, EMOTION_VARIABLES, InvalidEditError, InvalidValueError, NotFoundError, changeVariable, describeValue, planVariableChange, shownVariables, valueIssue, visibleLooks, type SessionStore } from '../src/index.ts'
 import { memoryStore, newCharacter } from './helpers.ts'
 
 let store: SessionStore
@@ -250,5 +250,25 @@ describe('the schema', () => {
     expect(Object.keys(recordsEditSchema().properties ?? {})).toContain('variable_changes')
     expect(Object.keys(recordsEditSchema().properties ?? {})).not.toContain('variables')
     expect(Object.keys(recordsEditSchema({ authoring: true }).properties ?? {})).toContain('variables')
+  })
+})
+
+describe('looks in pictures', () => {
+  it('are given for a band\'s word, an option or yes and no, and drawn only while the value is that and the value is public', () => {
+    store.variables.define({ key: 'hurt', name: 'Hurt', kind: 'number', subject: 'character', min: 0, max: 10, bands: [{ upTo: 2, label: 'fine' }, { upTo: 10, label: 'wounded' }], looks: [{ when: 'wounded', tags: ['bandaged arm', 'torn sleeve'] }] })
+    store.variables.define({ key: 'wet', name: 'Wet', kind: 'flag', subject: 'character', looks: [{ when: 'yes', tags: ['wet clothes'] }] })
+    store.variables.define({ key: 'secret_mark', name: 'Mark', kind: 'flag', subject: 'character', visibility: 'hidden', default: true, looks: [{ when: 'yes', tags: ['glowing rune'] }] })
+    expect(visibleLooks(store, 'character', alice())).toEqual([])
+    store.variables.set('hurt', 'character', alice(), { value: 6 }, 2)
+    store.variables.set('wet', 'character', alice(), { value: true }, 2)
+    expect(visibleLooks(store, 'character', alice())).toEqual(['bandaged arm', 'torn sleeve', 'wet clothes'])
+    expect(visibleLooks(store, 'character', bob())).toEqual([])
+  })
+
+  it('are refused for a value the variable cannot have, twice for one value, or without tags', () => {
+    expect(() => store.variables.define({ key: 'hurt', name: 'Hurt', kind: 'number', subject: 'character', looks: [{ when: 'wounded', tags: ['x'] }] })).toThrow(/give it bands first/)
+    expect(() => store.variables.define({ key: 'mood', name: 'Mood', kind: 'choice', subject: 'character', options: ['calm', 'angry'], looks: [{ when: 'sad', tags: ['x'] }] })).toThrow(/one of: calm, angry/)
+    expect(() => store.variables.define({ key: 'wet', name: 'Wet', kind: 'flag', subject: 'character', looks: [{ when: 'yes', tags: [] }] })).toThrow(/from 1 to 8 tags/)
+    expect(() => store.variables.define({ key: 'wet', name: 'Wet', kind: 'flag', subject: 'character', looks: [{ when: 'yes', tags: ['a'] }, { when: 'yes', tags: ['b'] }] })).toThrow(/one look for each value/)
   })
 })

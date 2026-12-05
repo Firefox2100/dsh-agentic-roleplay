@@ -25,6 +25,7 @@ export interface VariableDeclaration {
   only?: string[]
   options?: string[]
   bands?: { up_to: number; label: string }[]
+  looks?: { when: string; tags: string[] }[]
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -62,7 +63,7 @@ export function parseRoutineEdit(value: unknown): RoutineDefinition[] {
   return windows
 }
 
-const VARIABLE_FIELDS = ['key', 'name', 'kind', 'subject', 'visibility', 'description', 'update', 'min', 'max', 'integer', 'baseline', 'always', 'default', 'only', 'options', 'bands']
+const VARIABLE_FIELDS = ['key', 'name', 'kind', 'subject', 'visibility', 'description', 'update', 'min', 'max', 'integer', 'baseline', 'always', 'default', 'only', 'options', 'bands', 'looks']
 
 /**
  * The declarations as the browser sends them, with empty fields left out. Whether they are acceptable together is checked against the world's files.
@@ -93,6 +94,7 @@ export function parseVariablesEdit(value: unknown): VariableDeclaration[] {
       return (entry[key] as string[]).map(item => item.trim()).filter(item => item !== '')
     }
     const bands = Array.isArray(entry['bands']) ? entry['bands'].flatMap((band): { up_to: number; label: string }[] => (isObject(band) && typeof band['up_to'] === 'number' && typeof band['label'] === 'string' && band['label'].trim() !== '' ? [{ up_to: band['up_to'], label: band['label'].trim() }] : (problems.push(`${at}.bands needs { up_to, label } entries`), []))) : []
+    const looks = Array.isArray(entry['looks']) ? entry['looks'].flatMap((look): { when: string; tags: string[] }[] => (isObject(look) && typeof look['when'] === 'string' && look['when'].trim() !== '' && Array.isArray(look['tags']) && (look['tags'] as unknown[]).every(tag => typeof tag === 'string') ? [{ when: look['when'].trim(), tags: (look['tags'] as string[]).map(tag => tag.trim()).filter(tag => tag !== '') }] : (problems.push(`${at}.looks needs { when, tags } entries`), []))) : []
     const rawDefault = entry['default']
     if (rawDefault !== undefined && rawDefault !== null && rawDefault !== '' && typeof rawDefault !== 'number' && typeof rawDefault !== 'boolean' && typeof rawDefault !== 'string') problems.push(`${at}.default must be a number, true or false, or text`)
     for (const [key, allowed] of [['kind', VARIABLE_KINDS], ['subject', VARIABLE_SUBJECTS], ['visibility', VARIABLE_VISIBILITIES]] as const) if (!(allowed as readonly string[]).includes(text(key))) problems.push(`${at}.${key} must be one of: ${allowed.join(', ')}`)
@@ -106,7 +108,7 @@ export function parseVariablesEdit(value: unknown): VariableDeclaration[] {
       ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }),
       ...(integer === true ? { integer } : {}), ...(baseline === true ? { baseline } : {}), ...(always === true ? { always } : {}),
       ...(rawDefault === undefined || rawDefault === null || rawDefault === '' ? {} : { default: rawDefault as number | boolean | string }),
-      ...(only.length === 0 ? {} : { only }), ...(options.length === 0 ? {} : { options }), ...(bands.length === 0 ? {} : { bands }),
+      ...(only.length === 0 ? {} : { only }), ...(options.length === 0 ? {} : { options }), ...(bands.length === 0 ? {} : { bands }), ...(looks.length === 0 ? {} : { looks }),
     }]
   })
   if (problems.length > 0) throw new InvalidEditProblems(problems)

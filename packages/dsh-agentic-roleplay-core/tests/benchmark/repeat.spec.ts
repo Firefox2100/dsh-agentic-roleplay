@@ -27,7 +27,7 @@ const base: LiveOptions = {
   llm: { url: env('BENCH_LLM_URL', 'http://localhost:8081/v1'), model: env('BENCH_LLM_MODEL', 'qwen3.6-35b-a3b-uncensored-1m'), temperature: Number(env('BENCH_TEMPERATURE', '0.2')), reasoning: env('BENCH_REASONING', 'none') },
   concurrency: 2,
 }
-const decision = { url: env('BENCH_DECISION_URL', 'http://localhost:8083/v1'), model: env('BENCH_DECISION_MODEL', 'kev-9b'), mode: 'decision' as const, confidence: 0.7 }
+const decision = { url: env('BENCH_DECISION_URL', 'http://localhost:8081/v1'), model: env('BENCH_DECISION_MODEL', 'kev-9b'), mode: 'decision' as const, confidence: 0.7 }
 const CUTS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
 
 interface Result { id: string; language: Language; run: number; stale: boolean; llm: boolean; probability: number }

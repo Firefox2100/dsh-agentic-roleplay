@@ -1,4 +1,4 @@
-import { EMOTION_VARIABLES, VARIABLE_KEY, VARIABLE_KINDS, VARIABLE_SUBJECTS, VARIABLE_VISIBILITIES, type StoredVariable, type VariableBand, type VariableDefinition, type VariableDefinitionInput, type VariableSubject, type VariableValue } from 'dsh-roleplay-model'
+import { EMOTION_VARIABLES, VARIABLE_KEY, VARIABLE_KINDS, VARIABLE_SUBJECTS, VARIABLE_VISIBILITIES, type StoredVariable, type VariableBand, type VariableLook, type VariableDefinition, type VariableDefinitionInput, type VariableSubject, type VariableValue } from 'dsh-roleplay-model'
 import type { SqlDatabase } from '../driver/types.ts'
 import { ConflictError, CorruptDataError, InvalidValueError, NotFoundError } from '../errors.ts'
 import type { VariableRepository } from '../repositories.ts'
@@ -23,6 +23,7 @@ interface DefRow {
   always_shown: number
   builtin: number
   update_rule: string
+  looks: string
 }
 
 interface ValueRow {
@@ -35,6 +36,8 @@ interface ValueRow {
 }
 
 const MAX_BANDS = 8
+const MAX_LOOKS = 12
+const MAX_LOOK_TAGS = 8
 const MAX_OPTIONS = 12
 const MAX_ONLY = 50
 
@@ -58,11 +61,26 @@ function parseBands(text: string): VariableBand[] {
   throw new CorruptDataError('variable_defs.bands does not hold a list of bands')
 }
 
+function parseLooks(text: string): VariableLook[] {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (Array.isArray(value) && value.every(look => typeof look === 'object' && look !== null && typeof (look as VariableLook).when === 'string' && Array.isArray((look as VariableLook).tags) && (look as VariableLook).tags.every(tag => typeof tag === 'string'))) return value as VariableLook[]
+  } catch {
+    // reported below
+  }
+  throw new CorruptDataError('variable_defs.looks does not hold a list of looks')
+}
+
+/** The values a look may name: a band's word, an option, or yes and no. */
+export function lookValues(def: Pick<VariableDefinition, 'kind' | 'bands' | 'options'>): string[] {
+  return def.kind === 'flag' ? ['yes', 'no'] : def.kind === 'choice' ? [...def.options] : def.bands.map(band => band.label)
+}
+
 const toDef = (row: DefRow): VariableDefinition => ({
   key: row.key, name: row.name, description: row.description, update: row.update_rule, kind: row.kind, subject: row.subject, only: parseStringList(row.only_keys, 'variable_defs.only_keys'),
   ...(row.min_value === null ? {} : { min: row.min_value }), ...(row.max_value === null ? {} : { max: row.max_value }),
   integer: row.is_integer === 1, options: parseStringList(row.options, 'variable_defs.options'), default: parseValue(row.default_value, 'variable_defs.default_value'),
-  baseline: row.has_baseline === 1, visibility: row.visibility, bands: parseBands(row.bands), always: row.always_shown === 1, builtin: row.builtin === 1,
+  baseline: row.has_baseline === 1, visibility: row.visibility, bands: parseBands(row.bands), always: row.always_shown === 1, looks: parseLooks(row.looks), builtin: row.builtin === 1,
 })
 
 const toStored = (row: ValueRow): StoredVariable => ({
@@ -101,14 +119,14 @@ export class SqliteVariableRepository implements VariableRepository {
   define(input: VariableDefinitionInput): VariableDefinition {
     const existing = this.def(input.key)
     if (existing?.builtin === true) {
-      const kept: VariableDefinition = { ...existing, name: input.name, description: input.description ?? existing.description, update: input.update ?? existing.update, only: input.only ?? existing.only, visibility: input.visibility ?? existing.visibility, bands: input.bands ?? existing.bands, always: input.always ?? existing.always }
+      const kept: VariableDefinition = { ...existing, name: input.name, description: input.description ?? existing.description, update: input.update ?? existing.update, only: input.only ?? existing.only, visibility: input.visibility ?? existing.visibility, bands: input.bands ?? existing.bands, always: input.always ?? existing.always, looks: input.looks ?? existing.looks }
       return this.write(this.checked(kept))
     }
     return this.write(this.checked({
       key: input.key, name: input.name, description: input.description ?? '', update: input.update ?? '', kind: input.kind, subject: input.subject, only: input.only ?? [],
       ...(input.min === undefined ? {} : { min: input.min }), ...(input.max === undefined ? {} : { max: input.max }),
       integer: input.integer ?? false, options: input.options ?? [], default: input.default ?? (input.kind === 'flag' ? false : input.kind === 'choice' ? input.options?.[0] ?? '' : (input.min ?? 0)),
-      baseline: input.baseline ?? false, visibility: input.visibility ?? 'public', bands: input.bands ?? [], always: input.always ?? false, builtin: false,
+      baseline: input.baseline ?? false, visibility: input.visibility ?? 'public', bands: input.bands ?? [], always: input.always ?? false, looks: input.looks ?? [], builtin: false,
     }))
   }
 
@@ -193,6 +211,13 @@ export class SqliteVariableRepository implements VariableRepository {
     if (def.kind !== 'choice' && def.options.length > 0) bad('only a choice has options')
     const issue = valueIssue(def, def.default)
     if (issue !== undefined) bad(`the default is not acceptable: ${issue}`)
+    const values = lookValues(def)
+    if (def.looks.length > MAX_LOOKS) bad(`at most ${MAX_LOOKS} looks`)
+    for (const look of def.looks) {
+      if (!values.includes(look.when)) bad(values.length === 0 ? 'a number has looks only for the words of its bands; give it bands first' : `a look is for one of: ${values.join(', ')}, not "${look.when}"`)
+      if (look.tags.length === 0 || look.tags.length > MAX_LOOK_TAGS || look.tags.some(tag => tag.trim() === '' || tag.length > 80)) bad(`a look has from 1 to ${MAX_LOOK_TAGS} tags of at most 80 characters`)
+    }
+    if (new Set(def.looks.map(look => look.when)).size !== def.looks.length) bad('one look for each value')
     if (def.bands.length > MAX_BANDS || def.bands.some((band, index) => !Number.isFinite(band.upTo) || band.label.trim() === '' || (index > 0 && band.upTo <= def.bands[index - 1]!.upTo))) bad(`bands are from 1 to ${MAX_BANDS} words for rising bounds`)
     return def
   }
@@ -201,12 +226,12 @@ export class SqliteVariableRepository implements VariableRepository {
     return guard(() => this.db.transaction(() => {
       const ordinal = this.db.get<{ ordinal: number }>('SELECT ordinal FROM variable_defs WHERE key = ?', [def.key])?.ordinal ?? (this.db.get<{ next: number | null }>('SELECT MAX(ordinal) + 1 AS next FROM variable_defs')?.next ?? 0)
       this.db.run(
-        `INSERT INTO variable_defs (key, ordinal, name, description, kind, subject, only_keys, min_value, max_value, is_integer, options, default_value, has_baseline, visibility, bands, always_shown, builtin, update_rule)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO variable_defs (key, ordinal, name, description, kind, subject, only_keys, min_value, max_value, is_integer, options, default_value, has_baseline, visibility, bands, always_shown, builtin, update_rule, looks)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (key) DO UPDATE SET name = excluded.name, description = excluded.description, kind = excluded.kind, subject = excluded.subject, only_keys = excluded.only_keys,
            min_value = excluded.min_value, max_value = excluded.max_value, is_integer = excluded.is_integer, options = excluded.options, default_value = excluded.default_value,
-           has_baseline = excluded.has_baseline, visibility = excluded.visibility, bands = excluded.bands, always_shown = excluded.always_shown, update_rule = excluded.update_rule`,
-        [def.key, ordinal, def.name.trim(), def.description.trim(), def.kind, def.subject, toJson(def.only), def.min ?? null, def.max ?? null, def.integer ? 1 : 0, toJson(def.options), toJson(def.default), def.baseline ? 1 : 0, def.visibility, toJson(def.bands), def.always ? 1 : 0, def.builtin ? 1 : 0, def.update.trim()],
+           has_baseline = excluded.has_baseline, visibility = excluded.visibility, bands = excluded.bands, always_shown = excluded.always_shown, update_rule = excluded.update_rule, looks = excluded.looks`,
+        [def.key, ordinal, def.name.trim(), def.description.trim(), def.kind, def.subject, toJson(def.only), def.min ?? null, def.max ?? null, def.integer ? 1 : 0, toJson(def.options), toJson(def.default), def.baseline ? 1 : 0, def.visibility, toJson(def.bands), def.always ? 1 : 0, def.builtin ? 1 : 0, def.update.trim(), toJson(def.looks.map(look => ({ when: look.when, tags: look.tags.map(tag => tag.trim()) })))],
       )
       return this.def(def.key)!
     }))

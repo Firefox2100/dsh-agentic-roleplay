@@ -1,3 +1,4 @@
+import { shippedLanguages } from '../../../src/host/prompts/library.ts'
 import { ImportStaging } from '../../../src/host/import/staging.ts'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -274,7 +275,7 @@ describe('the preset service', () => {
       expect(style).toContain('[Voice]\nWrite in short, flat sentences.')
       expect(style).not.toContain('Never used.')
       expect(style).toContain('$ {cost}')
-      expect(Object.keys(made.prompts).filter(key => key.endsWith('roleplay/style')).sort()).toEqual(['en/roleplay/style', 'zh/roleplay/style'])
+      expect(Object.keys(made.prompts).filter(key => key.endsWith('roleplay/style')).sort()).toEqual(shippedLanguages().map(language => `${language}/roleplay/style`).sort())
       expect(chat.sent).toEqual([])
       await expect(presets.importVerbatim({ id: staged.id, enabled: ['a'], sampling: true })).rejects.toThrow('upload it again')
     })

@@ -31,6 +31,8 @@ const character: NewCharacter = {
   summary: 'A watchful courier.', personality: '', background: '', appearance: 'Long black hair and grey eyes.', speech: { style: '', examples: [] },
 }
 
+const MIRA = { hair: 'long black hair', eyes: 'grey eyes', age: 'young adult', build: 'slender', attire: 'oilskin coat, boots' }
+
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'image-tools-'))
   roots.push(root)
@@ -74,7 +76,7 @@ describe('image author tools', () => {
     const { tools, service, generated } = await fixture()
     const listed = await call(tools, 'list_visual_subjects', { kind: 'character' }) as { key: string; current: string }[]
     expect(listed).toMatchObject([{ key: 'mira', current: 'Rain-soaked.; waiting under the awning' }])
-    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'Long black hair and grey eyes.', tags: ['black hair'], negative_tags: ['blue eyes'] })
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'Long black hair and grey eyes.', person: MIRA, tags: [], negative_tags: ['blue eyes'] })
     expect(await call(tools, 'generate_reference_image', { kind: 'character', key: 'mira' })).toEqual({ path: 'images/characters/mira/reference.png' })
     expect(await call(tools, 'generate_transient_image', { scene: 'Mira waits beneath an awning in the rain.', subjects: [{ kind: 'character', key: 'mira', transient: 'Rain-soaked coat; guarded expression.' }] })).toEqual({ path: 'images/scenes/turn-n7-01.png', serial: 1 })
     expect(await call(tools, 'generate_transient_image', { scene: 'A closer view of the same established moment.', subjects: [{ kind: 'character', key: 'mira', transient: 'Rain-soaked coat; guarded expression.' }] })).toEqual({ path: 'images/scenes/turn-n7-02.png', serial: 2 })
@@ -84,7 +86,7 @@ describe('image author tools', () => {
 
   it('refuses a trait to avoid that the entity itself has', async () => {
     const { tools } = await fixture()
-    await expect(call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'Long black hair.', tags: ['Black Hair', 'grey eyes'], negative_tags: ['blue eyes', 'black hair'] })).rejects.toThrow(/"black hair" is also in tags/)
+    await expect(call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'Long black hair.', person: MIRA, tags: ['Black Hair'], negative_tags: ['blue eyes', 'black hair'] })).rejects.toThrow(/"black hair" is also among its traits/)
     expect(await call(tools, 'list_visual_subjects', { kind: 'character' }) as { visual_identity?: unknown }[]).toMatchObject([{ key: 'mira' }])
   })
 
@@ -159,5 +161,161 @@ describe('the tools that look in the library', () => {
     expect(embed.mock.calls.filter(call => call[1]?.inputType === 'document')).toHaveLength(1)
     const broken = imageTools({ root, story, service, turn: 1, timelineNode: 'n1', generated, library: true, embedder: { embed: async () => { throw new Error('down') } } })
     expect((await call(broken, 'search_images', { text: 'harbour' }) as { semantic: boolean }).semantic).toBe(false)
+  })
+})
+
+describe('the fields that go into a picture prompt', () => {
+  it('ask for visual tags when the image model reads tags, and for words otherwise', async () => {
+    const { root, story, service, generated } = await fixture()
+    const sceneField = (style?: 'tags' | 'natural') => {
+      const tool = imageTools({ root, story, service, turn: 1, timelineNode: 'n1', generated, ...(style === undefined ? {} : { direction: { promptStyle: style } }) }).find(entry => entry.name === 'generate_transient_image')
+      return JSON.stringify((tool as unknown as { parameters: unknown }).parameters)
+    }
+    expect(sceneField('tags')).toContain('comma-separated English visual tags')
+    expect(sceneField('natural')).not.toContain('visual tags')
+    expect(sceneField()).not.toContain('visual tags')
+  })
+})
+
+describe('the setting of the pictures', () => {
+  it('is set before the first picture when the story has none, and goes into every prompt after it', async () => {
+    const { root, story, service, generated } = await fixture()
+    const saved: string[] = []
+    const prompts: string[] = []
+    service.generate = async (prompt: string) => { prompts.push(prompt); return { model: 'paint-1', images: [{ data: new Blob([PNG], { type: 'image/png' }), mediaType: 'image/png' }] } }
+    const tools = imageTools({ root, story, service, turn: 1, timelineNode: 'n1', generated, setting: { save: text => saved.push(text) } })
+    expect(tools.map(tool => tool.name)).toEqual(['list_visual_subjects', 'set_visual_setting', 'set_visual_identity', 'generate_reference_image', 'generate_transient_image'])
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'Long black hair.', person: MIRA, tags: [], negative_tags: [] })
+    await expect(call(tools, 'generate_reference_image', { kind: 'character', key: 'mira' })).rejects.toThrow(/no setting yet: set it with set_visual_setting first/)
+    await expect(call(tools, 'set_visual_setting', { setting: '  ' })).rejects.toThrow(/write the setting/)
+    await call(tools, 'set_visual_setting', { setting: 'river port, age of steam' })
+    await call(tools, 'generate_reference_image', { kind: 'character', key: 'mira' })
+    expect(saved).toEqual(['river port, age of steam'])
+    expect(prompts[0]).toContain('Setting: river port, age of steam.')
+  })
+
+  it('lists a character\'s age and gender with its look, for the identity', async () => {
+    const store = createSessionStore(':memory:', { id: 's', name: 'S', world: { id: 'w', name: 'W' } })
+    store.characters.add({ ...character, age: '40s', gender: 'woman' })
+    expect(storySubjects(store)[0]).toMatchObject({ age: '40s', gender: 'woman', description: 'Long black hair and grey eyes.' })
+    store.close()
+  })
+})
+
+describe('the look of a person, the clothes they wear and the place behind them', () => {
+  it('asks for each trait of a person and keeps them in order: what tells them apart first, the usual attire last', async () => {
+    const { tools, story } = await fixture()
+    await expect(call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: { hair: 'black hair', eyes: '', build: 'slender' }, tags: [], negative_tags: [] }))
+      .rejects.toThrow('person needs eyes, age, attire')
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: { ...MIRA, skin: 'pale skin', gender: 'woman' }, tags: ['scar on cheek'], negative_tags: [] })
+    expect(story.visualIdentities.get('character', 1)?.tags).toEqual(['long black hair', 'grey eyes', 'young adult', 'slender', 'pale skin', 'scar on cheek', 'oilskin coat', 'boots'])
+  })
+
+  it('writes each trait of a person as one tag that names what it describes, and an age in years as words', async () => {
+    const { tools, story } = await fixture()
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: { hair: 'dark, short, neatly combed', eyes: 'grey', age: '37', build: 'lean', attire: 'travelling coat' }, tags: [], negative_tags: [] })
+    expect(story.visualIdentities.get('character', 1)?.tags).toEqual(['dark short neatly combed hair', 'grey eyes', 'middle-aged', 'lean', 'travelling coat'])
+  })
+
+  it('takes the age the story records over the one the agent guessed', async () => {
+    const { root, service, generated } = await fixture()
+    const store = createSessionStore(':memory:', { id: 's', name: 'S', world: { id: 'w', name: 'W' } })
+    store.characters.add({ ...character, age: '29', gender: 'woman' })
+    const tools = imageTools({ root, story: store, service, turn: 1, timelineNode: 'n1', generated })
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: { ...MIRA, age: 'young' }, tags: [], negative_tags: [] })
+    expect(store.visualIdentities.get('character', 1)?.tags).toContain('young adult')
+    expect(store.visualIdentities.get('character', 1)?.tags).not.toContain('young')
+    store.close()
+  })
+
+  it('draws the clothes the story says a person wears instead of their usual attire, the place they are in behind them, and says what had no look', async () => {
+    const { root, story, service, generated } = await fixture()
+    const prompts: string[] = []
+    service.generate = async (prompt: string) => { prompts.push(prompt); return { model: 'paint-1', images: [{ data: new Blob([PNG], { type: 'image/png' }), mediaType: 'image/png' }] } }
+    const dock = story.locations.add({ sourceId: 'dock', name: 'Old Dock', description: 'Tarred planks over black water.', features: [{ key: 'crane', name: 'rusted crane', description: '' }] })
+    story.placements.place('character', 1, { locationId: dock.id, position: '' })
+    story.slots.upsert({ id: 'torso', name: 'torso', capacity: 1 })
+    story.items.add({ sourceId: 'cloak', name: 'red cloak', description: '', quantity: 1, unique: true, quality: '', notable: false, hidden: false, wearableSlot: 'torso' }, { kind: 'character', characterId: 1, mode: 'worn', slot: 'torso' } as never)
+    const tools = imageTools({ root, story, service, turn: 1, timelineNode: 'n1', generated, direction: { promptStyle: 'tags' } })
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: { ...MIRA, gender: 'woman' }, tags: [], negative_tags: [] })
+    const made = await call(tools, 'generate_transient_image', { scene: 'waiting', subjects: [{ kind: 'character', key: 'mira', transient: 'looking back' }] }) as { drawn_from_names?: string[] }
+    expect(prompts[0]).toBe('1girl, long black hair, grey eyes, young adult, slender, red cloak, looking back, waiting, Old Dock, rusted crane')
+    expect(made.drawn_from_names).toEqual(['item cloak (red cloak)', 'location dock (Old Dock)'])
+    await call(tools, 'set_visual_identity', { kind: 'item', key: 'cloak', description: 'A heavy cloak.', tags: ['crimson wool', 'brass clasp', 'frayed hem'], negative_tags: [] })
+    await call(tools, 'generate_transient_image', { scene: 'waiting', subjects: [{ kind: 'character', key: 'mira', transient: 'looking back' }] })
+    expect(prompts[1]).toContain('slender, red cloak, crimson wool, looking back')
+    expect(prompts[1]).not.toContain('brass clasp')
+  })
+})
+
+describe('portraits made before a scene', () => {
+  class Faces extends Images {
+    override capabilities() { return { negativePrompt: true, seed: true, size: true, steps: true, references: 'reference' as const, maxCount: 1, formats: ['image/png'], identity: true } }
+  }
+
+  it('makes a missing portrait first when the service keeps faces, and sends it with the scene', async () => {
+    const { root, story } = await fixture()
+    const service = new Faces()
+    const generated: string[] = []
+    const tools = imageTools({ root, story, service, turn: 4, timelineNode: 'n7', generated })
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: MIRA, tags: [], negative_tags: [] })
+    const made = await call(tools, 'generate_transient_image', { scene: 'waiting', subjects: [{ kind: 'character', key: 'mira', transient: '' }] }) as { portraits_made?: string[] }
+    expect(made.portraits_made).toEqual(['Mira'])
+    expect(service.calls).toEqual([{ references: 0 }, { references: 1 }])
+    expect(generated[0]).toMatch(/reference\.png$/)
+    await call(tools, 'generate_transient_image', { scene: 'waiting', subjects: [{ kind: 'character', key: 'mira', transient: '' }] })
+    expect(service.calls).toHaveLength(3)
+  })
+
+  it('makes none for a service that only repaints', async () => {
+    const { tools, service } = await fixture()
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: MIRA, tags: [], negative_tags: [] })
+    await call(tools, 'generate_transient_image', { scene: 'waiting', subjects: [{ kind: 'character', key: 'mira', transient: '' }] })
+    expect(service.calls).toEqual([{ references: 0 }])
+  })
+})
+
+describe('what the story tracks, in pictures', () => {
+  it('draws the look of a public value a person has now, and never a hidden one', async () => {
+    const { tools, story, service } = await fixture()
+    const mira = story.characters.getBySourceId('mira')!.id
+    story.variables.define({ key: 'soaked', name: 'Soaked', kind: 'flag', subject: 'character', looks: [{ when: 'yes', tags: ['dripping wet clothes'] }] })
+    story.variables.define({ key: 'cursed', name: 'Cursed', kind: 'flag', subject: 'character', visibility: 'hidden', looks: [{ when: 'yes', tags: ['glowing rune'] }] })
+    story.variables.set('soaked', 'character', mira, { value: true }, 4)
+    story.variables.set('cursed', 'character', mira, { value: true }, 4)
+    const prompts: string[] = []
+    service.generate = async (prompt: string) => { prompts.push(prompt); return { model: 'paint-1', images: [{ data: new Blob([PNG], { type: 'image/png' }), mediaType: 'image/png' }] } }
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: MIRA, tags: [], negative_tags: [] })
+    await call(tools, 'generate_transient_image', { scene: 'waiting', subjects: [{ kind: 'character', key: 'mira', transient: '' }] })
+    expect(prompts[0]).toContain('dripping wet clothes')
+    expect(prompts[0]).not.toContain('glowing rune')
+  })
+})
+
+describe('hidden things', () => {
+  it('are refused as subjects of a scene, which the player sees', async () => {
+    const { tools, story } = await fixture()
+    story.edit({ turn: 1, places: [{ key: 'dock', name: 'Dock' }], items: [{ key: 'knife', name: 'Knife', hidden: true, at: { location: 'dock' } }] })
+    await expect(call(tools, 'generate_transient_image', { scene: 'a glint', subjects: [{ kind: 'item', key: 'knife', transient: '' }] })).rejects.toThrow(/hidden until the story reveals it/)
+    await expect(call(tools, 'generate_reference_image', { kind: 'item', key: 'knife' })).rejects.toThrow(/would show it in the gallery/)
+  })
+})
+
+describe('portraits after the look changes', () => {
+  it('are not sent once the look moved on, are named as outdated, and the replaced one is kept', async () => {
+    const { tools, service, root } = await fixture()
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: MIRA, tags: [], negative_tags: [] })
+    await call(tools, 'generate_reference_image', { kind: 'character', key: 'mira' })
+    await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier, hair cut short.', person: { ...MIRA, hair: 'short black hair' }, tags: [], negative_tags: [] })
+    const made = await call(tools, 'generate_transient_image', { scene: 'waiting', subjects: [{ kind: 'character', key: 'mira', transient: '' }] }) as { outdated_portraits?: string[] }
+    expect(made.outdated_portraits).toEqual(['character mira'])
+    expect(service.calls.at(-1)).toEqual({ references: 0 })
+    await call(tools, 'generate_reference_image', { kind: 'character', key: 'mira' })
+    const { readdirSync } = await import('node:fs')
+    const earlier = readdirSync(root, { recursive: true }).map(String).filter(entry => entry.includes('earlier'))
+    expect(earlier.some(entry => entry.endsWith('.png'))).toBe(true)
+    const again = await call(tools, 'generate_transient_image', { scene: 'waiting', subjects: [{ kind: 'character', key: 'mira', transient: '' }] }) as { outdated_portraits?: string[] }
+    expect(again.outdated_portraits).toBeUndefined()
+    expect(service.calls.at(-1)).toEqual({ references: 1 })
   })
 })

@@ -38,6 +38,10 @@ export interface Config {
   catalogueMaxBytes: Volatile<number>
   /** Days the files an update replaced are kept in the trash folder before they are deleted; 0 keeps them for good. */
   catalogueTrashDays: Volatile<number>
+  imageCacheBytes: Volatile<number>
+  imageThumbPixels: Volatile<number>
+  imagePreviewPixels: Volatile<number>
+  imageCopyQuality: Volatile<number>
   /** How many checkpoints of a world's files are kept (the newest ones). */
   worldCheckpointsKept: Volatile<number>
   /** Seconds between looks at the stories that go on while their player is away; 0 never looks. Only a story that switched it on is touched. */
@@ -80,6 +84,10 @@ export const Config = z.object({
   }).default({ ...DEFAULT_OFFLOAD }).volatile(),
   catalogueMaxBytes: z.number().min(1024).default(256 * 1024 * 1024).volatile(),
   catalogueTrashDays: z.number().min(0).default(30).volatile(),
+  imageCacheBytes: z.number().min(0).default(536_870_912).volatile(),
+  imageThumbPixels: z.number().min(64).max(2048).default(384).volatile(),
+  imagePreviewPixels: z.number().min(256).max(4096).default(1280).volatile(),
+  imageCopyQuality: z.number().min(1).max(100).default(82).volatile(),
   worldCheckpointsKept: z.number().min(1).max(500).default(30).volatile(),
   autonomyTickSeconds: z.number().min(0).max(3600).default(30).volatile(),
   importMaxUploadBytes: z.number().min(1024).default(100 * 1024 * 1024).volatile(),

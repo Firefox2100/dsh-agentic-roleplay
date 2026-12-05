@@ -197,6 +197,7 @@ export function parseRecordsEdit(value: unknown): RecordsEdit {
       only: strings(entry, 'only'), min: num(entry, 'min'), max: num(entry, 'max'), integer: bool(entry, 'integer'), options: strings(entry, 'options'), default: scalar(entry, 'default'),
       baseline: bool(entry, 'baseline'), visibility: text(entry, 'visibility') as VariableVisibility | undefined, always: bool(entry, 'always'),
       bands: Array.isArray(entry['bands']) ? entry['bands'].filter(isObject).map(band => ({ upTo: num(band, 'up_to') ?? Number.NaN, label: text(band, 'label') ?? '' })) : undefined,
+      looks: Array.isArray(entry['looks']) ? entry['looks'].filter(isObject).map(look => ({ when: text(look, 'when') ?? '', tags: strings(look, 'tags') ?? [] })) : undefined,
     })),
     intentsAdded: array('intents_added').map((entry): NewIntentSpec => defined<NewIntentSpec>({
       character: text(entry, 'character') ?? '', type: (text(entry, 'type') ?? '') as IntentType, name: text(entry, 'name') ?? '', description: text(entry, 'description'),
@@ -672,6 +673,7 @@ export function recordsEditSchema(options: { characters?: readonly string[]; cha
             visibility: { type: 'string', enum: [...VARIABLE_VISIBILITIES], description: 'public: anyone present can tell; private: only the character it belongs to (and the game master); hidden: only the game master.' },
             bands: { type: 'array', items: { type: 'object', properties: { up_to: { type: 'number' }, label: { type: 'string' } }, required: ['up_to', 'label'], additionalProperties: false }, description: 'Words for ranges of a number, lowest first: values up to up_to are called label.' },
             always: { type: 'boolean', description: 'Tell it always, not only once it differs from its default.' },
+            looks: { type: 'array', items: { type: 'object', properties: { when: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } } }, required: ['when', 'tags'], additionalProperties: false }, description: 'For a public value that shows: what a picture draws while it is that value (when: a band\'s label, an option, or yes/no), as short picture tags.' },
           },
           required: ['key', 'name', 'kind', 'subject'],
           additionalProperties: false,

@@ -5,6 +5,7 @@ import type { AlternateOpeningText, WorldInfo, WorldInfoEdit } from '../../share
 import { parseOpeningParts, partsText, type OpeningPart } from '../../shared/opening.ts'
 import { parseSwitchboard } from '../../shared/settings.ts'
 import { parseSampling } from '../../shared/sampling.ts'
+import { artDirectionToFile, parseArtDirection } from '../../shared/art-direction.ts'
 import { startQuestionsToFile } from '../../shared/start-questions.ts'
 import { formatIssue } from '../validation.ts'
 import { parseWorldFile, WORLD_FILE_NAME } from './world-file.ts'
@@ -49,6 +50,7 @@ function infoOf(document: Json, startQuestions: WorldInfo['startQuestions'] = []
     opening: plain, ...(parts === undefined ? {} : { openingParts: parts }), authorName: textOf(author['name']), authorUrl: textOf(author['url']),
     timeZone: textOf(document['time_zone']), startingTime: textOf(document['starting_time']), language: textOf(document['language']), preset: textOf(document['preset']), lorebooks: Array.isArray(document['lorebooks']) ? document['lorebooks'].filter((name): name is string => typeof name === 'string') : [], version: (typeof document['version'] === 'number' ? String(document['version']) : textOf(document['version'])),
     sampling: parseSampling(document['sampling'], 'sampling', []),
+    artDirection: parseArtDirection(document['art_direction'], 'art_direction', []),
     tools: toolsOf(document['tools']), autonomy: document['autonomy'] === true, startQuestions,
     alternateOpenings: Array.isArray(document['alternate_openings']) ? document['alternate_openings'].flatMap(alternateOf) : [],
   }
@@ -110,6 +112,7 @@ async function changeWorldInfo(directory: string, edit: WorldInfoEdit): Promise<
   if (edit.lorebooks !== undefined) { if (edit.lorebooks.length === 0) delete document['lorebooks']; else document['lorebooks'] = edit.lorebooks }
   if (edit.alternateOpenings !== undefined) { if (edit.alternateOpenings.length === 0) delete document['alternate_openings']; else document['alternate_openings'] = edit.alternateOpenings.map(entry => ({ title: entry.title === '' ? entry.text.slice(0, 40) : entry.title, ...(entry.parts === undefined ? { text: entry.text } : { parts: entry.parts }), ...(entry.character === undefined || entry.character === '' ? {} : { character: entry.character }) })) }
   if (edit.sampling !== undefined) { if (Object.keys(edit.sampling).length === 0) delete document['sampling']; else document['sampling'] = edit.sampling }
+  if (edit.artDirection !== undefined) { const file = artDirectionToFile(edit.artDirection); if (Object.keys(file).length === 0) delete document['art_direction']; else document['art_direction'] = file }
   if (edit.autonomy !== undefined) { if (edit.autonomy) document['autonomy'] = true; else delete document['autonomy'] }
   if (edit.tools !== undefined) { if (Object.keys(edit.tools).length === 0) delete document['tools']; else document['tools'] = edit.tools }
   const next = JSON.stringify(document, null, /^([ \t]+)"/m.exec(text)?.[1] ?? '  ') + (text.endsWith('\n') ? '\n' : '')

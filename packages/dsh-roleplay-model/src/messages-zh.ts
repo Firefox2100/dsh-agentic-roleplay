@@ -278,6 +278,8 @@ const ZH: Readonly<Record<string, string>> = {
   'You and others have already written to them since they were last here and they have not answered: do not press, and never complain about it.': '自从他上次来过之后，你和别人已经给他写过消息而他没有回复：不要催促，也绝不要为此抱怨。',
   'If nothing makes you want to write now, leave the utterance empty.': '如果现在没有什么让你想写的，台词就留空。',
   'While the player was away, these messages reached their character, who has read them: {messages}. Refer to them only if the player does.': '玩家不在的时候，这些消息送到了他的角色手里，他已经读过：{messages}。只有玩家提起时才提到它们。',
+  'The player sent {count} picture(s) with this message; they are kept in the story\'s library.': '玩家随这条消息发送了 {count} 张图片，已保存在故事的图库中。',
+  'The player sent {count} picture(s) with this message, kept in the story\'s library. What they show: {descriptions} Take them as what the player shows or means in the story, and say in words what matters of them, so that the story remembers it.': '玩家随这条消息发送了 {count} 张图片，已保存在故事的图库中。图片内容：{descriptions} 把它们当作玩家在故事中展示或想表达的东西，并用文字说出其中要紧的部分，好让故事记住。',
   ' Given for this story: {folders}.': '本故事另外给了：{folders}。',
   '{path} (read only)': '{path}（只读）',
   '{path} (read and write)': '{path}（可读可写）',
@@ -315,5 +317,7 @@ const ZH: Readonly<Record<string, string>> = {
   'Still open': '尚未了结',
   'It is now {time}.': '现在是{time}。',
   'The story goes on.': '故事继续。',
+  'This turn ended without an answer. Send it again, rephrase it, or take the story back one turn.': '这个回合没有得到回应。请重新发送、换个说法，或把故事回退一个回合。',
+  'Of that background, only you and a small circle know these: do not tell anyone outside it just because they ask; tell it only if you choose to, for a reason that fits you: ': '以上背景中，下面这些只有你和一小圈人知道：不要只因为别人问就告诉圈子外的人；只有在你自己有符合你性格的理由、并且愿意时才说：',
 }
 export { ZH }

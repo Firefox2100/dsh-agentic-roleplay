@@ -4,6 +4,7 @@ import { Modal } from '../ui/Modal.tsx'
 import { imageUrl, loadGallery, type GalleryImage, type GalleryTarget } from '../widgets/gallery-view/gallery-api.ts'
 import type { Translate } from './WorldEditor.tsx'
 import css from './PictureActions.module.css'
+import { sizedImage } from '../image-size.ts'
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const isPng = (image: GalleryImage): boolean => image.path.toLowerCase().endsWith('.png') && image.unreadable !== true
@@ -48,7 +49,7 @@ function PicturePicker({ t, target, onPick, onClose }: { t: Translate; target: G
         <div className={css.grid}>
           {state.images.map(image => (
             <button key={image.path} type="button" className={css.tile} title={image.description ?? image.path} aria-label={image.description ?? image.path} aria-busy={choosing === image.path} disabled={choosing !== undefined} onClick={() => { choose(image) }}>
-              <img className={css.thumb} src={imageUrl(target, image)} alt="" loading="lazy" decoding="async" />
+              <img className={css.thumb} src={sizedImage(imageUrl(target, image), 'thumb')} alt="" loading="lazy" decoding="async" />
             </button>
           ))}
         </div>

@@ -11,6 +11,7 @@ import css from './CharactersPanel.module.css'
 import { PictureActions } from './PictureActions.tsx'
 import type { GalleryTarget } from '../widgets/gallery-view/gallery-api.ts'
 import { navigateEditorTabs } from './EditorTabs.tsx'
+import { sizedImage } from '../image-size.ts'
 
 /** A steady colour per name, for a portrait that does not exist yet. */
 function hueOf(name: string): number {
@@ -24,7 +25,7 @@ function Portrait({ character, t, generating, disabled, onGenerate, gallery, onF
   return <div className={css.portraitColumn}>
     <button className={css.portraitBox} type="button" disabled={disabled || generating} aria-label={action} title={action} onClick={onGenerate}>
       {character.portrait !== undefined
-        ? <img className={css.portrait} src={character.portrait} alt="" loading="lazy" decoding="async" />
+        ? <img className={css.portrait} src={sizedImage(character.portrait, 'thumb')} alt="" loading="lazy" decoding="async" />
         : <div className={`${css.portrait} ${css.placeholder}`} style={{ background: `hsl(${hueOf(character.name)} 22% 88%)` }} role="img" aria-label={t('portraitMissing')}>
             <span className={css.initial} aria-hidden="true">{Array.from(character.name)[0]?.toUpperCase()}</span>
             <span className={css.missing}>{t('portraitMissing')}</span>

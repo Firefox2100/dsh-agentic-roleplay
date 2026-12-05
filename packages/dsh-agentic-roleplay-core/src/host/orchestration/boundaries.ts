@@ -65,6 +65,8 @@ export interface KnowledgeView {
   routes: string[]
   /** Titles of the background the character knows: what is its own to know and what everyone knows. */
   lore: string[]
+  /** The titles among `lore` that only a small circle knows (the entry's scope is not everyone): told as secrets, so that a character does not hand them to whoever asks. */
+  secrets: string[]
 }
 
 export interface FactionAffiliationView {
@@ -620,6 +622,8 @@ export interface TurnStore {
   cast(): CastMember[]
   /** What the chat's settings say now; read at each round, so a change applies at once. */
   settings(): ChatSettings
+  /** What one character has said in the turns delivered to the player on the way to where the story stands, oldest first: the words as the player read them, which the records may have reworded. */
+  delivered?(characterKey: string): string[]
   /** An instruction text in the language of the chat. */
   text(id: string, variables?: Readonly<Record<string, string | number>>): string
   /** What is not allowed in the story: the world's rules and the player's own. */

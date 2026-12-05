@@ -1,3 +1,4 @@
+import { shippedLanguages } from '../../../src/host/prompts/library.ts'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -63,7 +64,7 @@ describe('the tools of lorebook authoring', () => {
     const made = await call('apply_steering', {}) as { preset: string; rules: string[] }
     expect(made).toMatchObject({ preset: 'harbor', rules: ['roleplay/game-master'] })
     const preset = loadPreset(root, 'harbor')
-    expect(preset.summary).toMatchObject({ title: 'Harbor book', languages: ['en', 'zh'], rules: ['roleplay/game-master'], problems: [] })
+    expect(preset.summary).toMatchObject({ title: 'Harbor book', languages: [...shippedLanguages()].sort(), rules: ['roleplay/game-master'], problems: [] })
     const style = preset.files.get('en/roleplay/style.md')!
     expect(style.startsWith('Write the narration')).toBe(true)
     expect(style).toContain('Write in the present tense.')

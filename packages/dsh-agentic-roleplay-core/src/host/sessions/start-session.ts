@@ -133,6 +133,9 @@ export async function startSession(deps: StartSessionDeps, request: StartSession
   const given = ((request.settings as { sampling?: Record<string, unknown> } | undefined)?.sampling) ?? {}
   const suggested = { ...world.sampling, ...preset?.summary.sampling }
   if (Object.keys(suggested).length > 0) settings = { ...settings, sampling: { ...settings.sampling, ...Object.fromEntries(Object.entries(suggested).filter(([key]) => given[key] === undefined)) } }
+  // The world's look becomes the story's own, so the person can change it for this story alone; what the start chose wins.
+  const givenImages = ((request.settings as { images?: Record<string, unknown> } | undefined)?.images) ?? {}
+  if (world.artDirection !== undefined) settings = { ...settings, images: { ...settings.images, ...Object.fromEntries(Object.entries(world.artDirection).filter(([key]) => givenImages[key] === undefined)) } }
 
   let startsAt = world.clock?.startingTime
   if (startingTimeAsked !== undefined && startingTimeAsked.trim() !== '') {

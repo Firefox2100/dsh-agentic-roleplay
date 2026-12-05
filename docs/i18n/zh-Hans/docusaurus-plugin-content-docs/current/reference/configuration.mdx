@@ -21,6 +21,10 @@ title: 配置参考
 | `catalogueMaxBytes` | 256 MiB | 下载世界的大小上限，压缩包和解压结果分别检查 |
 | `autonomyTickSeconds` | 30 | 查看已打开[“我不在时故事继续”](../playing/settings)的故事的间隔（秒，最短 5）；0 表示从不查看 |
 | `catalogueTrashDays` | 30 | 目录更新替换的文件在 `.trash/worlds/` 中保留的天数；0 表示永久保留 |
+| `imageCacheBytes` | 536870912 | 图片的 WebP 副本在 `<root>/.cache/images/` 中最多占用的空间；最久未显示的先删除 |
+| `imageThumbPixels` | 384 | 图片网格、头像和封面中副本的最长边 |
+| `imagePreviewPixels` | 1280 | 对话中副本的最长边；打开图片时显示原图 |
+| `imageCopyQuality` | 82 | 副本的 WebP 质量，1 到 100 |
 | `importMaxUploadBytes` | 100 MiB | 角色卡上传大小上限 |
 | `importConcurrency` | 4 | 可同时运行的导入与创作辅助请求数 |
 | `importReasoning` | 空 | 导入与创作助手及创作对话的推理等级；留空依次使用 `childReasoning` 和对话设置 |
@@ -154,6 +158,12 @@ title: 配置参考
 | `images.reuse` / `images.highRes` | `true` / `false` | 复用已有图片，以及可选的第二次大图渲染 |
 | `images.interpret` | `true` | 为故事描述上传的图片 |
 | `images.interpreterModel` / `images.captioner` | 空 / 空 | 理解上传图片和为生成图片写说明的模型；留空使用对话模型 |
+| `images.style` / `images.negative` / `images.quality` | 空 | 故事的美术指导：共用画风、图片要避免的内容（图像服务有反向提示词时作为反向提示词）以及放在最前面的词；新故事沿用世界的 `art_direction` |
+| `images.setting` | 空 | 所有图片所属的时代、地点和文化，写进每张图片的提示词；新故事沿用世界的设置；为空时，图像代理会在第一张图之前根据世界的描述和日期写好它 |
+| `images.portraitSize` / `images.wideSize` / `images.squareSize` | `832x1216` / `1216x832` / `1024x1024` | 人物、地点与场景、物品的尺寸，仅在图像服务接受尺寸时使用 |
+| `images.steps` | 0 | 图像服务接受时的采样步数；0 表示交给服务决定 |
+| `images.promptStyle` | `natural` | 图片提示词的写法：`natural` 句子，`tags`（给按标签训练的模型的标签列表），或 `mixed`（外观用标签、当前情景用句子） |
+| `images.promptTokens` | 0 | 标签列表最多容纳的估算 token 数，先舍弃最不重要的标签；0 表示不限，句子从不截断 |
 | `diagnostics.keepRuns` | `false` | 在会话文件夹中保留最近 60 次辅助运行追踪，其中包含角色私密上下文 |
 
 界面会显示当前数值边界。未知字段会被拒绝。提供方专属的嵌入请求参数保存在 `embedding.options`。

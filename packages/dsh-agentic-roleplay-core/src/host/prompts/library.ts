@@ -60,9 +60,10 @@ const textOf = (path: string): string => readFileSync(path, 'utf8').replaceAll('
 /** A prompt as the package ships it, without a roleplay root: for code that has none, such as tests. */
 export function shippedText(id: string, language = FALLBACK_LANGUAGE, variables: PromptVariables = {}): string {
   const directory = shippedPromptsDirectory()
+  const tag = languageOf(language)
   // Unsupported languages use English instructions while retaining their requested output language.
-  const path = [language, FALLBACK_LANGUAGE].map(name => join(directory, name, `${id}.md`)).find(candidate => existsSync(candidate)) ?? join(directory, language, `${id}.md`)
-  return fill(id, textOf(path), variables, language)
+  const path = [tag, FALLBACK_LANGUAGE].map(name => join(directory, name, `${id}.md`)).find(candidate => existsSync(candidate)) ?? join(directory, tag, `${id}.md`)
+  return fill(id, textOf(path), variables, tag)
 }
 
 export function listFiles(directory: string, prefix = ''): string[] {
@@ -197,5 +198,5 @@ export function inheritPrompts(from: string, to: string): void {
 
 /** The languages the package ships prompts in. */
 export function shippedLanguages(shipped: string = shippedPromptsDirectory()): string[] {
-  return readdirSync(shipped, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)
+  return readdirSync(shipped, { withFileTypes: true }).filter(entry => entry.isDirectory() && listFiles(join(shipped, entry.name)).length > 0).map(entry => entry.name)
 }

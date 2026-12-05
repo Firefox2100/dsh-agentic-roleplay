@@ -9,7 +9,9 @@ import type {} from '../../panel/slot-contract.ts'
 import { worldSource } from '../../world-editor/authored-world-source.ts'
 import { WorldEditor } from '../../world-editor/WorldEditor.tsx'
 import type { AvatarsFace } from './avatars-controller.ts'
-import css from './AvatarsPage.module.css'import { IconChevronLeft, IconRefresh } from '../../ui/icons.tsx'
+import css from './AvatarsPage.module.css'
+import { IconChevronLeft, IconRefresh } from '../../ui/icons.tsx'
+import { sizedImage } from '../../image-size.ts'
 
 
 export type AvatarsPageProps =
@@ -25,7 +27,7 @@ function Card({ avatar, editLabel, deleteLabel, onEdit, onDelete }: { avatar: Av
       <button type="button" className={css.open} aria-label={`${editLabel}: ${avatar.name}`} onClick={onEdit}>
         {avatar.portrait === undefined
           ? <span className={css.placeholder} style={{ background: `hsl(${hueOf(avatar.name)} 22% 88%)` }} aria-hidden="true">{Array.from(avatar.name)[0]?.toUpperCase()}</span>
-          : <img className={css.portrait} src={avatar.portrait} alt="" loading="lazy" decoding="async" />}
+          : <img className={css.portrait} src={sizedImage(avatar.portrait, 'thumb')} alt="" loading="lazy" decoding="async" />}
         <span className={css.text}>
           <span className={css.name}>{avatar.name}</span>
           {avatar.summary !== '' && <span className={css.summary}>{avatar.summary}</span>}

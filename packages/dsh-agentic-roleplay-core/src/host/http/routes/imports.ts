@@ -5,10 +5,11 @@ import { parseChoices } from '../../import/store.ts'
 import { parseSelectionChoice } from '../../import/staging.ts'
 import { sendError, sendJson } from '../respond.ts'
 import type { ApiDeps } from '../api.ts'
+import { copySizeOf } from '../../images/copies.ts'
 import { type Routes, catalogueFailure, importFailure, languageField, sendImage, updateField } from './shared.ts'
 
 /** The routes of the API for imports. */
-export function importsRoutes({ importer }: ApiDeps): Routes {
+export function importsRoutes({ imageCopies, importer }: ApiDeps): Routes {
   return {
     '/worlds/import/card': {
       POST: async (req, res, url) => {
@@ -115,7 +116,7 @@ export function importsRoutes({ importer }: ApiDeps): Routes {
     },
     '/worlds/import/picture': {
       GET: async (_req, res, url) => {
-        try { await sendImage(res, await importer.picture(url.searchParams.get('id') ?? '')) }
+        try { await sendImage(res, await importer.picture(url.searchParams.get('id') ?? ''), { copies: imageCopies, size: copySizeOf(url.searchParams.get('size')) }) }
         catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
       },
     },

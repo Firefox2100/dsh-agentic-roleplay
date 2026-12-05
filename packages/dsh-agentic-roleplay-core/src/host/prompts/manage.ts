@@ -21,7 +21,8 @@ export class PromptManager {
   constructor(private readonly library: PromptLibrary, private readonly now: () => Date = () => new Date()) {}
 
   list(): PromptEntry[] {
-    return this.library.languages.flatMap(language => listFiles(join(this.library.shipped, language)).map(id => this.entry(id, language))).sort((a, b) => a.id.localeCompare(b.id) || a.language.localeCompare(b.language))
+    const ids = listFiles(join(this.library.shipped, 'en'))
+    return this.library.languages.flatMap(language => ids.map(id => this.entry(id, language))).sort((a, b) => a.id.localeCompare(b.id) || a.language.localeCompare(b.language))
   }
 
   /** @throws {PromptEditError} for a prompt the package does not ship. */
@@ -56,8 +57,10 @@ export class PromptManager {
   }
 
   private shipped(id: string, language: string): string {
-    const file = ID.test(id) ? join(this.library.shipped, language, `${id}.md`) : undefined
-    if (file === undefined || !LANGUAGE_FOLDER.test(language) || !existsSync(file)) throw new PromptEditError(`there is no shipped prompt "${id}" in "${language}"`)
+    const file = ID.test(id) && LANGUAGE_FOLDER.test(language)
+      ? [language, 'en'].map(tag => join(this.library.shipped, tag, `${id}.md`)).find(candidate => existsSync(candidate))
+      : undefined
+    if (file === undefined) throw new PromptEditError(`there is no shipped prompt "${id}" in "${language}" or English`)
     return readFileSync(file, 'utf8')
   }
 

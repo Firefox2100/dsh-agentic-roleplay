@@ -4,6 +4,8 @@ title: world.json
 
 `world.json` 提供世界的稳定 `id`、必填 `name`、可选 `description`、作者、`metadata.tags`、开场消息、旁白声音和世界级变量初值。
 
+可选的 `art_direction` 规定这个世界所有图片的外观：`style`（画风）、`setting`（所有图片所属的时代、地点和文化，让衣着、发型和建筑符合这个世界，例如 `1890s river port, gaslight`；为空时，图像代理会在故事的第一张图之前根据世界的描述写好它）、`negative`（任何图片都不出现的内容）、`quality`（有些图像模型要求放在最前面的词）、`portrait_size`、`wide_size`、`square_size`（`宽x高`，边长 64 到 4096 且为 8 的倍数；人物用竖幅，地点和场景用横幅，物品用方形）`steps`（0 到 150，0 表示由服务决定）、`prompt_style`（默认 `natural` 句子，适合带语言编码器的模型；`tags` 适合按标签训练的模型；`mixed` 外观用标签、当前情景用句子）和 `prompt_tokens`（0 到 1000，标签列表最多容纳的估算 token 数；0 表示不限）。新故事会把它复制进自己的设置（`images.*`），玩家可以在那里修改；世界编辑器的“简介”页可以编辑它。
+
 ```json
 {
   "id": "9d56bc2e-83ac-4eb0-b7bf-fac48772a6ef",

@@ -4,6 +4,7 @@ import { isImagePath, partsText, type OpeningPart } from '../../shared/opening.t
 import { imageUrl, loadGallery, type GalleryImage, type GalleryTarget } from '../widgets/gallery-view/gallery-api.ts'
 import type { Translate } from './WorldEditor.tsx'
 import css from './CharactersPanel.module.css'
+import { sizedImage } from '../image-size.ts'
 
 export interface OpeningValue { text: string; parts?: OpeningPart[] }
 
@@ -50,7 +51,7 @@ export function OpeningEditor({ t, value, characters, worldId, rows = 6, onChang
             </select>
             {!pictures.some(image => image.path === part.path) && pictures.length > 0 && <span className={css.help}>{t('op_pictureMissing')}</span>}
           </label>
-          {target !== undefined && pictures.find(image => image.path === part.path) !== undefined && <img src={imageUrl(target, pictures.find(image => image.path === part.path)!)} alt="" style={{ maxHeight: 72, maxWidth: 128, objectFit: 'cover' }} />}
+          {target !== undefined && pictures.find(image => image.path === part.path) !== undefined && <img src={sizedImage(imageUrl(target, pictures.find(image => image.path === part.path)!), 'thumb')} alt="" style={{ maxHeight: 72, maxWidth: 128, objectFit: 'cover' }} />}
           <Button variant="ghost" size="sm" disabled={at === 0} onClick={() => { move(at, -1) }}>{t('op_up')}</Button>
           <Button variant="ghost" size="sm" disabled={at === parts.length - 1} onClick={() => { move(at, 1) }}>{t('op_down')}</Button>
           <Button variant="ghost" size="sm" onClick={() => { set(parts.filter((_, index) => index !== at)) }}>{t('op_remove')}</Button>

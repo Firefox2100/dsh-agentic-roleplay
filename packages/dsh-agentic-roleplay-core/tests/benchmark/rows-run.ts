@@ -232,6 +232,10 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
       await rig.api('/sessions/message', { method: 'POST', body: JSON.stringify({ id: story(), text: say }) })
       while (await rig.turns(story()) === before) {
         if (Date.now() - sent > TURN_LIMIT_MS) throw new Error(`no turn finished within ${TURN_LIMIT_MS / 60_000} minutes`)
+        // a turn the program ended without delivering is told to the player as a note: waiting out the limit for it would only hide why the row failed
+        const told = await rig.api<{ kind: string; lines: string[] }[]>(`/sessions/notes?id=${story()}`).catch(() => [])
+        const stopped = told.find(note => note.kind === 'stopped')
+        if (stopped !== undefined) throw new Error(`the turn ended without an answer: ${stopped.lines.join(' ')}`)
         await sleep(POLL_MS)
       }
       const delivered = await rig.api<Delivered>(`/sessions/export?id=${story()}&format=json&annotated=1`)

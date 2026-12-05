@@ -12,6 +12,8 @@ import { clearMetadata, readMetadata, writeMetadata } from '../storage/metadata.
 import { NARRATION_VOICE_CODEC } from '../storage/story-meta.ts'
 import { parsePlotsFile, plotReferenceProblems } from '../plots/load.ts'
 import { sharedFile } from '../images/shared-media.ts'
+import { artDirectionOf, type ArtDirection } from '../../shared/art-direction.ts'
+import { readSettings } from './settings.ts'
 
 export interface WorldStateDeps {
   state: Pick<RoleplayState, 'openSession'>
@@ -329,13 +331,18 @@ function entityOf(session: Session, kind: EntityImageKind, key: string): Picture
   return found
 }
 
+/** How the story's pictures look, from its settings. */
+function storyDirection(deps: WorldStateDeps, id: string): ArtDirection {
+  return artDirectionOf(readSettings(sessionFolder(deps.sessionsDir(), id)).images)
+}
+
 /** Generate or replace the reference picture of a session's place or thing from its copied identity. */
 export async function generateSessionEntityImage(deps: WorldStateDeps, id: string, kind: EntityImageKind, key: string, service: ImageGenerationService): Promise<WorldState> {
   const session = sessionOf(deps, id)
   const entity = entityOf(session, kind, key)
   const identity = session.visualIdentities.get(IMAGE_SUBJECT[kind], entity.id)
   if (identity === undefined) throw new InvalidEditProblems([`${entity.name} needs a visual identity before a picture can be generated`])
-  await generateReferenceImage(service, { root: sessionFolder(deps.sessionsDir(), id), subject: { ...addressOf(session, kind, entity), name: entity.name }, identity })
+  await generateReferenceImage(service, { root: sessionFolder(deps.sessionsDir(), id), subject: { ...addressOf(session, kind, entity), name: entity.name }, identity, direction: storyDirection(deps, id) })
   return worldOf(session, deps.sessionsDir())
 }
 
@@ -366,6 +373,7 @@ export async function generateSessionCharacterPortrait(deps: WorldStateDeps, id:
     root: sessionFolder(deps.sessionsDir(), id),
     subject: { kind: 'character', localId: character.sourceId ?? character.id, name: character.name, ...(identity.globalId === undefined ? {} : { globalId: identity.globalId }) },
     identity,
+    direction: storyDirection(deps, id),
   })
   return worldOf(session, deps.sessionsDir())
 }

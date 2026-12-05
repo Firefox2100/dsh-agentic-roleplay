@@ -148,7 +148,16 @@ export function moveProblems(outcome: Outcome, store: TurnStore): string[] {
   if (outcome.moveTo === undefined) return []
   if (outcome.result === 'failed') return [`${outcome.character}: its intent failed, so it does not go anywhere: leave moves_to out`]
   const checked = store.checkMove(outcome.character, outcome.moveTo)
-  return checked.ok ? [] : checked.problems.map(problem => `${outcome.character}: cannot go to ${outcome.moveTo?.location}: ${problem}`)
+  if (checked.ok) return []
+  return checked.problems.map(problem => `${outcome.character}: cannot go to ${outcome.moveTo?.location}: ${problem}${problem.startsWith('there is no way from') ? `. ${wayOut(store, outcome.character)}` : ''}`)
+}
+
+/** What to do about a destination the map has no way to: go by the ways it has, or say that the story carries the character there regardless (found live: eleven variants of one refused move until the turn was stopped). */
+function wayOut(store: TurnStore, characterKey: string): string {
+  const character = store.story.characters.getBySourceId(characterKey)
+  const from = character === undefined ? undefined : store.story.placements.get('character', character.id)?.locationId
+  const leads = from === undefined ? [] : [...new Set(store.story.locations.allExits().filter(exit => exit.fromId === from && exit.state === 'open').flatMap(exit => store.story.locations.get(exit.toId)?.name ?? []))]
+  return `${leads.length === 0 ? 'No open way leaves where it is' : `From where it is the open ways lead to: ${leads.join(', ')}`}. Send it to one of those first, or, when the story itself carries it there (a short cut the map does not list, a ride, a fall), set ignore_exits true on moves_to.`
 }
 
 /** Why what the outcomes do with things cannot be done, if it cannot: tried in order, each seeing what the one before did. */
@@ -157,7 +166,8 @@ export function itemProblems(outcomes: readonly Outcome[], store: TurnStore): st
   const failed = outcomes.filter(outcome => outcome.result === 'failed' && (outcome.itemChanges?.length ?? 0) > 0).map(outcome => `${outcome.character}: its intent failed, so it does nothing with things: leave item_changes out`)
   if (entries.length === 0) return failed
   const checked = store.checkItemChanges(entries)
-  return checked.ok ? failed : [...failed, ...checked.problems]
+  // tracking a thing is a convenience: a change the world cannot take is better left out than retried (found live: nine variants of putting a letter in a bag that could not hold it, until the turn was stopped)
+  return checked.ok ? failed : [...failed, ...checked.problems, 'if a change is not one the story needs to track, leave it out of item_changes and say it in the summary instead']
 }
 
 /** What the world made a character notice: taken up in the first attempt of a round, and told the same again on the retry. */

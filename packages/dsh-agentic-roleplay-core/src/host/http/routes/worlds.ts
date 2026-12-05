@@ -1,4 +1,5 @@
 import { CommandRefusedError } from '../../commands/registry.ts'
+import { copySizeOf } from '../../images/copies.ts'
 import { createReadStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { InvalidEditProblems } from '../../../shared/world-state.ts'
@@ -24,7 +25,7 @@ function checkpointFailure(res: Parameters<typeof sendError>[0], error: unknown)
 }
 
 /** The routes of the API for worlds. */
-export function worldsRoutes({ worlds, createWorld, starter, authorWorld, sayToAuthor, authoringStatus, authoringSettings, chatStatus, checkpoints, forgetAuthoring, translation, worldCharacters, avatars, playtest }: ApiDeps): Routes {
+export function worldsRoutes({ imageCopies, worlds, createWorld, starter, authorWorld, sayToAuthor, authoringStatus, authoringSettings, chatStatus, checkpoints, forgetAuthoring, translation, worldCharacters, avatars, playtest }: ApiDeps): Routes {
   return {
     '/worlds': {
       GET: async (_req, res) => { sendJson(res, 200, await worlds.list()) },
@@ -252,16 +253,18 @@ export function worldsRoutes({ worlds, createWorld, starter, authorWorld, sayToA
       GET: async (_req, res, url) => {
         const cover = await worlds.cover(url.searchParams.get('id') ?? '')
         if (cover === undefined) return sendError(res, 404, 'no cover')
+        const size = copySizeOf(url.searchParams.get('size'))
+        const image = (size === undefined ? undefined : await imageCopies?.copy(cover.file, size)) ?? { file: cover.file, size: cover.size, mediaType: cover.contentType }
         res.statusCode = 200
-        res.setHeader('content-type', cover.contentType)
-        res.setHeader('content-length', cover.size)
+        res.setHeader('content-type', image.mediaType)
+        res.setHeader('content-length', image.size)
         res.setHeader('x-content-type-options', 'nosniff')
         // The version in the URL changes with the file, so a matching one can be kept indefinitely.
         res.setHeader(
           'cache-control',
           cover.version === url.searchParams.get('v') ? 'private, max-age=31536000, immutable' : 'no-cache',
         )
-        await pipeline(createReadStream(cover.file), res)
+        await pipeline(createReadStream(image.file), res)
       },
     },
   }

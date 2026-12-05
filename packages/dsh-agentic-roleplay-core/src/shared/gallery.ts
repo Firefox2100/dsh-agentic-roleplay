@@ -12,6 +12,13 @@ export interface GalleryImage {
   createdAt: string
   prompt?: string
   revisedPrompt?: string
+  /** What the image service was asked to leave out, and the size, seed and steps it took: enough to make the picture again. */
+  negativePrompt?: string
+  size?: string
+  seed?: number
+  steps?: number
+  /** The parts of the picture drawn with a prompt of their own, one per person. */
+  regions?: { prompt: string; x: number; y: number; width: number; height: number }[]
   description?: string
   tags: string[]
   provider?: string

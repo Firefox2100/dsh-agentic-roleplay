@@ -24,7 +24,7 @@ const languages = env('BENCH_LANGS', LANGUAGES.join(',')).split(',') as Language
 const repeat = Number(env('BENCH_REPEAT', '1'))
 const threshold = Number(env('BENCH_THRESHOLD', String(DEFAULT_SETTINGS.decisions.reuseThreshold)))
 const out = env('BENCH_OUT', join(import.meta.dirname, '..', '..', '..', '..', 'eval', 'results'))
-const decision = { url: env('BENCH_DECISION_URL', 'http://localhost:8083/v1'), model: env('BENCH_DECISION_MODEL', 'kev-9b'), mode: 'decision' as const, confidence: 0.7 }
+const decision = { url: env('BENCH_DECISION_URL', 'http://localhost:8081/v1'), model: env('BENCH_DECISION_MODEL', 'kev-9b'), mode: 'decision' as const, confidence: 0.7 }
 
 interface Result {
   case: string

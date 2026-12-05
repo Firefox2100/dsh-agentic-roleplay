@@ -19,6 +19,10 @@ export const ASSISTANT_FIELDS = [
   { field: 'catalogueTrashDays', group: 'limits', kind: 'integer', min: 0, max: 3650, placeholder: '30' },
   { field: 'worldCheckpointsKept', group: 'limits', kind: 'integer', min: 1, max: 500, placeholder: '30' },
   { field: 'autonomyTickSeconds', group: 'limits', kind: 'integer', min: 0, max: 3600, placeholder: '30' },
+  { field: 'imageCacheBytes', group: 'limits', kind: 'integer', min: 0, max: 1099511627776, placeholder: '536870912' },
+  { field: 'imageThumbPixels', group: 'limits', kind: 'integer', min: 64, max: 2048, placeholder: '384' },
+  { field: 'imagePreviewPixels', group: 'limits', kind: 'integer', min: 256, max: 4096, placeholder: '1280' },
+  { field: 'imageCopyQuality', group: 'limits', kind: 'integer', min: 1, max: 100, placeholder: '82' },
 ] as const
 
 export type AssistantField = (typeof ASSISTANT_FIELDS)[number]['field']

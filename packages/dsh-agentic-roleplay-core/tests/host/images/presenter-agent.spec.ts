@@ -8,7 +8,7 @@ const runChild = vi.fn(async (_task: { prompt?: string; trace?: unknown }) => ({
 vi.mock('../../../src/host/agents/child.ts', () => ({ runChild }))
 vi.mock('../../../src/host/prompts/access.ts', () => ({ promptFor: () => 'be an image author' }))
 vi.mock('../../../src/host/images/interpreter.ts', () => ({ canReadImages: async () => false }))
-vi.mock('../../../src/host/images/tools.ts', () => ({ imageTools: () => [] }))
+vi.mock('../../../src/host/images/tools.ts', () => ({ imageTools: () => [], looklessNearPlayer: () => [] }))
 
 const { runImagePresenter } = await import('../../../src/host/images/presenter-agent.ts')
 

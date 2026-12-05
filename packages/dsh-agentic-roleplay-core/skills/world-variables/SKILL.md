@@ -27,6 +27,7 @@ when_to_use: Before you change or replace the world's variables with write_world
 | `bands` | list | Words for ranges: `[{ "up_to": number, "label": text }]`. |
 | `baseline` | true/false | A value that drifts back to a baseline (a temperament). |
 | `always` | true/false | Always shown in a brief. |
+| `looks` | list | What pictures draw while the value is one thing: `[{ "when": band label, option, "yes" or "no", "tags": [picture tags] }]`. Only a `public` value is drawn. |
 | `description` | text | What it measures. |
 | `update` | text | **When and how it changes.** A sentence, for example "rises by 1 for each hour of hard work, falls with sleep; talking or reading changes nothing". Without a clear rule a value moves for nothing. |
 
@@ -37,6 +38,7 @@ Initial values for a given character, item or place go in that entity's own `var
 - Do not turn prose state into a variable because it can be counted. Relationships, knowledge, placement and item state already have their own models.
 - Say in `update` what does **not** change it as well as what does.
 - `description` and `update` are what the game master and the check after each turn read: write them for that reader.
+- Give `looks` only to a value someone could see (a wound, soaked clothes, a lit lamp), with short tags a picture can show.
 - Feelings (valence, arousal, dominance) are built in; do not declare them.
 - A world has a limited number of variables (60). Prefer few that matter.
 
@@ -56,7 +58,8 @@ Initial values for a given character, item or place go in that entity's own `var
     "visibility": "public",
     "description": "How worn out the character is.",
     "update": "Rises by 1 for each hour of hard work, falls by 3 with a night's sleep; talking or reading changes nothing.",
-    "bands": [{ "up_to": 3, "label": "rested" }, { "up_to": 7, "label": "tired" }, { "up_to": 10, "label": "exhausted" }]
+    "bands": [{ "up_to": 3, "label": "rested" }, { "up_to": 7, "label": "tired" }, { "up_to": 10, "label": "exhausted" }],
+    "looks": [{ "when": "exhausted", "tags": ["dark circles under eyes", "slumped shoulders"] }]
   }
 ]
 ```

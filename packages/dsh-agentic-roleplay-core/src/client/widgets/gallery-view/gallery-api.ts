@@ -45,6 +45,13 @@ export async function updateImage(target: GalleryTarget, path: string, update: {
   return await response.json() as GalleryImage
 }
 
+/** Makes a scene picture of a story again beside the first, with its prompt or an edited one, and its seed or a new one. @returns the new picture's path. */
+export async function remakeImage(target: GalleryTarget, path: string, change: { prompt?: string; sameSeed: boolean }, signal: AbortSignal): Promise<string> {
+  const response = await fetch(`${route(target, '/remake')}&path=${encodeURIComponent(path)}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(change), signal })
+  if (!response.ok) throw await failure(response)
+  return (await response.json() as { path: string }).path
+}
+
 /** Has a model that reads images describe a picture of a world, replacing its description, tags and subjects. */
 export async function describeImage(target: GalleryTarget, path: string, signal: AbortSignal): Promise<GalleryImage> {
   const response = await fetch(`${route(target, '/describe')}&path=${encodeURIComponent(path)}`, { method: 'POST', credentials: 'same-origin', signal })

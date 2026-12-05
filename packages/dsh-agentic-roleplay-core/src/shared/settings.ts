@@ -9,6 +9,7 @@ import { DECISION_MODES, EXTRA_MODES, GATE_MODES, REPEAT_MODES, type DecisionMod
 import type { VectorStatus } from './vectors.ts'
 import { MAX_OWN_PINS } from './pins.ts'
 import { MAX_OWN_RULES } from './rules.ts'
+import { ART_DIRECTION_DEFAULTS, ART_TEXT_MAX, MAX_PROMPT_TOKENS, MAX_STEPS, PROMPT_STYLES, sizeProblem, type PromptStyle } from './art-direction.ts'
 
 /** What can be set for one chat. Stored as a file next to the chat's database: it is configuration, not story state. */
 export interface ChatSettings {
@@ -147,7 +148,7 @@ export interface ChatSettings {
     tools: 'auto' | 'required'
   }
   prompts: {
-    /** The language of the instructions the models are given: a folder of `prompts` in the roleplay root (`en`, `zh`). A language without prompts of its own uses the English ones. */
+    /** The language of the instructions the models are given: a folder under `prompts`. Each missing prompt file falls back to its English counterpart. */
     language: string
   }
   reasoning: {
@@ -288,12 +289,32 @@ export interface ChatSettings {
     reuse: boolean
     /** Whether a picture is rendered again larger from its first result, when the image service can (the hires fix). */
     highRes: boolean
+    /** At most this many pictures a day made without being asked (important and every-turn modes); 0 is no limit. Pictures asked for are never held back. */
+    perDay: number
     /** Whether images the person brings are described by a model that can read images, so that they can be found. */
     interpret: boolean
     /** The model that describes them, as `provider/model`; empty is the chat's own model, which must be able to read images. */
     interpreterModel: string
     /** A model that only writes captions for pictures, as `provider/model` (a captioning model cannot call tools); the chat's model turns its caption into the description. Empty: the model above does both. */
     captioner: string
+    /** The art style every picture of the story shares; a new story takes its world's. */
+    style: string
+    /** The period, place and culture every picture belongs to; a new story takes its world's, and the image agent sets it from the world when it is empty. */
+    setting: string
+    /** What no picture should show, sent as the negative prompt where the image service has one. */
+    negative: string
+    /** Words the image model wants first (quality or score tags); empty for one that reads plain sentences. */
+    quality: string
+    /** Sizes as WIDTHxHEIGHT: portrait for people, wide for places and scenes, square for things. Used where the image service takes a size. */
+    portraitSize: string
+    wideSize: string
+    squareSize: string
+    /** Sampling steps where the image service takes them; 0 leaves them to it. */
+    steps: number
+    /** How picture prompts are written: sentences, a tag list, or tags for the look and sentences for the moment. */
+    promptStyle: PromptStyle
+    /** Most tokens a tag list may hold, estimated; 0 = no limit. */
+    promptTokens: number
   }
   dice: {
     /** Whether the player sees what was rolled: a collapsed card under the narration that can be opened, or nothing, to stay in the story. The dice are rolled either way. */
@@ -383,7 +404,7 @@ export const SETTINGS_SPEC = {
   pins: { own: text(MAX_OWN_PINS, '') },
   preview: { enabled: flag(true) },
   suggestions: { count: integer(0, 5, 3) },
-  images: { mode: choice(['off', 'manual', 'important', 'every-turn'], 'manual'), references: choice(['text-only', 'prefer-reference', 'require-reference'], 'prefer-reference'), reuse: flag(true), highRes: flag(false), interpret: flag(true), interpreterModel: text(200, ''), captioner: text(200, '') },
+  images: { mode: choice(['off', 'manual', 'important', 'every-turn'], 'manual'), references: choice(['text-only', 'prefer-reference', 'require-reference'], 'prefer-reference'), reuse: flag(true), highRes: flag(false), perDay: integer(0, 1000, 0), interpret: flag(true), interpreterModel: text(200, ''), captioner: text(200, ''), style: text(ART_TEXT_MAX.style, ''), setting: text(ART_TEXT_MAX.setting, ''), negative: text(ART_TEXT_MAX.negative, ''), quality: text(ART_TEXT_MAX.quality, ''), portraitSize: text(9, ART_DIRECTION_DEFAULTS.portraitSize), wideSize: text(9, ART_DIRECTION_DEFAULTS.wideSize), squareSize: text(9, ART_DIRECTION_DEFAULTS.squareSize), steps: integer(0, MAX_STEPS, 0), promptStyle: choice(PROMPT_STYLES, 'natural'), promptTokens: integer(0, MAX_PROMPT_TOKENS, 0) },
   dice: { visibility: choice(['hidden', 'card'], 'card') },
   tools: switchboard(),
   embedding: { options: record() },
@@ -500,6 +521,12 @@ export function parseSettings(value: unknown): SettingsParse {
   if (typeof zone === 'string' && zone !== '' && !isTimeZone(zone)) problems.push(`"clock.timeZone" is not a time zone this system knows: write it like Europe/London or UTC`)
   for (const [kind, name] of Object.entries((parsed['models'] ?? {}) as Record<string, unknown>)) {
     if (typeof name === 'string' && name !== '' && !MODEL_NAME.test(name)) problems.push(`"models.${kind}" must be written provider/model, for example localai/qwen`)
+  }
+  const images = (parsed['images'] ?? {}) as Record<string, unknown>
+  for (const field of ['portraitSize', 'wideSize', 'squareSize']) {
+    const size = images[field]
+    const problem = typeof size === 'string' ? sizeProblem(size) : undefined
+    if (problem !== undefined) problems.push(`"images.${field}" ${problem}`)
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, value: parsed as unknown as ChatSettings }
 }

@@ -18,7 +18,7 @@ export interface VisualImageSubject extends EntityImageAddress {
 
 export interface VisualImageMetadata {
   /** v1 images have no description or tags; they are still read. */
-  schema: 'dsh-roleplay-image/v1' | 'dsh-roleplay-image/v2' | 'dsh-roleplay-image/v3'
+  schema: 'dsh-roleplay-image/v1' | 'dsh-roleplay-image/v2' | 'dsh-roleplay-image/v3' | 'dsh-roleplay-image/v4'
   purpose: 'reference' | 'transient' | 'uploaded'
   /** v3: who made the image. Images before v3 were all generated. */
   origin?: 'generated' | 'uploaded'
@@ -31,6 +31,13 @@ export interface VisualImageMetadata {
   /** The prompt the provider was given, art direction and instructions included; none for an uploaded image. */
   prompt?: string
   revisedPrompt?: string
+  /** v4: what the picture was asked not to show, at what size, with which seed and steps, as far as the image service took them; a v4 picture with all of them can be made again. */
+  negativePrompt?: string
+  size?: string
+  seed?: number
+  steps?: number
+  /** v4: the parts of the picture drawn with a prompt of their own, one per person, as fractions of the picture. */
+  regions?: { prompt: string; x: number; y: number; width: number; height: number }[]
   /** What the picture shows, in plain words that stand on their own: for finding an image again and using it where its prompt would be too much. */
   description?: string
   /** Names of the subjects and their stable visual traits. */
@@ -42,6 +49,9 @@ export interface VisualImageMetadata {
   /** A picture downloaded for a character card: the addresses it came from and the card pieces that held each. */
   cardLinks?: { url: string; pieces: string[] }[]
 }
+
+/** The metadata every picture is written with now; earlier versions are still read. */
+export const IMAGE_SCHEMA = 'dsh-roleplay-image/v4' as const
 
 const PLURAL: Record<VisualSubjectKind, string> = { character: 'characters', location: 'locations', item: 'items' }
 /** Letters and digits of any script: an id written in the world's own language is as good a directory name as an ASCII one. */

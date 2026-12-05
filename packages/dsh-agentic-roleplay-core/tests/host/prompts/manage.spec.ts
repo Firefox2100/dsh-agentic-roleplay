@@ -11,9 +11,11 @@ let shipped: string
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'prompt-manage-'))
   shipped = await mkdtemp(join(tmpdir(), 'prompt-shipped-'))
-  for (const language of ['en', 'zh']) await mkdir(join(shipped, language, 'a'), { recursive: true })
+  for (const language of ['en', 'zh', 'ja']) await mkdir(join(shipped, language, 'a'), { recursive: true })
   await writeFile(join(shipped, 'en', 'a', 'greet.md'), 'Hello ${name}.\n')
   await writeFile(join(shipped, 'zh', 'a', 'greet.md'), '你好，${name}。\n')
+  await writeFile(join(shipped, 'en', 'a', 'farewell.md'), 'Goodbye.\n')
+  await writeFile(join(shipped, 'ja', 'a', 'farewell.md'), 'さようなら。\n')
 })
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
@@ -29,11 +31,18 @@ describe('the prompts of the root', () => {
   it('list every shipped prompt in every language, marking those whose file differs, whoever changed it', async () => {
     const { library, manager } = make()
     library.bootstrap()
-    expect(manager.list()).toEqual([{ id: 'a/greet', language: 'en', state: 'default' }, { id: 'a/greet', language: 'zh', state: 'default' }])
+    expect(manager.list()).toEqual([
+      { id: 'a/farewell', language: 'en', state: 'default' },
+      { id: 'a/farewell', language: 'ja', state: 'default' },
+      { id: 'a/farewell', language: 'zh', state: 'default' },
+      { id: 'a/greet', language: 'en', state: 'default' },
+      { id: 'a/greet', language: 'ja', state: 'default' },
+      { id: 'a/greet', language: 'zh', state: 'default' },
+    ])
     await writeFile(join(root, 'prompts', 'en', 'a', 'greet.md'), 'Hi ${name}.\n')
-    expect(manager.list().map(entry => `${entry.language}:${entry.state}`)).toEqual(['en:different', 'zh:default'])
+    expect(manager.list().filter(entry => entry.id === 'a/greet').map(entry => `${entry.language}:${entry.state}`)).toEqual(['en:different', 'ja:default', 'zh:default'])
     await writeFile(join(root, 'prompts', 'zh', 'a', 'greet.md'), '你好，${name}。\r\n\r\n')
-    expect(manager.list()[1]?.state).toBe('default')
+    expect(manager.list().find(entry => entry.id === 'a/greet' && entry.language === 'zh')?.state).toBe('default')
   })
 
   it('show the file beside the shipped text with the variables it is given, and treat a file that is not there as the shipped one', () => {
@@ -41,7 +50,8 @@ describe('the prompts of the root', () => {
     expect(manager.read('a/greet', 'en')).toEqual({ id: 'a/greet', language: 'en', state: 'default', current: 'Hello ${name}.\n', shipped: 'Hello ${name}.\n', variables: ['name'] })
     expect(() => manager.read('a/none', 'en')).toThrow(PromptEditError)
     expect(() => manager.read('../a/greet', 'en')).toThrow(PromptEditError)
-    expect(() => manager.read('a/greet', 'fr')).toThrow(PromptEditError)
+    expect(manager.read('a/greet', 'ja')).toEqual({ id: 'a/greet', language: 'ja', state: 'default', current: 'Hello ${name}.\n', shipped: 'Hello ${name}.\n', variables: ['name'] })
+    expect(() => manager.read('a/greet', 'x y')).toThrow(PromptEditError)
   })
 
   it('save an edit that is used at once, and refuse a text that cannot be the prompt', async () => {

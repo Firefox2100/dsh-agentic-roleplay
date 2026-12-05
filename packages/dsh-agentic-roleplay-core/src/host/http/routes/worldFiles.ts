@@ -7,10 +7,11 @@ import { SessionNotFoundError, WorldNotFoundError } from '../../sessions/errors.
 import { readBinaryBody, readJsonBody } from '../body.ts'
 import { sendError, sendJson } from '../respond.ts'
 import type { ApiDeps } from '../api.ts'
+import { copySizeOf } from '../../images/copies.ts'
 import { MAX_UPLOAD_BYTES, Routes, galleryAnswer, imageUpdateOf, sendImage } from './shared.ts'
 
 /** The routes of the API for worldFiles. */
-export function worldFilesRoutes({ worldFiles, worldEditor, sessions }: ApiDeps): Routes {
+export function worldFilesRoutes({ imageCopies, worldFiles, worldEditor, sessions }: ApiDeps): Routes {
   return {
     '/worlds/state': {
       GET: async (_req, res, url) => {
@@ -166,7 +167,7 @@ export function worldFilesRoutes({ worldFiles, worldEditor, sessions }: ApiDeps)
       GET: async (_req, res, url) => {
         let image: { file: string; size: number }
         try { image = await worldFiles.galleryFile(url.searchParams.get('id') ?? '', url.searchParams.get('path') ?? '') } catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
-        await sendImage(res, image)
+        await sendImage(res, image, { copies: imageCopies, size: copySizeOf(url.searchParams.get('size')) })
       },
     },
     '/worlds/state/narration-voice': { PUT: async (req, res, url) => { const body = await readJsonBody(req) as { voice?: unknown }; if (typeof body.voice !== 'string') return sendError(res, 400, 'voice must be text'); sendJson(res, 200, await worldEditor.editNarrationVoice(url.searchParams.get('id') ?? '', body.voice)) } },
@@ -193,7 +194,7 @@ export function worldFilesRoutes({ worldFiles, worldEditor, sessions }: ApiDeps)
     },
     '/worlds/state/character/portrait/file': {
       GET: async (_req, res, url) => {
-        try { await sendImage(res, await worldEditor.portraitFile(url.searchParams.get('id') ?? '', url.searchParams.get('key') ?? '')) }
+        try { await sendImage(res, await worldEditor.portraitFile(url.searchParams.get('id') ?? '', url.searchParams.get('key') ?? ''), { copies: imageCopies, size: copySizeOf(url.searchParams.get('size')) }) }
         catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
       },
     },
@@ -219,7 +220,7 @@ export function worldFilesRoutes({ worldFiles, worldEditor, sessions }: ApiDeps)
       }],
       [`/worlds/state/${kind}/image/file`, {
         GET: async (_req, res, url) => {
-          try { await sendImage(res, await worldEditor.entityImageFile(url.searchParams.get('id') ?? '', kind, url.searchParams.get('key') ?? '')) } catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
+          try { await sendImage(res, await worldEditor.entityImageFile(url.searchParams.get('id') ?? '', kind, url.searchParams.get('key') ?? ''), { copies: imageCopies, size: copySizeOf(url.searchParams.get('size')) }) } catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
         },
       }],
       [`/sessions/world/${kind}/image`, {
@@ -243,7 +244,7 @@ export function worldFilesRoutes({ worldFiles, worldEditor, sessions }: ApiDeps)
       }],
       [`/sessions/world/${kind}/image/file`, {
         GET: async (_req, res, url) => {
-          try { await sendImage(res, await sessions.entityImageFile(url.searchParams.get('id') ?? '', kind, url.searchParams.get('key') ?? '')) } catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
+          try { await sendImage(res, await sessions.entityImageFile(url.searchParams.get('id') ?? '', kind, url.searchParams.get('key') ?? ''), { copies: imageCopies, size: copySizeOf(url.searchParams.get('size')) }) } catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
         },
       }],
     ])),

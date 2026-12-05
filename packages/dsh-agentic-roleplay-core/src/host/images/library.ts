@@ -7,7 +7,7 @@ import { trimCharacters, withoutExtension } from '../../shared/text.ts'
 import { LIBRARY_FOLDER } from '../../shared/gallery.ts'
 import { MEDIA_TYPES, writeImageFileMetadata } from './image-files.ts'
 import { pngPictureBytes } from './png-metadata.ts'
-import type { VisualImageMetadata } from './storage.ts'
+import { IMAGE_SCHEMA, type VisualImageMetadata } from './storage.ts'
 import { baseWorld } from './shared-media.ts'
 
 const MAGIC: readonly { type: string; test: (bytes: Uint8Array) => boolean }[] = [
@@ -75,7 +75,7 @@ export async function addToLibraryOnce(sessionFolder: string, bytes: Uint8Array,
   const file = join(directory, name)
   await atomicWrite(file, bytes)
   const metadata: VisualImageMetadata = {
-    schema: 'dsh-roleplay-image/v3', purpose: 'uploaded', origin: 'uploaded', reusable: true, createdAt: new Date().toISOString(),
+    schema: IMAGE_SCHEMA, purpose: 'uploaded', origin: 'uploaded', reusable: true, createdAt: new Date().toISOString(),
     originalName, subjects: [], tags: [], ...(link === undefined ? {} : { cardLinks: [link] }),
   }
   await writeImageFileMetadata(file, metadata)

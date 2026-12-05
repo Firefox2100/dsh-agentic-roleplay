@@ -758,6 +758,12 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX memory_history_character ON memory_history (character_id, id);
     `,
   },
+  {
+    version: 17,
+    sql: `
+      ALTER TABLE variable_defs ADD COLUMN looks TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
 ]
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

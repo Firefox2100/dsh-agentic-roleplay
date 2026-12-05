@@ -1,4 +1,5 @@
 import type { ChapterPreview, ChapterRequest } from '../sessions/chapter.ts'
+import type { ImageCopies } from '../images/copies.ts'
 import type { EditorClaims } from '../../shared/claims.ts'
 import type { EditorHistory } from '../../shared/history.ts'
 import type { PlaytestRequest, PlaytestStatus } from '../../shared/playtest.ts'
@@ -60,6 +61,8 @@ export interface ApiConnection {
 }
 
 export interface ApiDeps {
+  /** Smaller WebP copies of pictures, asked for with `?size=thumb|preview`; without it the original is always sent. */
+  imageCopies?: ImageCopies
   /** Worlds held by the catalogues the person configured. */
   catalogue: Catalogue
   /** The tools other plugins registered for everyone, which a story can give to an agent. */
@@ -193,6 +196,8 @@ export interface ApiDeps {
     /** Adds a picture the person brought to the session's library; it is described in the background. @returns its path. */
     uploadImage(id: string, name: string, bytes: Uint8Array): Promise<string>
     updateImage(id: string, path: string, update: ImageUpdate): Promise<GalleryImage>
+    /** Makes a scene picture again beside the first, with its prompt or an edited one, its seed or a new one. @returns the new picture's path. */
+    remakeImage(id: string, path: string, change: { prompt?: string; sameSeed: boolean }): Promise<string>
     /** `everywhere` also deletes the session from the sync remote, for every device. */
     delete(id: string, everywhere?: boolean): Promise<void>
     archive(id: string): Promise<void>

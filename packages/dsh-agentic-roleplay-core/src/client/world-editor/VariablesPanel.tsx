@@ -60,6 +60,7 @@ export function VariablesPanel({ t, worldId, actions }: { t: Translate; worldId:
                 {entry.kind === 'number' && (
                   <label className={`${css.field} ${css.wide}`}><span className={css.label}>{t('variableBands')}</span><textarea className={css.area} rows={3} placeholder="3: low" value={entry.bands} onChange={(event) => { patch(index, { bands: event.target.value }) }} /><span className={css.help}>{t('variableBandsHelp')}</span></label>
                 )}
+                <label className={`${css.field} ${css.wide}`}><span className={css.label}>{t('variableLooks')}</span><textarea className={css.area} rows={3} placeholder="yes: wet clothes" value={entry.looks} onChange={(event) => { patch(index, { looks: event.target.value }) }} /><span className={css.help}>{t('variableLooksHelp')}</span></label>
                 <div className={`${css.field} ${css.wide}`}>
                   <span>
                     {entry.kind === 'number' && <label><input type="checkbox" checked={entry.integer} onChange={(event) => { patch(index, { integer: event.target.checked }) }} /> {t('variableInteger')} </label>}

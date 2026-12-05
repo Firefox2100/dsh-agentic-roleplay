@@ -5,7 +5,7 @@ import { join, sep } from 'node:path'
 import { LIBRARY_FOLDER, type GalleryFilter, type GalleryImage, type GalleryPage } from '../../shared/gallery.ts'
 import { mapLimit } from '../import/run.ts'
 import { mediaTypeOf, readImageFileMetadata, sidecarOf, writeImageFileMetadata } from './image-files.ts'
-import type { VisualImageMetadata } from './storage.ts'
+import { IMAGE_SCHEMA, type VisualImageMetadata } from './storage.ts'
 import { baseWorld, isSharedPath, materialize } from './shared-media.ts'
 
 export type { GalleryImage, GalleryPage }
@@ -63,6 +63,11 @@ async function describe(images: string, path: string): Promise<GalleryImage> {
     createdAt: metadata.createdAt ?? mtime.toISOString(),
     ...(metadata.prompt === undefined ? {} : { prompt: metadata.prompt }),
     ...(metadata.revisedPrompt === undefined ? {} : { revisedPrompt: metadata.revisedPrompt }),
+    ...(metadata.negativePrompt === undefined ? {} : { negativePrompt: metadata.negativePrompt }),
+    ...(metadata.regions === undefined ? {} : { regions: metadata.regions }),
+    ...(metadata.size === undefined ? {} : { size: metadata.size }),
+    ...(metadata.seed === undefined ? {} : { seed: metadata.seed }),
+    ...(metadata.steps === undefined ? {} : { steps: metadata.steps }),
     ...(metadata.description === undefined ? {} : { description: metadata.description }),
     tags: metadata.tags ?? [],
     ...(metadata.provider === undefined ? {} : { provider: metadata.provider }),
@@ -208,12 +213,12 @@ export async function updateImage(sessionFolder: string, path: string, update: I
   if (update.reusable === false && current.origin === 'uploaded') throw new Error('an image you brought is always reusable: otherwise it would only sit there')
   const existing = await readImageFileMetadata(file)
   const base: VisualImageMetadata = {
-    schema: 'dsh-roleplay-image/v3', purpose: current.purpose, origin: current.origin, reusable: current.reusable, createdAt: current.createdAt, tags: current.tags,
+    schema: IMAGE_SCHEMA, purpose: current.purpose, origin: current.origin, reusable: current.reusable, createdAt: current.createdAt, tags: current.tags,
     subjects: current.subjects.map(subject => ({ kind: subject.kind as 'character', localId: subject.name, name: subject.name })),
     ...existing,
   }
   const next: VisualImageMetadata = {
-    ...base, schema: 'dsh-roleplay-image/v3', origin: current.origin,
+    ...base, schema: IMAGE_SCHEMA, origin: current.origin,
     ...(update.description === undefined ? {} : { description: update.description }),
     ...(update.tags === undefined ? {} : { tags: update.tags }),
     ...(update.subjects === undefined ? {} : { subjects: update.subjects.map(subject => ({ kind: subject.kind, localId: subject.name, name: subject.name })) }),

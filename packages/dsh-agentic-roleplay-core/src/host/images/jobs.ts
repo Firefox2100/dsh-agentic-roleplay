@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ImageGenerationService, RequestPriority } from '@dsh-ai-providers/core'
 import { sessionDatabase, sessionFolder, type RoleplayState } from '@dsh-agentic-roleplay/state'
@@ -9,9 +9,12 @@ import type { SceneImageStatus } from '../../shared/images.ts'
 import type { TurnOutput } from '../../shared/narration.ts'
 import { wordsOf } from '../../shared/narration.ts'
 import type { ChatSettings } from '../../shared/settings.ts'
+import { artDirectionOf } from '../../shared/art-direction.ts'
 import { API_PREFIX } from '../../shared/worlds.ts'
 import { chatSessionId, roleplaySessionOf } from '../../shared/chat.ts'
-import { describeGalleryImage, listGallery, updateImage, type ImageUpdate } from './gallery.ts'
+import { describeGalleryImage, galleryFile, listGallery, updateImage, type ImageUpdate } from './gallery.ts'
+import { remakeImage } from './generator.ts'
+import { readImageMetadata } from './storage.ts'
 import type { Timelines } from '../timeline/service.ts'
 import { childSampling, childTrace } from '../agents/child.ts'
 import { languageOf, translator } from 'dsh-roleplay-model'
@@ -19,7 +22,8 @@ import { runImagePresenter } from './presenter-agent.ts'
 import type { ImagePresenterJob, ImagePresenterResult } from './presenter-agent.ts'
 import { interpretImage, type ImageAttachments } from './interpreter.ts'
 import { worthAPicture } from './worth.ts'
-import { addToLibrary } from './library.ts'
+import { saveSetting, settingFacts } from './setting.ts'
+import { addToLibrary, addToLibraryOnce } from './library.ts'
 import type { Embedder } from '../memory/embedding-index.ts'
 import type { TurnStore } from '../orchestration/boundaries.ts'
 import { present as showStored, presentedFor } from './presented.ts'
@@ -82,11 +86,31 @@ export class ImageJobs {
     return await this.readStatus(id, node)
   }
 
+  /** The scene pictures of a story made since midnight, by this computer's clock. */
+  private madeToday(id: string): number {
+    const directory = join(sessionFolder(this.deps.sessionsDir(), id), 'images', 'scenes')
+    if (!existsSync(directory)) return 0
+    const midnight = new Date(); midnight.setHours(0, 0, 0, 0)
+    return readdirSync(directory).filter(name => name.endsWith('.png') && statSync(join(directory, name)).mtimeMs >= midnight.getTime()).length
+  }
+
+  /** A picture of the turn the story stands at, asked for by the player (`/image`): as Generate under that turn. */
+  async generateLatest(id: string): Promise<SceneImageStatus> {
+    const head = this.deps.timelines.read(id).head
+    if (head === null) throw new Error('no turn has been played yet')
+    return await this.generate(id, head)
+  }
+
   afterDelivery(chat: string, node: string, output: TurnOutput): void {
     const id = roleplaySessionOf(chat)
     if (id === undefined) return
     const settings = this.deps.settings(id)
     if (settings.images.mode !== 'every-turn' && settings.images.mode !== 'important') return
+    const made = settings.images.perDay > 0 ? this.madeToday(id) : 0
+    if (settings.images.perDay > 0 && made >= settings.images.perDay) {
+      this.failures.set(this.key(id, node), `no picture was made on its own: the story made ${made} today, its limit (images.perDay); Generate still makes one`)
+      return
+    }
     try { this.start(id, node, this.assertNode(id, node).turn, output, settings, 'background', true, settings.images.mode === 'important') } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.failures.set(this.key(id, node), message)
@@ -124,10 +148,10 @@ export class ImageJobs {
     const request = wordsOf(output.segments, segment => `${segment.name}: “${segment.text}”`).join('\n')
     const reuse = automatic && settings.images.reuse
     const tr = translator(languageOf(settings.prompts.language))
-    const present = (): Promise<ImagePresenterResult> => { const turns = store(); return (this.deps.presenter ?? runImagePresenter)({
-      parent, signal: controller.signal, service: withPriority(service, priority, settings.images.highRes), story: this.deps.state.openSession(this.deps.sessionsDir(), id),
-      root: sessionFolder(this.deps.sessionsDir(), id), turn, timelineNode: node, request, purpose: 'transient', reuse,
-      language: settings.prompts.language, ...(turns === undefined ? {} : { trace: childTrace(turns, 'records', tr('Scene picture')) }), sampling: childSampling(settings, 'records'), referenceMode: settings.images.references, ...(reuse && this.deps.attachments?.() !== undefined ? { attachments: this.deps.attachments() as ImageAttachments } : {}), ...(reuse && this.deps.embedder?.() !== undefined ? { embedder: this.deps.embedder() as Embedder } : {}), ...(settings.reasoning.children === '' ? {} : { reasoningEffort: settings.reasoning.children }),
+    const present = async (): Promise<ImagePresenterResult> => { const turns = store(); const story = this.deps.state.openSession(this.deps.sessionsDir(), id); const folder = sessionFolder(this.deps.sessionsDir(), id); return await (this.deps.presenter ?? runImagePresenter)({
+      parent, signal: controller.signal, service: withPriority(service, priority, settings.images.highRes), story,
+      root: folder, turn, timelineNode: node, request, purpose: 'transient', reuse,
+      language: settings.prompts.language, ...(turns === undefined ? {} : { trace: childTrace(turns, 'records', tr('Scene picture')) }), sampling: childSampling(settings, 'records'), referenceMode: settings.images.references, direction: artDirectionOf(settings.images), ...(settings.images.setting.trim() === '' ? { setting: { ...await settingFacts(story, this.deps.sessionsDir()), save: (text: string) => { saveSetting(folder, text) } } } : {}), ...(reuse && this.deps.attachments?.() !== undefined ? { attachments: this.deps.attachments() as ImageAttachments } : {}), ...(reuse && this.deps.embedder?.() !== undefined ? { embedder: this.deps.embedder() as Embedder } : {}), ...(settings.reasoning.children === '' ? {} : { reasoningEffort: settings.reasoning.children }),
     }) }
     const store = (): TurnStore | undefined => this.deps.turnStore?.(chatSessionId(id))
     const begin = (): Promise<unknown> => {
@@ -168,6 +192,53 @@ export class ImageJobs {
     const path = await addToLibrary(sessionFolder(this.deps.sessionsDir(), id), bytes, name)
     if (this.deps.settings(id).images.interpret) this.describeInBackground(id)
     return path
+  }
+
+  /**
+   * Pictures the player sent with a message: each goes into the library (once, whatever its name) and is described there before the turn is played, so that the
+   * game master's judgement and the story's records keep it as words. A picture that cannot be described is still kept, with no words.
+   */
+  async receive(id: string, pictures: readonly { data: Uint8Array; name: string }[], signal: AbortSignal): Promise<{ path: string; description?: string }[]> {
+    this.assertSession(id)
+    const folder = sessionFolder(this.deps.sessionsDir(), id)
+    const settings = this.deps.settings(id)
+    const attachments = this.deps.attachments?.()
+    const parent = this.deps.agentOf(chatSessionId(id))
+    const received: { path: string; description?: string }[] = []
+    for (const picture of pictures) {
+      const { path } = await addToLibraryOnce(folder, picture.data, picture.name)
+      const known = (await listGallery(folder)).find(image => image.path === path)
+      let description = known !== undefined && !known.pending && (known.description ?? '') !== '' ? known.description : undefined
+      if (description === undefined && settings.images.interpret && attachments !== undefined && parent !== undefined && !signal.aborted) {
+        try {
+          description = (await (this.deps.interpret ?? interpretImage)({
+            parent, signal, attachments, story: this.deps.state.openSession(this.deps.sessionsDir(), id), sessionFolder: folder, path, language: settings.prompts.language, model: settings.images.interpreterModel, captioner: settings.images.captioner,
+            sampling: childSampling(settings, 'records'), ...(settings.reasoning.children === '' ? {} : { reasoningEffort: settings.reasoning.children }),
+          })).description
+          this.interpretFailures.delete(path)
+        } catch (error) {
+          if (signal.aborted) throw error
+          const message = error instanceof Error ? error.message : String(error)
+          this.interpretFailures.set(path, message)
+          this.deps.problem(`${path}, sent by the player, was not described: ${message}`)
+        }
+      }
+      received.push({ path, ...(description === undefined ? {} : { description }) })
+    }
+    return received
+  }
+
+  /** Makes a scene picture of the story again, with its prompt or an edited one, and its seed or a new one: see `remakeImage`. @returns the new picture's path. */
+  async remake(id: string, path: string, change: { prompt?: string; sameSeed: boolean }): Promise<string> {
+    this.assertSession(id)
+    const service = this.deps.service()
+    if (service === undefined) throw new Error('no image service is configured')
+    const folder = sessionFolder(this.deps.sessionsDir(), id)
+    const { file } = await galleryFile(folder, path)
+    const from = await readImageMetadata(file)
+    if (from === undefined) throw new Error(`${path} records nothing it could be made again from`)
+    const made = await remakeImage(service, { root: folder, from, ...(change.prompt === undefined ? {} : { prompt: change.prompt }), sameSeed: change.sameSeed })
+    return relative(join(folder, 'images'), made).split(sep).join('/')
   }
 
   /** Changes a picture's metadata through the session: see `updateImage`. */

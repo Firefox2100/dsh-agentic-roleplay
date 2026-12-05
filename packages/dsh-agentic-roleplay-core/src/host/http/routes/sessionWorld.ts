@@ -4,10 +4,11 @@ import { SessionNotFoundError } from '../../sessions/errors.ts'
 import { readBinaryBody, readJsonBody } from '../body.ts'
 import { sendError, sendJson } from '../respond.ts'
 import type { ApiDeps } from '../api.ts'
+import { copySizeOf } from '../../images/copies.ts'
 import { MAX_UPLOAD_BYTES, Routes, sendImage } from './shared.ts'
 
 /** The routes of the API for sessionWorld. */
-export function sessionWorldRoutes({ sessions }: ApiDeps): Routes {
+export function sessionWorldRoutes({ imageCopies, sessions }: ApiDeps): Routes {
   return {
     '/sessions/world': {
       GET: async (_req, res, url) => {
@@ -92,7 +93,7 @@ export function sessionWorldRoutes({ sessions }: ApiDeps): Routes {
     },
     '/sessions/world/character/portrait/file': {
       GET: async (_req, res, url) => {
-        try { await sendImage(res, await sessions.portraitFile(url.searchParams.get('id') ?? '', url.searchParams.get('key') ?? '')) }
+        try { await sendImage(res, await sessions.portraitFile(url.searchParams.get('id') ?? '', url.searchParams.get('key') ?? ''), { copies: imageCopies, size: copySizeOf(url.searchParams.get('size')) }) }
         catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
       },
     },

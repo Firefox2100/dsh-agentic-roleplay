@@ -4,7 +4,7 @@ import { Button } from '../../ui/Button.tsx'
 import { Tooltip } from '../../ui/Tooltip.tsx'
 import { MediaImage } from '../media-image/MediaImage.tsx'
 import { onPageVisible, pageVisible } from '../../visibility.ts'
-import { describeImage, imageUrl, loadGalleryPage, updateImage, uploadImage, type GalleryFilter, type GalleryImage, type GalleryPage, type GalleryTarget } from './gallery-api.ts'
+import { describeImage, imageUrl, loadGalleryPage, remakeImage, updateImage, uploadImage, type GalleryFilter, type GalleryImage, type GalleryPage, type GalleryTarget } from './gallery-api.ts'
 import { POLL_MS, awaitsDescriptions, sameGallery } from './polling.ts'
 import type { GalleryLocaleKey } from './locales.ts'
 import css from './GalleryView.module.css'
@@ -47,6 +47,27 @@ function EditDialog({ t, image, onSave, onClose }: { t: GalleryText; image: Gall
   )
 }
 
+function RemakeDialog({ t, image, onMake, onClose }: { t: GalleryText; image: GalleryImage; onMake: (change: { prompt: string; sameSeed: boolean }) => Promise<void>; onClose: () => void }) {
+  const [prompt, setPrompt] = useState(image.prompt ?? '')
+  const [sameSeed, setSameSeed] = useState(image.seed !== undefined)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const make = (): void => {
+    setBusy(true)
+    setError(undefined)
+    onMake({ prompt: prompt.trim(), sameSeed }).then(onClose, (failure: unknown) => { setBusy(false); setError(messageOf(failure)) })
+  }
+  return (
+    <Modal open onClose={onClose} title={t('remakeTitle')} description={t('remakeHelp')} closeLabel={t('close')} footer={<><Button variant="ghost" disabled={busy} onClick={onClose}>{t('cancel')}</Button><Button variant="primary" disabled={busy || prompt.trim() === ''} onClick={make}>{busy ? t('remaking') : t('remakeMake')}</Button></>}>
+      <div className={css.edit}>
+        <label className={css.editField}><span className={css.editLabel}>{t('prompt')}</span><textarea className={css.editArea} rows={8} value={prompt} onChange={(event) => { setPrompt(event.target.value) }} /></label>
+        {image.seed !== undefined && <label className={css.reusable}><input type="checkbox" checked={sameSeed} onChange={(event) => { setSameSeed(event.target.checked) }} />{`${t('remakeSameSeed')} (${image.seed})`}</label>}
+        {error !== undefined && <p className={css.error} role="alert">{t('remakeError', { message: error })}</p>}
+      </div>
+    </Modal>
+  )
+}
+
 /** Every image of a session or a world in a grid, with what each file says about it; pictures can be added, described and marked reusable. */
 export function GalleryView({ t, target }: { t: GalleryText; target: GalleryTarget }) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
@@ -57,6 +78,7 @@ export function GalleryView({ t, target }: { t: GalleryText; target: GalleryTarg
   const [notice, setNotice] = useState<string>()
   const picker = useRef<HTMLInputElement>(null)
   const [editing, setEditing] = useState<GalleryImage | undefined>()
+  const [remaking, setRemaking] = useState<GalleryImage | undefined>()
   const [describing, setDescribing] = useState<ReadonlySet<string>>(new Set())
   const [describeFailures, setDescribeFailures] = useState<Readonly<Record<string, string>>>({})
 
@@ -129,7 +151,7 @@ export function GalleryView({ t, target }: { t: GalleryText; target: GalleryTarg
   }
 
   const { images, failures, total, counts } = load.contents
-  const labels = { description: t('description') ?? '', prompt: t('prompt') ?? '', subjects: t('subjects') ?? '', reusable: t('reusable') ?? '', uploaded: t('uploaded') ?? '', dialog: t('dialog') ?? '', close: t('close') ?? '' }
+  const labels = { description: t('description') ?? '', prompt: t('prompt') ?? '', negative: t('negative') ?? '', seed: t('seed') ?? '', steps: t('steps') ?? '', subjects: t('subjects') ?? '', reusable: t('reusable') ?? '', uploaded: t('uploaded') ?? '', dialog: t('dialog') ?? '', close: t('close') ?? '' }
   const shown = images
   return (
     <div className={css.page} data-testid="roleplay-gallery">
@@ -158,7 +180,7 @@ export function GalleryView({ t, target }: { t: GalleryText; target: GalleryTarg
               return (
                 <li key={image.path} className={css.cell}>
                   <div className={css.thumb}>
-                    <MediaImage src={imageUrl(target, image)} alt={name} details={image} labels={labels} className={css.image ?? ''} onOpenClassName={css.open ?? ''} />
+                    <MediaImage shown="thumb" src={imageUrl(target, image)} alt={name} details={image} labels={labels} className={css.image ?? ''} onOpenClassName={css.open ?? ''} />
                     <span className={css.caption}>{name}</span>
                     {(image.pending === true || image.unreadable !== true) && (
                       <div className={css.footer}>
@@ -171,6 +193,7 @@ export function GalleryView({ t, target }: { t: GalleryText; target: GalleryTarg
                         )}
                         <span className={css.buttons}>
                           {image.unreadable !== true && <Button variant="outline" size="sm" onClick={() => { setEditing(image) }}>{t('edit')}</Button>}
+                          {image.unreadable !== true && target.kind === 'sessions' && image.purpose === 'transient' && image.origin === 'generated' && image.prompt !== undefined && <Button variant="outline" size="sm" onClick={() => { setRemaking(image) }}>{t('remake')}</Button>}
                           {image.unreadable !== true && target.kind === 'worlds' && <Button variant="outline" size="sm" disabled={describing.has(image.path)} onClick={() => { describe(image) }}>{describing.has(image.path) ? t('describing') : t('describeNow')}</Button>}
                         </span>
                       </div>
@@ -188,6 +211,7 @@ export function GalleryView({ t, target }: { t: GalleryText; target: GalleryTarg
           </ul>
         )}
       {shown.length < total && <div className={css.more}><Button variant="outline" size="sm" disabled={refreshing || loadingMore} aria-busy={loadingMore} onClick={() => { read(new AbortController().signal, true, true) }}>{`${t('more')} (${shown.length}/${total})`}</Button></div>}
+      {remaking !== undefined && <RemakeDialog t={t} image={remaking} onClose={() => { setRemaking(undefined) }} onMake={async (change) => { await remakeImage(target, remaking.path, change.prompt === (remaking.prompt ?? '').trim() ? { sameSeed: change.sameSeed } : change, new AbortController().signal); read(new AbortController().signal) }} />}
       {editing !== undefined && <EditDialog t={t} image={editing} onClose={() => { setEditing(undefined) }} onSave={async (update) => { replace(await updateImage(target, editing.path, update, new AbortController().signal)) }} />}
     </div>
   )

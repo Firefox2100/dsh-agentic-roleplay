@@ -37,6 +37,7 @@ Folders without the expected file, files, and symbolic links are skipped.
 | `metadata.tags` | array of strings | |
 | `cover_media_id` | string | Optional. Looked up in `media/manifest.jsonl` (`id` and `file`); the file must be a png, jpg, jpeg, webp, gif or avif inside the world folder. Without a cover the card shows a placeholder. |
 | `lorebooks` | string[] | Optional names of lorebooks in the person's library (letters, digits, `-`, `_`). Sessions of the world start with them unless the start request names its own list (an empty list means none). A name the library lacks does not stop a start; the player is told. |
+| `art_direction` | object | Optional look of the world's pictures: `style`, `setting` (period, place and culture, up to 300 characters), `negative`, `quality`, `portrait_size`, `wide_size`, `square_size` (`WIDTHxHEIGHT`, sides 64 to 4096, multiples of 8) `steps` (0 to 150), `prompt_style` (`natural`, `tags`, `mixed`) and `prompt_tokens` (0 to 1000). Copied into a story's `images.*` settings when it starts, under what the start request chose. Unknown names and unusable values make the file invalid. |
 | `sampling` | object | Optional sampling the world suggests for its stories: `master` and `characters` (temperatures, 0 to 2), `topP`, `topK`, `minP`, `frequencyPenalty`, `presencePenalty`, `repetitionPenalty`. Copied into the settings of a story when it starts, under a preset's own values and the start request's choices; the helpers that must be exact never take it. |
 | `preset` | string | Optional name of a preset in the person's library (letters, digits, `-`, `_`). Sessions of the world start with it unless the start request chooses another or `none`. A name the person's library lacks does not stop a start; the player is told. |
 | `narration_voice` | string | Optional provider voice id for narrated text. It is copied into a new session and can then be changed for that session. Voice ids may be entered manually when a provider cannot list them. |
@@ -202,6 +203,7 @@ root; a world with none tracks only the built-in ones. Each entry:
 | `visibility` | `public`, `private`, `hidden` | `public` | Who can tell the value: anyone present; only the character it belongs to (and the game master); only the game master and the keeper. Only what belongs to a character can be private. |
 | `bands` | `[{ "up_to": n, "label": "..." }]` | | Words for ranges of a number, lowest first. |
 | `always` | boolean | false | Told always, not only once it differs from its default. |
+| `looks` | `[{ "when": "...", "tags": ["..."] }]` | | What pictures draw of a subject while its value is `when` (a band's label, an option, or `yes`/`no`), as picture tags; at most 12 looks of 1 to 8 tags, one per value. Only a `public` value is drawn. |
 
 A built-in variable can be redescribed here (name, description, bands, visibility) but keeps what it is. Initial values go in a `variables`
 object by variable key: in `character.json`, `item.json`, `location.json` and `world.json` (for variables of the whole story); `start.emotion` in a character file sets the

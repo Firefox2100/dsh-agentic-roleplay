@@ -9,6 +9,7 @@ import { API_PREFIX } from '../../../shared/worlds.ts'
 import type { ImportCardKey } from './locales.ts'
 import { LanguageSelect, primaryLanguage } from '../language-select/LanguageSelect.tsx'
 import css from './ImportCard.module.css'
+import { sizedImage } from '../../image-size.ts'
 
 type T = (key: ImportCardKey, values?: Record<string, string | number>) => string
 
@@ -117,7 +118,7 @@ export function ImportCard({ t, language, preview, initialUpdate, start: begin, 
       <div className={css.body}>
         <section className={css.top}>
           {preview.hasAvatar
-            ? <img className={css.picture} src={pictureUrl(preview.id)} alt="" loading="lazy" decoding="async" />
+            ? <img className={css.picture} src={sizedImage(pictureUrl(preview.id), 'preview')} alt="" loading="lazy" decoding="async" />
             : <div className={`${css.picture} ${css.noPicture}`}>{t('ic_noPicture')}</div>}
           <div className={css.about}>
             <label className={css.label}>

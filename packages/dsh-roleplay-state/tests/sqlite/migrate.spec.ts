@@ -223,6 +223,18 @@ describe('migrate', () => {
     db.close()
   })
 
+  it('adds the picture looks of a tracked value to a version 16 session: the values it declared have none', () => {
+    const db = nodeSqliteDriver.open(':memory:')
+    for (const migration of MIGRATIONS.slice(0, 16)) db.exec(migration.sql)
+    db.exec(`PRAGMA application_id = ${APPLICATION_ID}`)
+    db.exec('PRAGMA user_version = 16')
+    db.run("INSERT INTO variable_defs (key, ordinal, name, kind, subject, default_value, visibility) VALUES ('wet', 0, 'Wet', 'flag', 'character', 'false', 'public')")
+    migrate(db)
+    expect(inspect(db).version).toBe(LATEST_VERSION)
+    expect(db.get<{ looks: string }>("SELECT looks FROM variable_defs WHERE key = 'wet'")?.looks).toBe('[]')
+    db.close()
+  })
+
   it('adds sleep to the routine windows of a version 11 session: the windows it had are awake', () => {
     const db = nodeSqliteDriver.open(':memory:')
     for (const migration of MIGRATIONS.slice(0, 11)) db.exec(migration.sql)

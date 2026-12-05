@@ -4,7 +4,7 @@ import { readdir, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CardDialect, ImportChoices, NormalizedCard } from '../../shared/import-card.ts'
 import { writeImageFileMetadata } from '../images/image-files.ts'
-import { referenceImagePath } from '../images/storage.ts'
+import { IMAGE_SCHEMA, referenceImagePath } from '../images/storage.ts'
 import { VARIABLES_FILE_NAME } from '../variables/load.ts'
 import { COMMANDS_FILE_NAME } from '../commands/load.ts'
 import { TRIGGERS_FILE_NAME } from '../triggers/load.ts'
@@ -99,7 +99,7 @@ export async function writePortrait(directory: string, picture: Buffer, characte
   const file = referenceImagePath(directory, { kind: 'character', localId: id })
   await writeAtomically(file, picture)
   await writeImageFileMetadata(file, {
-    schema: 'dsh-roleplay-image/v3', purpose: 'reference', origin: 'uploaded', reusable: false, createdAt: new Date().toISOString(), originalName: PICTURE_FILE,
+    schema: IMAGE_SCHEMA, purpose: 'reference', origin: 'uploaded', reusable: false, createdAt: new Date().toISOString(), originalName: PICTURE_FILE,
     description: `${String(character['name'])}: the portrait that came with the character card.`, tags: [String(character['name'])],
     subjects: [{ kind: 'character', localId: id, name: String(character['name']) }],
   })

@@ -33,9 +33,18 @@ export function characterRunner(deps: { parent: Agent; boundaries: () => Boundar
     const external = charactersGiven(deps.parent.ctx.tools, settings.tools, request.away === true)
     const folders = external.length === 0 ? undefined : await deps.store.folders?.().then(roots => foldersLine(roots, languageOf(settings.prompts.language)))
     const named = request.member.character.tier === 'background' && settings.models.background.trim() !== '' ? settings.models.background : settings.models.characters
-    const result = await runChild({ parent: deps.parent, signal, sampling: childSampling(settings, 'characters', answerEstimate(settings.prompts.language, request.away === true)), ...childModel(settings, 'characters', named), trace: childTrace(deps.store, 'characters', request.member.character.name, recalledOf(request), named, request.away === true ? 'off stage' : undefined), reasoningEffort: deps.store.settings().reasoning.children, persona: brief.persona, prompt: folders === undefined ? brief.prompt : `${brief.prompt}\n\n${folders}`, tools, external, maxCalls: deps.store.settings().memory.lookupCalls + (external.length === 0 ? 0 : EXTERNAL_CALLS), result: request.away === true ? AWAY_ACTION_SCHEMA : CHARACTER_ACTION_SCHEMA, unenforced: ['thought'], beforeSubmit: submitGate(settings.prompts.language, background, request.away === true ? [] : ownLines(deps.store, request.member.character)) })
-    return parseCharacterAction(result)
+    const said = request.away === true ? [] : [...new Set([...ownLines(deps.store, request.member.character), ...(deps.store.delivered?.(request.member.key) ?? [])])]
+    const result = await runChild({ parent: deps.parent, signal, sampling: childSampling(settings, 'characters', answerEstimate(settings.prompts.language, request.away === true)), ...childModel(settings, 'characters', named), trace: childTrace(deps.store, 'characters', request.member.character.name, recalledOf(request), named, request.away === true ? 'off stage' : undefined), reasoningEffort: deps.store.settings().reasoning.children, persona: brief.persona, prompt: folders === undefined ? brief.prompt : `${brief.prompt}\n\n${folders}`, tools, external, maxCalls: deps.store.settings().memory.lookupCalls + (external.length === 0 ? 0 : EXTERNAL_CALLS), result: request.away === true ? AWAY_ACTION_SCHEMA : CHARACTER_ACTION_SCHEMA, unenforced: ['thought'], beforeSubmit: submitGate(settings.prompts.language, background, said) })
+    return withoutRepeat(parseCharacterAction(result), said)
   }
+}
+
+/** A character that said again, word for word, what it had already said, after being reminded once, is silent this time: a line repeated is worse than none (found live: the same sentence in two turns of six stories). */
+export function withoutRepeat<T extends object>(action: T, said: readonly string[]): T {
+  const line = (action as { utterance?: string }).utterance
+  if (line === undefined || !said.some(earlier => sameWords(earlier, line))) return action
+  const { utterance: _repeated, ...rest } = action as T & { utterance?: string }
+  return rest as unknown as T
 }
 
 /** A look-up that finds nothing is kept in the turn's trace: it is where the world lacks what a character reached for. */

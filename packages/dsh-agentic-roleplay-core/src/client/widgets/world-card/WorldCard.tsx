@@ -4,6 +4,7 @@ import { Tag } from '../../ui/Tag.tsx'
 import { worldCoverPath, type WorldSummary } from '../../../shared/worlds.ts'
 import css from './WorldCard.module.css'
 import { IconPlay } from '../../ui/icons.tsx'
+import { sizedImage } from '../../image-size.ts'
 
 
 /** Stable hue per name, so a world without a cover keeps the same colour. */
@@ -36,7 +37,7 @@ export function WorldCard({ world, playLabel, openLabel, draftLabel, onPlay, onO
         {onOpen !== undefined && <button type="button" className={css.openButton} aria-label={openLabel ?? world.name} onClick={() => { onOpen(world) }} />}
         <div className={css.cover}>
           {showCover
-            ? <img className={css.image} src={coverSrc} alt="" loading="lazy" decoding="async" draggable={false} onError={() => { setFailedSrc(coverSrc) }} />
+            ? <img className={css.image} src={sizedImage(coverSrc, 'thumb')} alt="" loading="lazy" decoding="async" draggable={false} onError={() => { setFailedSrc(coverSrc) }} />
             : (
               <div className={css.placeholder} style={{ '--rp-hue': hueOf(world.name) } as CSSProperties} aria-hidden="true">
                 {Array.from(world.name)[0]}

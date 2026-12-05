@@ -48,6 +48,8 @@ export interface WorldFile {
   narrationVoice?: string
   /** How the world's stories ask their models; a preset's own values and the person's choices at the start come before it. */
   sampling?: StorySampling
+  /** How the world's pictures look; a new story takes it into its own settings, where the person may change it. */
+  artDirection?: Partial<ArtDirection>
   /** The language the world's stories are played in by default (`ja`, `zh`), whatever language the person's interface is in. */
   language?: string
   /** The name of the preset in the person's library this world suggests; sessions use it when none is chosen. */
@@ -67,6 +69,7 @@ export interface AlternateOpening {
 }
 
 import { parseSampling, type StorySampling } from '../../shared/sampling.ts'
+import { parseArtDirection, type ArtDirection } from '../../shared/art-direction.ts'
 import { MAX_ALTERNATE_OPENINGS, MAX_OPENING_CHARS, MAX_WORLD_VERSION } from '../../shared/world-info.ts'
 import { isImagePath, MAX_OPENING_PARTS, partsText } from '../../shared/opening.ts'
 export { MAX_ALTERNATE_OPENINGS, MAX_OPENING_CHARS }
@@ -194,6 +197,14 @@ function readSampling(reader: Reader): StorySampling | undefined {
   return Object.keys(sampling).length === 0 ? undefined : sampling
 }
 
+/** `art_direction` is the style, negative, quality words, sizes and steps of the world's pictures (see `ArtDirection`). */
+function readArtDirection(reader: Reader): Partial<ArtDirection> | undefined {
+  const problems: string[] = []
+  const direction = parseArtDirection(reader.raw('art_direction'), 'art_direction', problems)
+  for (const problem of problems) reader.fail('art_direction', problem.replace(/^art_direction\.?/, ''))
+  return Object.keys(direction).length === 0 ? undefined : direction
+}
+
 /** `rules` is one rule as text, or a list of them; blank ones are left out. */
 function readRules(reader: Reader): string[] | undefined {
   const value = reader.raw('rules')
@@ -311,6 +322,7 @@ export function parseWorldFile(text: string): ParseResult<WorldFile> {
   const startQuestions = readStartQuestions(reader, alternateOpenings?.length ?? 0)
   const narrationVoice = reader.string('narration_voice')?.trim() || undefined
   const sampling = readSampling(reader)
+  const artDirection = readArtDirection(reader)
   const languageText = reader.string('language')?.trim() || undefined
   if (languageText !== undefined && !LANGUAGE_TAG.test(languageText)) reader.fail('language', 'must be a language tag such as "en", "zh", "ja" or "pt-BR"')
   const language = languageText !== undefined && LANGUAGE_TAG.test(languageText) ? languageOf(languageText) : undefined
@@ -340,6 +352,7 @@ export function parseWorldFile(text: string): ParseResult<WorldFile> {
       ...(startQuestions === undefined ? {} : { startQuestions }),
       ...(narrationVoice === undefined ? {} : { narrationVoice }),
       ...(sampling === undefined ? {} : { sampling }),
+      ...(artDirection === undefined ? {} : { artDirection }),
       ...(language === undefined ? {} : { language }),
       ...(preset === undefined ? {} : { preset }),
       ...(lorebooks.length === 0 ? {} : { lorebooks: [...new Set(lorebooks)] }),

@@ -256,8 +256,8 @@ beforeEach(async () => {
       uploadPreset: (worldId, file, name, language) => { importCalls.push(`preset ${worldId} ${file.length} ${name} ${language ?? '-'}`); if (importError !== undefined) return Promise.reject(importError); return Promise.resolve({ chatSessionId: `world-author-${worldId}`, preset: 'P', started: true }) },
     },
     worldFiles: {
-      info: (worldId) => Promise.resolve({ name: worldId, description: '', tags: [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, tools: {}, autonomy: false }),
-      editInfo: (worldId, edit) => { if (edit.timeZone === 'bad') return Promise.reject(new InvalidEditProblems(['time_zone is not a time zone'])); return Promise.resolve({ name: edit.name ?? worldId, description: '', tags: edit.tags ?? [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, tools: {}, autonomy: false }) },
+      info: (worldId) => Promise.resolve({ name: worldId, description: '', tags: [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, tools: {}, autonomy: false }),
+      editInfo: (worldId, edit) => { if (edit.timeZone === 'bad') return Promise.reject(new InvalidEditProblems(['time_zone is not a time zone'])); return Promise.resolve({ name: edit.name ?? worldId, description: '', tags: edit.tags ?? [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, tools: {}, autonomy: false }) },
       dice: () => Promise.resolve({ checks: [] }),
       editDice: (_world, dice) => (dice.checks.some(check => check.key === '') ? Promise.reject(new InvalidEditProblems(['checks[0].key is required'])) : Promise.resolve(dice)),
       commands: () => Promise.resolve({ commands: [] }),
@@ -317,6 +317,7 @@ beforeEach(async () => {
       galleryFile: async () => ({ file: join(base, 'worlds', 'secret.png'), size: 6, mediaType: 'image/png' }),
       uploadImage: async (_id, name) => `library/${name}`,
       updateImage: async (_id, path) => ({ path, purpose: 'uploaded', origin: 'uploaded', reusable: true, createdAt: 'now', tags: [], subjects: [] }),
+      remakeImage: async (_id, path, change) => { if (path === 'library/dock.png') throw new Error('only a scene picture that was generated, and records its prompt, can be made again'); return `scenes/again-${change.sameSeed ? 'same' : 'new'}.png` },
       editCharacter: (id, key, edit) => {
         if (archiveError !== undefined) throw archiveError
         edited.push(`${id} ${key} ${JSON.stringify(edit)}`)
@@ -627,6 +628,13 @@ describe('roleplay API', () => {
     expect((await fetch(`${origin}/worlds/gallery/file?id=harbor&path=x`)).status).toBe(404)
     expect(await (await fetch(`${origin}/worlds/gallery/describe?id=harbor&path=library/dock.png`, { method: 'POST' })).json()).toMatchObject({ description: 'A dock.' })
     expect((await fetch(`${origin}/worlds/gallery/describe?id=harbor&path=library/none.png`, { method: 'POST' })).status).toBe(409)
+  })
+
+  it('makes a scene picture of a story again, and refuses what cannot be', async () => {
+    const remake = (path: string, body: unknown) => fetch(`${origin}/sessions/gallery/remake?id=s1&path=${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    expect(await (await remake('scenes/turn-n1-01.png', { sameSeed: true, prompt: 'rain' })).json()).toEqual({ path: 'scenes/again-same.png' })
+    expect((await remake('scenes/turn-n1-01.png', { prompt: 'rain' })).status).toBe(400)
+    expect((await remake('library/dock.png', { sameSeed: false })).status).toBe(422)
   })
 
   it('reads and replaces the calendar of a world', async () => {

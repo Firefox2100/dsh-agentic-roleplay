@@ -18,6 +18,7 @@ import { FACTION_FILE_NAME, parseFactionFile } from '../factions/faction-file.ts
 import { LORE_DIR, loadLore } from '../lore/load.ts'
 import { LORE_FILE_NAME, parseLoreFile } from '../lore/lore-file.ts'
 import { formatIssue } from '../validation.ts'
+import { readWorldInfo } from './world-info.ts'
 import { API_PREFIX } from '../../shared/worlds.ts'
 import { referenceImagePath } from '../images/storage.ts'
 import { generateReferenceImage, uploadReferenceImage } from '../images/generator.ts'
@@ -484,6 +485,7 @@ export async function generateWorldEntityImage(world: EditableWorld, kind: Entit
     root: world.directory,
     subject: { kind: IMAGE_SUBJECT[kind], localId: subject.id, name: subject.name, ...(subject.identity.globalId === undefined ? {} : { globalId: subject.identity.globalId }) },
     identity: { ...subject.identity, subjectKind: IMAGE_SUBJECT[kind], subjectId: 0, version: 1, updatedAt: '' },
+    direction: (await readWorldInfo(world.directory)).artDirection,
   })
   return await readWorldEditor(world)
 }
@@ -513,6 +515,7 @@ export async function generateWorldCharacterPortrait(world: EditableWorld, key: 
     root: world.directory,
     subject: { kind: 'character', localId: character.id, name: character.name, ...(identity.globalId === undefined ? {} : { globalId: identity.globalId }) },
     identity: { ...identity, subjectKind: 'character', subjectId: 0, version: 1, updatedAt: '' },
+    direction: (await readWorldInfo(world.directory)).artDirection,
   })
   return await readWorldEditor(world)
 }

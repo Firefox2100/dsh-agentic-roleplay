@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BACKGROUND_CHECK, submitGate } from '../../../src/host/orchestration/character-runner.ts'
+import { BACKGROUND_CHECK, submitGate, withoutRepeat } from '../../../src/host/orchestration/character-runner.ts'
 
 const answer = { thought: 'Hm.', intent: 'I nod.', utterance: 'Yes.' }
 
@@ -36,5 +36,22 @@ describe('a character that repeats its own words', () => {
     const gate = submitGate('en', false, ['Evening.'])
     expect(gate(answer('Still up, then?'))).toBeUndefined()
     expect(gate({ intent: 'listens', commitment: 'low' })).toBeUndefined()
+  })
+})
+
+describe('a line a character already said', () => {
+  const said = ['We shall keep the matter quiet until the bell rings.']
+
+  it('is dropped, and only the line: the intent and the commitment stand', () => {
+    const action = { intent: 'He glances at the door.', utterance: '"We shall keep the matter quiet until the bell rings."', commitment: 'low' as const }
+    expect(withoutRepeat({ ...action, utterance: 'We shall keep the matter quiet until the bell rings.' }, said)).toEqual({ intent: 'He glances at the door.', commitment: 'low' })
+  })
+
+  it('is kept when it is new, and a character with nothing said before is never touched', () => {
+    const action = { intent: 'He nods.', utterance: 'Understood.', commitment: 'low' as const }
+    expect(withoutRepeat(action, said)).toBe(action)
+    expect(withoutRepeat(action, [])).toBe(action)
+    const silent = { intent: 'He waits.', commitment: 'low' as const }
+    expect(withoutRepeat(silent, said)).toEqual({ intent: 'He waits.', commitment: 'low' })
   })
 })

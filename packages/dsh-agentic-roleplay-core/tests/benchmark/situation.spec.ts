@@ -29,7 +29,7 @@ const cut = Number(env('BENCH_GATE_CUT', '0.5'))
 const base: LiveOptions = {
   llm: { url: env('BENCH_LLM_URL', 'http://localhost:8081/v1'), model: env('BENCH_LLM_MODEL', 'qwen3.6-35b-a3b-uncensored-1m'), temperature: Number(env('BENCH_TEMPERATURE', '0.7')), reasoning: env('BENCH_REASONING', 'none') },
   concurrency: 2,
-  decision: { url: env('BENCH_DECISION_URL', 'http://localhost:8083/v1'), model: env('BENCH_DECISION_MODEL', 'kev-9b'), mode: 'decision', confidence: 0.7 },
+  decision: { url: env('BENCH_DECISION_URL', 'http://localhost:8081/v1'), model: env('BENCH_DECISION_MODEL', 'kev-9b'), mode: 'decision', confidence: 0.7 },
 }
 
 interface Result { id: string; kind: string; language: Language; run: number; first: Problem[]; refused: boolean; gated: boolean; attempts: number; final: Problem[]; situation?: string; failed?: string }

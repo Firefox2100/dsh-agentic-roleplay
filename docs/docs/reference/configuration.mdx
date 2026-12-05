@@ -20,6 +20,10 @@ These values configure the plugin for the whole DSH profile. Session settings be
 | `offload` | none | Models that cannot be loaded together, as `groups` (lists of the roles `main`, `embedding`, `reranker`, `decision`, `image`, `speech`) and `models` (the `route` and `model` name of each role except `main`, which is the chat's own model). Before a model of one role is used, the server unloads those of the roles it shares a group with. Empty never unloads anything |
 | `catalogueMaxBytes` | 256 MiB | Maximum downloaded-world size, checked both compressed and unpacked |
 | `catalogueTrashDays` | 30 | Days to keep files replaced by a catalogue update in `.trash/worlds/`; 0 keeps them indefinitely |
+| `imageCacheBytes` | 536870912 | Most space the WebP copies of pictures may take in `<root>/.cache/images/`; the least recently shown are removed first |
+| `imageThumbPixels` | 384 | Longest side of the copies shown in picture grids, avatars and covers |
+| `imagePreviewPixels` | 1280 | Longest side of the copies shown in the chat; opening a picture shows the original |
+| `imageCopyQuality` | 82 | WebP quality of the copies, 1 to 100 |
 | `autonomyTickSeconds` | 30 | Seconds between looks at the stories that switched on [going on while you are away](../playing/settings) (at least 5); 0 never looks |
 | `importMaxUploadBytes` | 100 MiB | Maximum character-card upload size |
 | `importConcurrency` | 4 | Import and authoring helper calls that may run at once |
@@ -154,6 +158,12 @@ The modes and fallback rules are explained in [Optional capability integration](
 | `images.reuse` / `images.highRes` | `true` / `false` | Reuse existing pictures, and optionally render a larger second result |
 | `images.interpret` | `true` | Describe uploaded pictures for the story |
 | `images.interpreterModel` / `images.captioner` | empty / empty | Models for uploaded-image interpretation and generated-image captions; empty uses the chat model |
+| `images.style` / `images.negative` / `images.quality` | empty | The story's art direction: shared style, what pictures avoid (the negative prompt where the image service has one), and words put first; a new story takes its world's `art_direction` |
+| `images.setting` | empty | The period, place and culture every picture belongs to, written into every picture prompt; a new story takes its world's; when empty, the image agent writes it from the world's description and date before the first picture |
+| `images.portraitSize` / `images.wideSize` / `images.squareSize` | `832x1216` / `1216x832` / `1024x1024` | Sizes for people, for places and scenes, and for things, where the image service takes a size |
+| `images.steps` | 0 | Sampling steps where the image service takes them; 0 leaves them to it |
+| `images.promptStyle` | `natural` | How picture prompts are written: `natural` sentences, `tags` (a tag list for models trained on tags), or `mixed` (the look as tags, the moment as sentences) |
+| `images.promptTokens` | 0 | Most tokens a tag list may hold, estimated; the least important tags go first; 0 = no limit, and sentences are never cut |
 | `diagnostics.keepRuns` | `false` | Keep the latest 60 helper traces, including private character context, in the session folder |
 
 The UI shows current numeric bounds. Unknown fields are rejected. Provider-specific embedding request options are stored under `embedding.options`.

@@ -1,3 +1,4 @@
+import type { ImageBlock } from '@deepseek-ai/dsh-llm'
 import { readPlan } from '../plan/plan.ts'
 import { TurnTraces, tracerOf } from '../observability/trace.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -35,6 +36,15 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
+/** The pictures of the player's own messages, read from DSH's attachment store; none where the profile has no such store. */
+async function picturesSent(ctx: Context, messages: readonly { source: { kind: string }; content: readonly { type: string }[] }[]): Promise<{ data: Uint8Array; name: string }[]> {
+  const blocks = messages.filter(message => message.source.kind === 'user').flatMap(message => message.content.filter((block): block is ImageBlock => block.type === 'image'))
+  if (blocks.length === 0) return []
+  const store = (ctx as Context & { get(name: 'attachments'): { readImage(ref: ImageBlock['attachment']): Promise<{ data: Uint8Array }> } | undefined }).get('attachments')
+  if (store === undefined) return []
+  return await Promise.all(blocks.map(async (block, index) => ({ data: (await store.readImage(block.attachment)).data, name: `sent-${index + 1}.${block.attachment.mediaType.split('/')[1] ?? 'png'}` })))
+}
+
 export interface HookDeps {
   engine: TurnEngine
   boundaries: () => Boundaries
@@ -52,6 +62,10 @@ export interface HookDeps {
   traces?: TurnTraces
   /** What the commands of the players asked, by message: shared with the commands, which are registered here. */
   intents?: PlayerIntents
+  /** A picture of the turn a story stands at, for `/image`; none where pictures cannot be made. */
+  picture?(chat: string): Promise<void>
+  /** Pictures the player sent: kept in the story's library and described there, before the turn. */
+  received?(chat: string, pictures: readonly { data: Uint8Array; name: string }[], signal: AbortSignal): Promise<{ path: string; description?: string }[]>
 }
 
 /** The tools that are of no use in a world that defines no checks: a story without them is not offered them, so what a system costs when it is absent is nothing. The world's files fix this for the whole story. */
@@ -124,7 +138,7 @@ export function commandBringsPeopleIn(store: Pick<TurnStore, 'story'>, command: 
 export function installHooks(ctx: Context, deps: HookDeps): void {
   const { engine, boundaries, stores, timelines, previewTool } = deps
   const intents = deps.intents ?? new PlayerIntents()
-  registerCommands(ctx, playerCommands(intents))
+  registerCommands(ctx, playerCommands(intents, deps.picture))
 
   /** The tools of the game master as the chat's settings say: its optional ones, and none of other plugins' that it was not given. */
   const applyLimit = (agent: Agent, store: TurnStore): void => {
@@ -189,6 +203,11 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     const start = turn[0]
     if (start?.type !== 'turn/start') return
     const store = stores(session.id)
+    // A turn that ends with nothing delivered (the loop guard stopped the game master, the model failed, the person stopped it) leaves the player's message unanswered: say so, so that it is not silence.
+    if (store !== undefined && event.data.reason.kind !== 'completed' && !turn.some(entry => entry.type === 'tool/result' && JSON.stringify(entry.data).includes('<roleplay-output>'))) {
+      const tr = translator(languageOf(store.settings().prompts.language))
+      store.addNote('stopped', start.data.turn, [tr('This turn ended without an answer. Send it again, rephrase it, or take the story back one turn.')])
+    }
     store?.recordUsage?.(start.data.turn, tokensOf(turn), Math.max(0, event.time - start.time))
     try { store?.recordTrace?.(start.data.turn, { ...masterTrace(turn), endedAt: event.time }) } catch (error) { ctx.logger.warn(`roleplay: the trace of turn ${start.data.turn} could not be kept: ${error instanceof Error ? error.message : String(error)}`) }
   })
@@ -285,6 +304,20 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     const filing = FILE_TOOLS.some(name => externalEnabled(store.settings().tools, 'gameMaster', name)) ? await deps.folders?.(owner.chat) : undefined
     const folderLine = filing === undefined ? undefined : foldersLine(filing, languageOf(store.settings().prompts.language) === 'zh' ? 'zh' : 'en')
     if (folderLine !== undefined) addLine('folders', folderLine)
+    const sent = await picturesSent(ctx, payload.messages)
+    if (sent.length > 0 && deps.received !== undefined) {
+      try {
+        const kept = await deps.received(owner.chat, sent, payload.signal)
+        const described = kept.flatMap(entry => (entry.description === undefined ? [] : [entry.description]))
+        // the game master sees the picture itself; the words are what the records and the next turns keep of it
+        addLine('pictures', described.length === 0
+          ? tr('The player sent {count} picture(s) with this message; they are kept in the story\'s library.', { count: String(kept.length) })
+          : tr('The player sent {count} picture(s) with this message, kept in the story\'s library. What they show: {descriptions} Take them as what the player shows or means in the story, and say in words what matters of them, so that the story remembers it.', { count: String(kept.length), descriptions: described.map(text => `"${text}"`).join(' ') }))
+      } catch (error) {
+        if (payload.signal.aborted) throw error
+        ctx.logger.warn(`roleplay: ${owner.chat}: the pictures the player sent were not kept: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
     if (arrived.length > 0) addLine('messages', tr('While the player was away, these messages reached their character, who has read them: {messages}. Refer to them only if the player does.', { messages: arrived.map(message => `${message.name}: "${message.text}"`).join(' ') }))
     const rules = store.rules()
     if (rules.length > 0) addLine('rules', store.text('roleplay/rules', { rules: rules.map(rule => `- ${rule}`).join('\n') }))

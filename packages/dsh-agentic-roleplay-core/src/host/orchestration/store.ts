@@ -28,6 +28,8 @@ import { dueOffScene, markHandled } from '../clock/offscene.ts'
 import { describeShown } from '../variables/describe.ts'
 import { readTime, zoneOf } from '../clock/story-clock.ts'
 import { skeletonEvents } from './skeleton.ts'
+import { readTimeline } from '../timeline/file.ts'
+import { pathTo } from '../../shared/timeline.ts'
 import type { CastMember, CastPlace, FactionAffiliationView, ItemView, KnowledgeView, MoveCheck, PlaceView, RoundRecord, TurnStore } from './boundaries.ts'
 
 export { roleplaySessionOf }
@@ -112,8 +114,10 @@ function knowledgeOf(session: Session, characterId: number, turn: number, visibl
   const characters = session.relationships.from(characterId).flatMap(relation => { const character = session.characters.get(relation.toId); return character === undefined ? [] : [character.name] })
   const factions = session.factionRelationships.from('character', characterId).filter(relation => relation.toKind === 'faction').flatMap(relation => { const faction = session.factions.get(relation.toId); return faction === undefined ? [] : [faction.name] })
   const own = new Set(session.knowledge.list(characterId, 'lore').map(entry => entry.subjectId))
-  const lore = session.lore.list().filter(entry => own.has(entry.id) || entry.scope === 'everyone').map(entry => entry.title)
-  return { characters, factions, locations, items, routes, lore }
+  const known = session.lore.list().filter(entry => own.has(entry.id) || entry.scope === 'everyone')
+  const lore = known.map(entry => entry.title)
+  const secrets = known.filter(entry => entry.scope !== 'everyone').map(entry => entry.title)
+  return { characters, factions, locations, items, routes, lore, secrets }
 }
 
 function affiliationsOf(session: Session, characterId: number): FactionAffiliationView[] {
@@ -288,6 +292,7 @@ function storeOf(session: Session, folder: string, problem: (message: string) =>
       if (entry.turn !== undefined && entry.tokens !== undefined) addUsage(session, entry.turn, 'helper', entry.tokens)
     },
     recordDecisions: (site, report) => { recordDecisions(folder, site, report) },
+    delivered: key => deliveredLines(folder, key),
     commands: () => readMetadata(session.metadata, COMMANDS_CODEC) ?? [],
     raiseCommand: (word, turn) => {
       const commands = readMetadata(session.metadata, COMMANDS_CODEC) ?? []
@@ -378,4 +383,10 @@ export function storesOf(
       return undefined
     }
   }
+}
+
+/** The lines a character spoke in the turns the player was given on the way to the story's head. */
+export function deliveredLines(folder: string, key: string): string[] {
+  const timeline = readTimeline(folder)
+  return pathTo(timeline, timeline.head).flatMap(turn => (turn.output?.segments ?? []).flatMap(segment => (segment.type === 'utterance' && segment.character === key ? [segment.text] : [])))
 }

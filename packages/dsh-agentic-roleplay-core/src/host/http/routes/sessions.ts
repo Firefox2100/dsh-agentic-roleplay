@@ -14,10 +14,11 @@ import { sendError, sendJson } from '../respond.ts'
 import { RcloneError, SyncRefusedError } from '../../sync/errors.ts'
 import { failure as syncFailure } from '../../sync/routes.ts'
 import type { ApiDeps } from '../api.ts'
+import { copySizeOf } from '../../images/copies.ts'
 import { MAX_UPLOAD_BYTES, Routes, galleryAnswer, imageUpdateOf, languageField, sendImage } from './shared.ts'
 
 /** The routes of the API for sessions. */
-export function sessionsRoutes({ sessions, externalTools, redundantLayers }: ApiDeps): Routes {
+export function sessionsRoutes({ imageCopies, sessions, externalTools, redundantLayers }: ApiDeps): Routes {
   return {
     '/sessions': {
       GET: async (_req, res) => { sendJson(res, 200, sessions.list()) },
@@ -262,12 +263,20 @@ export function sessionsRoutes({ sessions, externalTools, redundantLayers }: Api
         catch (error) { return sendError(res, 422, error instanceof Error ? error.message : String(error)) }
       },
     },
+    '/sessions/gallery/remake': {
+      POST: async (req, res, url) => {
+        const body = await readJsonBody(req) as { prompt?: unknown; sameSeed?: unknown } | undefined
+        if (typeof body !== 'object' || body === null || typeof body.sameSeed !== 'boolean' || (body.prompt !== undefined && typeof body.prompt !== 'string')) return sendError(res, 400, 'send { sameSeed: true or false, prompt?: text }')
+        try { sendJson(res, 201, { path: await sessions.remakeImage(url.searchParams.get('id') ?? '', url.searchParams.get('path') ?? '', { sameSeed: body.sameSeed, ...(body.prompt === undefined ? {} : { prompt: body.prompt }) }) }) }
+        catch (error) { return sendError(res, 422, error instanceof Error ? error.message : String(error)) }
+      },
+    },
     '/sessions/gallery/file': {
       GET: async (_req, res, url) => {
         let image: { file: string; size: number }
         try { image = await sessions.galleryFile(url.searchParams.get('id') ?? '', url.searchParams.get('path') ?? '') }
         catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
-        await sendImage(res, image)
+        await sendImage(res, image, { copies: imageCopies, size: copySizeOf(url.searchParams.get('size')) })
       },
     },
     '/sessions/images/file': {
@@ -276,11 +285,22 @@ export function sessionsRoutes({ sessions, externalTools, redundantLayers }: Api
         let image: { file: string; size: number }
         try { image = await sessions.imageFile(url.searchParams.get('id') ?? '', url.searchParams.get('node') ?? '', serial) }
         catch (error) { return sendError(res, 404, error instanceof Error ? error.message : String(error)) }
-        await sendImage(res, image)
+        await sendImage(res, image, { copies: imageCopies, size: copySizeOf(url.searchParams.get('size')) })
       },
     },
     '/setup': {
       GET: async (_req, res) => { sendJson(res, 200, { redundantLayers: redundantLayers?.() ?? [] }) },
+    },
+    '/images/cache': {
+      GET: async (_req, res) => {
+        if (imageCopies === undefined) return sendError(res, 503, 'smaller copies of pictures are not served here')
+        sendJson(res, 200, await imageCopies.usage())
+      },
+      DELETE: async (_req, res) => {
+        if (imageCopies === undefined) return sendError(res, 503, 'smaller copies of pictures are not served here')
+        await imageCopies.clear()
+        sendJson(res, 200, await imageCopies.usage())
+      },
     },
     '/tools': {
       GET: async (_req, res) => { sendJson(res, 200, { tools: externalTools?.() ?? [] }) },

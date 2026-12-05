@@ -609,6 +609,14 @@ describe('starting with a preset', () => {
     expect(readSettings(sessionFolder(chosen.id)).sampling).toMatchObject({ master: 0.3, characters: 0.9, topP: 0.8, minP: 0.05 })
   })
 
+  it('gives a story its world\'s art direction as its own settings, under what the request chose', async () => {
+    await write(join(root, worldFile), { id: 'blackwater', name: 'The Blackwater Observatory', art_direction: { style: 'etching', negative: 'text', wide_size: '1024x576' } })
+    const plain = await startSession(deps, { ...playAsArthur })
+    expect(readSettings(sessionFolder(plain.id)).images).toMatchObject({ style: 'etching', negative: 'text', wideSize: '1024x576', portraitSize: '832x1216', mode: 'manual' })
+    const chosen = await startSession(deps, { ...playAsArthur, settings: { images: { style: 'watercolour' } } })
+    expect(readSettings(sessionFolder(chosen.id)).images).toMatchObject({ style: 'watercolour', negative: 'text' })
+  })
+
   it('puts the preset the person chose over the world\'s own prompts, and the one the world suggests under them', async () => {
     await makePreset('noir', 'Terse.')
     await write(join(root, 'worlds', 'blackwater folder', 'prompts', 'en', 'roleplay', 'style.md'), 'The world\'s.')

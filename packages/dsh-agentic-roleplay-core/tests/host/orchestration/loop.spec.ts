@@ -128,6 +128,8 @@ interface Script {
    */
   /** The game master introduces things itself: how many it brings in before delivering. */
   introduce?: number
+  /** The game master makes the same call again and again, and never delivers. */
+  circles?: boolean
   /** The game master tells the player about a pin before it delivers. */
   pin?: 'conflict' | 'suggest'
   /** The game master plans a trigger before it records: a valid one, or one that names a character the story does not have. */
@@ -323,6 +325,7 @@ function answerWithoutSuggestions(script: Script) {
     }
     if (systemOf(request).includes('chronicler of an interactive story')) return call('c-summary', 'submit_result', { summary: 'The chronicler wrote this account of the earlier turns.' })
     if (!toolNames(request).includes('activate_characters')) return text('a title')
+    if (script.circles === true) return call(`m-circle-${timesCalled(request, 'list_characters')}`, 'list_characters', {})
     if (script.ooc === 'question' && thisTurn(request).includes('OUT-OF-CHARACTER QUESTION')) {
       if (timesCalled(request, 'ooc_answer') === 0) return call('q-ans', 'ooc_answer', {})
       return timesCalled(request, 'narrate') === 0 ? call('q-nar', 'narrate', { segments: [] }) : text('')
@@ -1598,6 +1601,16 @@ describe('a turn with the real agent loop', () => {
         expect(session.events.list().filter(event => event.turn === 5).length).toBeGreaterThan(0)
         expect(session.events.list().some(event => event.turn < 4 && event.text === 'Arthur found the ledger.')).toBe(true)
         expect(readTimeline(sessionFolder(join(root, 'sessions'), id)).nodes.map(node => node.turn)).toEqual([5])
+      })
+
+      it('tells the player when a turn ends with nothing delivered, instead of leaving their message unanswered in silence', async () => {
+        const { session, id } = await addSession('Vault', true)
+        const adapter = new ScriptedAdapter(answerFor({ circles: true }))
+        const agent = await chat(`session-${id}`, adapter)
+        agent.followup(say('I open the vault door.'))
+        await agent.whenIdle()
+        await vi.waitFor(() => { expect((session.metadata.getValue('notes') as { kind: string; lines: string[] }[]).find(note => note.kind === 'stopped')?.lines[0]).toContain('without an answer') }, { timeout: 5000 })
+        expect(session.metadata.get().turns).toBe(0)
       })
 
       it('offers the game master no check tools when the world defines no checks: a story without dice costs no tool text', async () => {

@@ -7,4 +7,8 @@ describe('a language without prompts of its own', () => {
     expect(ja).toContain('日本語')
     expect(ja.replace('日本語', 'English')).toBe(shippedText('roleplay/reflection', 'en'))
   })
+
+  it('normalises a regional language tag before looking for a translated file', () => {
+    expect(shippedText('roleplay/reflection', 'zh-CN')).toBe(shippedText('roleplay/reflection', 'zh'))
+  })
 })

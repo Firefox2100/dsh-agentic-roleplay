@@ -116,6 +116,7 @@ import { sceneImagePath } from './host/images/storage.ts'
 import { createSync } from './host/sync/wire.ts'
 import { speakParts, voicesOf } from './host/speech/service.ts'
 import { sharedSamplingOf, type SharedSamplingKey } from './shared/sampling.ts'
+import { ImageCopies } from './host/images/copies.ts'
 
 export { Config } from './host/config.ts'
 export type * from './host/orchestration/boundaries.ts'
@@ -272,7 +273,14 @@ export function apply(ctx: Context, config: Config) {
     turnTimeoutMs: () => 20 * 60_000,
   })
   ctx.effect(() => () => playtests.dispose(), 'roleplay: playtests')
+  const imageCopies = new ImageCopies({
+    directory: () => join(root.path, '.cache', 'images'),
+    maxBytes: () => config.imageCacheBytes.get(),
+    pixels: size => (size === 'thumb' ? config.imageThumbPixels.get() : config.imagePreviewPixels.get()),
+    quality: () => config.imageCopyQuality.get(),
+  }, message => { ctx.logger.warn(message) })
   registerApi(ctx, {
+    imageCopies,
     playtest: { status: id => playtests.status(id), start: request => playtests.start(request), stop: id => playtests.stop(id) },
     sync: sync.api, locked: sync.locked, anyLocked: () => sync.gate.any,
     catalogue,
@@ -444,7 +452,7 @@ export function apply(ctx: Context, config: Config) {
       entityImageFile: async (worldId, kind, key) => await worldEntityImageFile(await editableWorld(worlds, worldId, root.path), kind, key),
       uploadEntityImage: async (worldId, kind, key, png, name) => await uploadWorldEntityImage(await editableWorld(worlds, worldId, root.path), kind, key, png, name),
     },
-    sessions: { generateEntityImage: (id, kind, key) => generateSessionEntityImage({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key, imageGenerationOf(ctx)), entityImageFile: (id, kind, key) => sessionEntityImageFile({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key), uploadEntityImage: (id, kind, key, png, name) => uploadSessionEntityImage({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key, png, name), list: () => listSessions(deps), start: request => startSession(deps, request), open: (id, rebuild) => openSession({ ...deps, replaceChat: (id, title, events) => agent.replace(id, title, events, purgeChat) }, id, rebuild === true ? { rebuild } : {}), send: (id, text) => agent.send(id, text), gallery: id => imagesOf(ctx, deps.sessionsDir, id).gallery(id), galleryFile: (id, path) => galleryFile(galleryFolder(deps.sessionsDir(), id), path), uploadImage: (id, name, bytes) => imagesOf(ctx, deps.sessionsDir, id).upload(id, name, bytes), updateImage: (id, path, update) => imagesOf(ctx, deps.sessionsDir, id).update(id, path, update), delete: async (id, everywhere) => {
+    sessions: { generateEntityImage: (id, kind, key) => generateSessionEntityImage({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key, imageGenerationOf(ctx)), entityImageFile: (id, kind, key) => sessionEntityImageFile({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key), uploadEntityImage: (id, kind, key, png, name) => uploadSessionEntityImage({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key, png, name), list: () => listSessions(deps), start: request => startSession(deps, request), open: (id, rebuild) => openSession({ ...deps, replaceChat: (id, title, events) => agent.replace(id, title, events, purgeChat) }, id, rebuild === true ? { rebuild } : {}), send: (id, text) => agent.send(id, text), gallery: id => imagesOf(ctx, deps.sessionsDir, id).gallery(id), galleryFile: (id, path) => galleryFile(galleryFolder(deps.sessionsDir(), id), path), uploadImage: (id, name, bytes) => imagesOf(ctx, deps.sessionsDir, id).upload(id, name, bytes), updateImage: (id, path, update) => imagesOf(ctx, deps.sessionsDir, id).update(id, path, update), remakeImage: (id, path, change) => imagesOf(ctx, deps.sessionsDir, id).remake(id, path, change), delete: async (id, everywhere) => {
       // The remote goes first: if it cannot be reached nothing is deleted, and the other devices only ever see a deletion that happened.
       if (everywhere === true) await sync.service.deleteRemote(`sessions/${id}`)
       await deleteSession({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir, purgeChat }, id)

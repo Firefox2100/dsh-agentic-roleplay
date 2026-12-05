@@ -9,6 +9,7 @@ import type { GalleryFilter, GalleryImage } from '../../../shared/gallery.ts'
 import { CatalogueError, type CatalogueFailure } from '../../catalogue/errors.ts'
 import { ImportCardError } from '../../import/card.ts'
 import { ImportNotFoundError } from '../../import/store.ts'
+import type { CopySize, ImageCopies } from '../../images/copies.ts'
 import { sendError, sendJson } from '../respond.ts'
 
 /** Pieces the route files of the API share. */
@@ -27,7 +28,9 @@ export function imageUpdateOf(body: Record<string, unknown>): ImageUpdate | stri
   return update
 }
 
-export async function sendImage(res: ServerResponse, image: { file: string; size: number; mediaType?: string }): Promise<void> {
+/** Sends a picture, or its smaller WebP copy when one is asked for and can be made. */
+export async function sendImage(res: ServerResponse, original: { file: string; size: number; mediaType?: string }, copy: { copies?: ImageCopies | undefined; size?: CopySize | undefined } = {}): Promise<void> {
+  const image = copy.copies === undefined || copy.size === undefined ? original : await copy.copies.copy(original.file, copy.size) ?? original
   res.statusCode = 200
   res.setHeader('content-type', image.mediaType ?? 'image/png')
   res.setHeader('content-length', image.size)

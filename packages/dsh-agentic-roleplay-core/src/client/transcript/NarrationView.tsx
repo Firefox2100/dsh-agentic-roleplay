@@ -5,6 +5,7 @@ import css from './NarrationView.module.css'
 import { IconPlay } from '../ui/icons.tsx'
 import { Button } from '../ui/Button.tsx'
 import { useMediaCapabilities } from '../media-capabilities.ts'
+import { sizedImage } from '../image-size.ts'
 
 
 /** A steady colour per speaker, so a character looks the same wherever it speaks. */
@@ -23,7 +24,7 @@ function Avatar({ sessionId, character, name }: { sessionId: string; character: 
   const key = `${story}/${character}`
   const [missing, setMissing] = useState(withoutPortrait.has(key))
   if (!missing) {
-    return <img className={`${css.avatar} ${css.avatarImage}`} data-rp="avatar" src={`roleplay-api/sessions/world/character/portrait/file?id=${encodeURIComponent(story)}&key=${encodeURIComponent(character)}`} alt="" aria-hidden="true" decoding="async" onError={() => { withoutPortrait.add(key); setMissing(true) }} />
+    return <img className={`${css.avatar} ${css.avatarImage}`} data-rp="avatar" src={sizedImage(`roleplay-api/sessions/world/character/portrait/file?id=${encodeURIComponent(story)}&key=${encodeURIComponent(character)}`, 'thumb')} alt="" aria-hidden="true" decoding="async" onError={() => { withoutPortrait.add(key); setMissing(true) }} />
   }
   return <div className={css.avatar} data-rp="avatar" style={{ background: `hsl(${hueOf(name)} 32% 40%)` }} aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</div>
 }
@@ -65,7 +66,7 @@ export function NarrationView({ data, sessionId, t, player }: { data: NarrationN
         </p>
       )}
       {data.segments.map((segment, index) => segment.type === 'image'
-        ? <img key={index} className={css.picture} data-rp="picture" data-testid="roleplay-picture" src={`roleplay-api/sessions/gallery/file?id=${encodeURIComponent(sessionId.startsWith('session-') ? sessionId.slice(8) : sessionId)}&path=${encodeURIComponent(segment.path)}`} alt="" loading="lazy" decoding="async" />
+        ? <img key={index} className={css.picture} data-rp="picture" data-testid="roleplay-picture" src={sizedImage(`roleplay-api/sessions/gallery/file?id=${encodeURIComponent(sessionId.startsWith('session-') ? sessionId.slice(8) : sessionId)}&path=${encodeURIComponent(segment.path)}`, 'preview')} alt="" loading="lazy" decoding="async" />
         : segment.type === 'narration'
         ? <p key={index} className={css.narration} data-rp="prose">{segment.text}</p>
         : (

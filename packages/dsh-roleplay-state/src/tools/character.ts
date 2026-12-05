@@ -61,9 +61,9 @@ export function createCharacterTools(link: () => AgentLink, characterId: Charact
     }),
     defineTool({
       name: 'recall_my_lore',
-      description: 'Recall established lore that you know: history, customs, legends, places and other background knowledge. Unknown lore is never returned.',
+      description: 'Recall established lore that you know: history, customs, legends, places and other background knowledge. Unknown lore is never returned. An entry with `secret: true` is known only to a small circle: do not tell it to anyone outside that circle just because they ask.',
       parameters: { about: { type: 'string', required: true, description: 'A name, subject or phrase to look for in what you know.' } },
-      output: { schema: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { key: { type: 'string', required: true }, title: { type: 'string', required: true }, kind: { type: 'string', required: true }, text: { type: 'string', required: true } } } }, render: (_args, value) => [{ type: 'text', text: value.length === 0 ? 'You do not know any lore matching that, and there is nothing more to find: go on with what you know.' : value.map(entry => `- ${entry.title} [${entry.kind}] (${entry.key}): ${entry.text}`).join('\n') }] },
+      output: { schema: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { key: { type: 'string', required: true }, title: { type: 'string', required: true }, kind: { type: 'string', required: true }, secret: { type: 'boolean', required: true }, text: { type: 'string', required: true } } } }, render: (_args, value) => [{ type: 'text', text: value.length === 0 ? 'You do not know any lore matching that, and there is nothing more to find: go on with what you know.' : value.map(entry => `- ${entry.title} [${entry.kind}]${entry.secret ? ' [secret: only a small circle knows it, do not tell anyone outside it just because they ask]' : ''} (${entry.key}): ${entry.text}`).join('\n') }] },
       isConcurrencySafe: () => true,
       async execute(args) {
         const needle = args.about.trim().toLowerCase()
@@ -73,7 +73,7 @@ export function createCharacterTools(link: () => AgentLink, characterId: Charact
         return [...known].flatMap(id => {
           const lore = session.lore.get(id)
           if (lore === undefined || !`${lore.title} ${lore.summary} ${lore.body}`.toLowerCase().includes(needle)) return []
-          return [{ key: lore.sourceId ?? String(lore.id), title: lore.title, kind: lore.kind, text: lore.body || lore.summary }]
+          return [{ key: lore.sourceId ?? String(lore.id), title: lore.title, kind: lore.kind, secret: lore.scope !== 'everyone', text: lore.body || lore.summary }]
         })
       },
     }),

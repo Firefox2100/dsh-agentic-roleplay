@@ -85,7 +85,7 @@ describe('what a character is told', () => {
   })
 
   it('gives a character its known entity graph without implying current state', () => {
-    const prompt = sharedContext.brief(request({ knowledge: { characters: ['Bob (bob)'], factions: ['Harbour Watch (watch)'], locations: ['Station (station)'], items: ['Brass key (key)'], routes: ['The Bar -> Station'], lore: ['The founding'] } })).prompt
+    const prompt = sharedContext.brief(request({ knowledge: { characters: ['Bob (bob)'], factions: ['Harbour Watch (watch)'], locations: ['Station (station)'], items: ['Brass key (key)'], routes: ['The Bar -> Station'], lore: ['The founding'], secrets: [] } })).prompt
     expect(prompt).toContain('What you know exists (this does not tell you where it is now or what state it is in):')
     expect(prompt).toContain('People: Bob (bob)')
     expect(prompt).toContain('Factions: Harbour Watch (watch)')
@@ -93,6 +93,13 @@ describe('what a character is told', () => {
     expect(prompt).toContain('Routes: The Bar -> Station')
     expect(prompt).toContain('Things: Brass key (key)')
     expect(prompt).toContain('Background you know, to read with recall_my_lore when it bears on the moment: The founding')
+  })
+
+  it('tells a character which of its background is a secret of a small circle, and not what the others are', () => {
+    const prompt = sharedContext.brief(request({ knowledge: { characters: [], factions: [], locations: [], items: [], routes: [], lore: ['The founding', 'The letter'], secrets: ['The letter'] } })).prompt
+    expect(prompt).toContain('The founding; The letter')
+    expect(prompt).toMatch(/only you and a small circle know these.*: The letter/)
+    expect(prompt).not.toMatch(/small circle know these[^\n]*The founding/)
   })
 
   it('presents faction goals as pressures rather than commands', () => {

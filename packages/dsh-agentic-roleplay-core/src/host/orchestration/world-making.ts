@@ -6,7 +6,7 @@ import type { TurnState } from './turn-state.ts'
 import { oocBlock } from './turn-rules.ts'
 
 /** What the game master says of a thing it introduces. */
-export interface ThingInput { name: string; description?: string; quantity?: number; quality?: string; notable?: boolean; hidden?: boolean; at?: string; heldBy?: string; inside?: string }
+export interface ThingInput { name: string; description?: string; quantity?: number; quality?: string; notable?: boolean; hidden?: boolean; container?: boolean; at?: string; heldBy?: string; inside?: string }
 
 /**
  * The game master asks for something to be made up (a place the story has gone to, someone who has
@@ -39,7 +39,7 @@ export async function expandWorld(boundaries: Boundaries, store: TurnStore, stat
  * @throws {Error} when the world is closed, a round is open, the turn's allowance is used, or the thing cannot be put where it was said.
  */
 export function introduceThing(store: TurnStore, state: TurnState, owner: TurnOwner, input: ThingInput): { key: string; name: string; where: string } {
-  if (state.phase === 'resolving' || state.phase === 'retrying') throw new Error('resolve the round first: things are introduced between rounds, not in the middle of one')
+  // allowed while a round waits to be resolved: the ruling may hand over a thing that does not exist yet, and a round that cannot be resolved without it cannot be resolved first (found live: a turn went round in circles until the guard ended it)
   const blocked = oocBlock(state)
   if (blocked !== undefined) throw new Error(blocked)
   const name = input.name.trim()
@@ -60,7 +60,7 @@ export function introduceThing(store: TurnStore, state: TurnState, owner: TurnOw
   const key = uniqueKey(slug(name, 'thing'), new Set(store.story.items.list().map(item => item.sourceId).filter((entry): entry is string => entry !== undefined)))
   store.story.edit({
     turn: owner.turn,
-    items: [{ key, name, ...(input.description === undefined || input.description.trim() === '' ? {} : { description: input.description.trim() }), ...(input.quantity === undefined ? {} : { quantity: input.quantity }), ...(input.quality === undefined || input.quality.trim() === '' ? {} : { quality: input.quality.trim() }), ...(input.notable === undefined ? {} : { notable: input.notable }), ...(input.hidden === undefined ? {} : { hidden: input.hidden }), ...placed, note: 'introduced by the game master' }],
+    items: [{ key, name, ...(input.description === undefined || input.description.trim() === '' ? {} : { description: input.description.trim() }), ...(input.quantity === undefined ? {} : { quantity: input.quantity }), ...(input.quality === undefined || input.quality.trim() === '' ? {} : { quality: input.quality.trim() }), ...(input.notable === undefined ? {} : { notable: input.notable }), ...(input.hidden === undefined ? {} : { hidden: input.hidden }), ...(input.container === true ? { container: { state: 'open' as const } } : {}), ...placed, note: 'introduced by the game master' }],
   })
   return { key, name, where: 'heldBy' in placed ? `held by ${placed.heldBy}` : 'inside' in placed ? `inside ${placed.inside}` : `at ${placed.at.location}` }
 }

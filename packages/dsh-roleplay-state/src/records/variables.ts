@@ -52,6 +52,25 @@ export function subjectOf(context: VariableContext, kind: VariableSubject, key: 
 /** A number as it is told: short, without trailing zeros. */
 const shortNumber = (value: number): string => String(Math.round(value * 100) / 100)
 
+/** The value a look names: a number's band word, `yes` or `no`, or the option. */
+export function lookValueOf(def: Pick<VariableDefinition, 'kind' | 'bands'>, value: VariableValue): string | undefined {
+  if (typeof value === 'boolean') return value ? 'yes' : 'no'
+  if (typeof value === 'string') return value
+  return (def.bands.find(candidate => value <= candidate.upTo) ?? def.bands.at(-1))?.label
+}
+
+/**
+ * What pictures show of a subject from what the story tracks about it: the tags of each public value's look that its value has now. Private and hidden values are
+ * never drawn, since a picture is shown to the player.
+ */
+export function visibleLooks(store: { variables: VariableRepository }, subject: VariableSubject, subjectId: number): string[] {
+  return store.variables.defs().flatMap(def => {
+    if (def.visibility !== 'public' || def.looks.length === 0 || !store.variables.applies(def, subject, subjectId)) return []
+    const when = lookValueOf(def, store.variables.value(def.key, subject, subjectId))
+    return def.looks.find(look => look.when === when)?.tags ?? []
+  })
+}
+
 /** A value in words: a number by its band when the variable has bands (and the number), yes or no, or the word. */
 export function describeValue(def: Pick<VariableDefinition, 'kind' | 'bands'>, value: VariableValue): string {
   if (typeof value === 'boolean') return value ? 'yes' : 'no'

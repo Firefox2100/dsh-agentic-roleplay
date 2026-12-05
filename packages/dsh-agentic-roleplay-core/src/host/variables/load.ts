@@ -31,11 +31,16 @@ function readDefinition(reader: Reader): VariableDefinitionInput | undefined {
     const label = band.string('label', { required: true })
     return upTo === undefined || label === undefined ? [] : [{ upTo, label }]
   })
+  const looks = reader.objects('looks').flatMap((look) => {
+    const when = look.string('when', { required: true })
+    const tags = look.strings('tags')
+    return when === undefined ? [] : [{ when, tags }]
+  })
   if (key === undefined || name === undefined) return undefined
   const only = reader.strings('only')
   const options = reader.strings('options')
   return {
-    key, name, kind, subject, visibility, ...(reader.raw('description') === undefined ? {} : { description: reader.text('description') }), ...(reader.raw('update') === undefined ? {} : { update: reader.text('update') }), only, options, bands,
+    key, name, kind, subject, visibility, ...(reader.raw('description') === undefined ? {} : { description: reader.text('description') }), ...(reader.raw('update') === undefined ? {} : { update: reader.text('update') }), only, options, bands, ...(looks.length === 0 ? {} : { looks }),
     ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }),
     ...(integer === undefined ? {} : { integer }), ...(baseline === undefined ? {} : { baseline }), ...(always === undefined ? {} : { always }),
     ...(defaultValue === undefined || (typeof defaultValue === 'number' && !Number.isFinite(defaultValue)) ? {} : { default: defaultValue as VariableValue }),

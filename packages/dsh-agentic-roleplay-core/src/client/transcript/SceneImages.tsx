@@ -43,7 +43,7 @@ export function SceneImages({ chat, node, t, leading }: { chat: string; node: st
   if (leading === undefined && !canGenerate && pictures.length === 0 && (error ?? status?.message) === undefined) return null
   return (
     <div className={css.images} data-testid="roleplay-scene-images">
-      {pictures.map(image => <MediaImage key={image.serial} src={image.url} alt={t('sceneImage') ?? ''} details={image.details} labels={{ description: t('imageDescription') ?? '', prompt: t('imagePrompt') ?? '', subjects: t('imageSubjects') ?? '', reusable: t('imageReusable') ?? '', uploaded: t('imageUploaded') ?? '', dialog: t('imageDialog') ?? '', close: t('imageClose') ?? '' }} className={css.sceneImage ?? ''} onOpenClassName={css.imageButton ?? ''} />)}
+      {pictures.map(image => <MediaImage key={image.serial} src={image.url} alt={t('sceneImage') ?? ''} details={image.details} labels={{ description: t('imageDescription') ?? '', prompt: t('imagePrompt') ?? '', negative: t('imageNegative') ?? '', seed: t('imageSeed') ?? '', steps: t('imageSteps') ?? '', subjects: t('imageSubjects') ?? '', reusable: t('imageReusable') ?? '', uploaded: t('imageUploaded') ?? '', dialog: t('imageDialog') ?? '', close: t('imageClose') ?? '' }} className={css.sceneImage ?? ''} onOpenClassName={css.imageButton ?? ''} />)}
       <div className={css.actions}>
         {leading}
         {canGenerate && status.state === 'generating' && <span className={css.imageStatus}>{t('imageGenerating')}</span>}

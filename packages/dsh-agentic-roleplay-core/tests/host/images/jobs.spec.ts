@@ -1,4 +1,5 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { readSettings } from '../../../src/host/sessions/settings.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -49,7 +50,7 @@ describe('scene image jobs', () => {
     const { id, author, jobs, release } = await fixture()
     expect(await jobs.generate(id, 'n1')).toMatchObject({ node: 'n1', mode: 'manual', state: 'generating' })
     expect(await jobs.generate(id, 'n1')).toMatchObject({ state: 'generating' })
-    expect(author).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => { expect(author).toHaveBeenCalledTimes(1) })
     expect(author.mock.calls[0]?.[0]).toMatchObject({ turn: 3, timelineNode: 'n1', purpose: 'transient', request: 'Rain crosses the empty street.' })
     release()
     await vi.waitFor(async () => { expect((await jobs.status(id, 'n1')).state).toBe('absent') })
@@ -69,10 +70,22 @@ describe('scene image jobs', () => {
   it('runs automatically only in every-turn mode and cancels with the chat', async () => {
     const { id, output, author, jobs } = await fixture('every-turn')
     jobs.afterDelivery(`session-${id}`, 'n1', output)
-    expect(author).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => { expect(author).toHaveBeenCalledTimes(1) })
     const signal = author.mock.calls[0]![0].signal
     jobs.cancel(`session-${id}`)
     expect(signal.aborted).toBe(true)
+  })
+
+  it('makes no picture on its own past the day\'s limit, and says so; one asked for is still made', async () => {
+    const { id, directory, output, author, jobs, release } = await fixture('every-turn', { settings: () => ({ ...DEFAULT_SETTINGS, images: { ...DEFAULT_SETTINGS.images, mode: 'every-turn', perDay: 2 } }) })
+    await mkdir(join(directory, id, 'images', 'scenes'), { recursive: true })
+    for (const name of ['turn-a-01.png', 'turn-b-01.png']) await writeFile(join(directory, id, 'images', 'scenes', name), '')
+    jobs.afterDelivery(`session-${id}`, 'n1', output)
+    expect(author).not.toHaveBeenCalled()
+    expect((await jobs.status(id, 'n1')).message).toMatch(/limit \(images\.perDay\)/)
+    await jobs.generate(id, 'n1')
+    await vi.waitFor(() => { expect(author).toHaveBeenCalledTimes(1) })
+    release()
   })
 
   it('waits for the story\'s own work before it makes a picture when told to,', async () => {
@@ -106,6 +119,7 @@ describe('scene image jobs', () => {
     await manual.jobs.generate(manual.id, 'n1')
     const automatic = await fixture('every-turn')
     automatic.jobs.afterDelivery(`session-${automatic.id}`, 'n1', automatic.output)
+    await vi.waitFor(() => { expect(manual.author).toHaveBeenCalled(); expect(automatic.author).toHaveBeenCalled() })
     const seen: unknown[] = []
     const record = (author: typeof manual.author) => {
       const service = author.mock.calls[0]![0].service as unknown as { generate(prompt: string, options?: object): unknown }
@@ -156,6 +170,19 @@ describe('pictures the person brings', () => {
     expect((await noChat.jobs.gallery(noChat.id)).failures[second]).toMatch(/chat is not loaded/)
   })
 
+  it('that the player sends are kept once and described before the turn, and kept without words when nothing reads them', async () => {
+    const interpret = vi.fn(async (job: { sessionFolder: string; path: string }) => updateImage(job.sessionFolder, job.path, { description: 'A map of the harbour.' }))
+    const { id, jobs } = await fixture('manual', { attachments: () => ({ saveImage: vi.fn() }) as never, interpret: interpret as never })
+    const signal = new AbortController().signal
+    expect(await jobs.receive(id, [{ data: PNG, name: 'sent-1.png' }], signal)).toEqual([{ path: expect.stringMatching(/^library\//) as unknown as string, description: 'A map of the harbour.' }])
+    const again = await jobs.receive(id, [{ data: PNG, name: 'other.png' }], signal)
+    expect(again[0]?.description).toBe('A map of the harbour.')
+    expect(interpret).toHaveBeenCalledTimes(1)
+
+    const without = await fixture('manual')
+    expect(await without.jobs.receive(without.id, [{ data: PNG, name: 'sent-1.png' }], signal)).toEqual([{ path: expect.any(String) as unknown as string }])
+  })
+
   it('that fail to be described are listed with the reason and tried again by the next run', async () => {
     let fail = true
     const interpret = vi.fn(async (job: { sessionFolder: string; path: string }) => { if (fail) throw new Error('the model cannot read images'); return updateImage(job.sessionFolder, job.path, { description: 'ok' }) })
@@ -173,13 +200,16 @@ describe('pictures the person brings', () => {
   it('make an automatic picture look in the library first, and a requested one never', async () => {
     const automatic = await fixture('every-turn')
     automatic.jobs.afterDelivery(`session-${automatic.id}`, 'n1', automatic.output)
+    await vi.waitFor(() => { expect(automatic.author).toHaveBeenCalled() })
     expect(automatic.author.mock.calls[0]![0]).toMatchObject({ reuse: true })
     const requested = await fixture('manual')
     await requested.jobs.generate(requested.id, 'n1')
+    await vi.waitFor(() => { expect(requested.author).toHaveBeenCalled() })
     expect(requested.author.mock.calls[0]![0]).toMatchObject({ reuse: false })
     const off = await fixture('every-turn')
     ;(off.jobs as unknown as { deps: { settings: () => unknown } }).deps.settings = () => ({ ...DEFAULT_SETTINGS, images: { ...DEFAULT_SETTINGS.images, mode: 'every-turn', reuse: false } })
     off.jobs.afterDelivery(`session-${off.id}`, 'n1', off.output)
+    await vi.waitFor(() => { expect(off.author).toHaveBeenCalled() })
     expect(off.author.mock.calls[0]![0]).toMatchObject({ reuse: false })
   })
 
@@ -189,5 +219,28 @@ describe('pictures the person brings', () => {
     await updateImage(join(directory, id), path, { description: 'A dock.' })
     await present(join(directory, id), 'n1', { path, reason: 'same dock' })
     expect(await jobs.status(id, 'n1')).toMatchObject({ state: 'ready', images: [{ serial: 1, existing: true, details: { path, description: 'A dock.' } }] })
+  })
+})
+
+describe('the setting of a story\'s pictures', () => {
+  it('asks the agent to set it from the world when the story has none, and keeps what it chose in the story\'s settings', async () => {
+    const { id, directory, author, jobs } = await fixture()
+    await mkdir(join(directory, '..', 'worlds', 'w'), { recursive: true })
+    await writeFile(join(directory, '..', 'worlds', 'w', 'world.json'), JSON.stringify({ name: 'W', description: 'A harbour town in the age of sail.' }))
+    ;(jobs as unknown as { deps: { state: unknown } }).deps.state = { openSession: () => createSessionStore(':memory:', { id, name: 'S', world: { id: 'w', name: 'W', source: 'worlds/w' } }) }
+    await jobs.generate(id, 'n1')
+    await vi.waitFor(() => { expect(author).toHaveBeenCalled() })
+    const job = author.mock.calls[0]![0]
+    expect(job.setting?.world).toBe('World: W.\nA harbour town in the age of sail.')
+    job.setting!.save('age of sail, harbour town')
+    expect(readSettings(join(directory, id)).images.setting).toBe('age of sail, harbour town')
+  })
+
+  it('leaves it alone when the story has one', async () => {
+    const { id, author, jobs } = await fixture()
+    ;(jobs as unknown as { deps: { settings: () => unknown } }).deps.settings = () => ({ ...DEFAULT_SETTINGS, images: { ...DEFAULT_SETTINGS.images, setting: 'present day' } })
+    await jobs.generate(id, 'n1')
+    await vi.waitFor(() => { expect(author).toHaveBeenCalled() })
+    expect(author.mock.calls[0]![0].setting).toBeUndefined()
   })
 })

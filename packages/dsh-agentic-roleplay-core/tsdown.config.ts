@@ -83,7 +83,7 @@ const host: UserConfig = {
   sourcemap: true,
   fixedExtension: false,
   deps: {
-    neverBundle: specifier => specifier.startsWith('@deepseek-ai/'),
+    neverBundle: specifier => specifier.startsWith('@deepseek-ai/') || specifier === 'sharp',
   },
 }
 

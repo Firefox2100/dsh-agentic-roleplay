@@ -28,7 +28,7 @@ const base: LiveOptions = {
   embed: { url: env('BENCH_EMBED_URL', 'http://localhost:8081/v1'), model: env('BENCH_EMBED_MODEL', 'qwen3-embedding-8b') },
   concurrency: 2,
 }
-const decision = { url: env('BENCH_DECISION_URL', 'http://localhost:8083/v1'), model: env('BENCH_DECISION_MODEL', 'kev-9b'), mode: 'decision' as const, confidence: 0.7 }
+const decision = { url: env('BENCH_DECISION_URL', 'http://localhost:8081/v1'), model: env('BENCH_DECISION_MODEL', 'kev-9b'), mode: 'decision' as const, confidence: 0.7 }
 const CUTS = [0.5, 0.6, 0.7, 0.8]
 
 interface Result { id: string; kind: string; language: Language; run: number; exact: boolean; closeness: number; llm: boolean; probability: number }

@@ -4,6 +4,7 @@ import { Tag } from '../ui/Tag.tsx'
 import { ASSISTANT_FIELDS, type AssistantField } from './assistants.ts'
 import type { SettingsLocaleKey } from './locales.ts'
 import css from './AssistantSettings.module.css'
+import { PictureCacheUsage } from './PictureCacheUsage.tsx'
 
 type Translate = (key: SettingsLocaleKey, values?: Record<string, string | number>) => string
 
@@ -65,6 +66,7 @@ export function AssistantSettings({ t, group, fields, disabled, onEdit, onReset 
               />
             ))}
       </div>
+      {group === 'limits' && <PictureCacheUsage t={t} />}
     </section>
   )
 }

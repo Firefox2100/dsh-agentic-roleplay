@@ -4,7 +4,7 @@ import { rollArguments } from '../../shared/roll.ts'
 import { waitArguments } from '../../shared/wait.ts'
 import type { StoryCommand } from '../../shared/commands.ts'
 import { roleplaySessionOf } from '../../shared/chat.ts'
-import type { CommandOutcome, CommandSpec } from '../commands/registry.ts'
+import type { CommandCall, CommandOutcome, CommandSpec } from '../commands/registry.ts'
 
 /** What the player's message of a turn asks for, beyond being the player's move. */
 export type PlayerCommand =
@@ -50,8 +50,8 @@ function play(intents: PlayerIntents, agent: Agent, name: string, rawInput: stri
   return { kind: 'success' }
 }
 
-/** The commands every roleplay chat has: out-of-character commands and questions, dice, time and dreams. */
-export function playerCommands(intents: PlayerIntents): CommandSpec[] {
+/** The commands every roleplay chat has: out-of-character commands and questions, dice, time and dreams; with pictures, a picture of the last turn. */
+export function playerCommands(intents: PlayerIntents, picture?: (chat: string) => Promise<void>): CommandSpec[] {
   const ooc = (name: 'ooc' | 'ask', description: string): CommandSpec => ({
     name, description, hint: name === 'ooc' ? '<what to change in the story>' : '<what to ask>', recordInput: false,
     handler: ({ agent, rawInput }) => {
@@ -83,6 +83,14 @@ export function playerCommands(intents: PlayerIntents): CommandSpec[] {
       name: 'dream', description: 'Enter the dream of a character who is asleep', hint: '[whose dream]', recordInput: false,
       handler: ({ agent, rawInput }) => play(intents, agent, 'dream', rawInput, { kind: 'dream', who: rawInput.trim() }),
     },
+    ...(picture === undefined ? [] : [{
+      name: 'image', description: 'Make a picture of the last turn now; it is no move in the story', hint: '(nothing after it)', recordInput: false,
+      handler: async ({ agent }: CommandCall): Promise<CommandOutcome> => {
+        if (!isGameMaster(agent)) return { kind: 'error', text: '/image is used in a roleplay chat' }
+        try { await picture(agent.session.id) } catch (error) { return { kind: 'error', text: `No picture: ${error instanceof Error ? error.message : String(error)}` } }
+        return { kind: 'success', text: 'A picture of the last turn is being made; it appears under that turn.' }
+      },
+    } satisfies CommandSpec]),
   ]
 }
 
