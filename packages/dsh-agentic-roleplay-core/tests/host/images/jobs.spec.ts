@@ -3,24 +3,39 @@ import { readSettings } from '../../../src/host/sessions/settings.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { ImageGenerationService, type ImageGenerationResult } from '@dsh-ai-providers/core'
+import { ImageGenerationService, type ImageCapabilities, type ImageGenerationOptions, type ImageGenerationResult } from '@dsh-ai-providers/core'
 import { createSessionStore, sessionDatabase } from '@dsh-agentic-roleplay/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addToLibrary } from '../../../src/host/images/library.ts'
 import { present, presentedFor } from '../../../src/host/images/presented.ts'
 import { updateImage } from '../../../src/host/images/gallery.ts'
 import { ImageJobs } from '../../../src/host/images/jobs.ts'
+import { generateTransientImage } from '../../../src/host/images/generator.ts'
 import type { ImagePresenterJob } from '../../../src/host/images/presenter-agent.ts'
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
 import type { Timeline } from '../../../src/shared/timeline.ts'
 
 const roots: string[] = []
+const TEST_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 afterEach(async () => { await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true }))) })
 
 class Images extends ImageGenerationService {
   readonly provider = 'test'
   readonly model = 'paint'
   generate(): Promise<ImageGenerationResult> { throw new Error('the fake author does not call the provider') }
+}
+
+class EditingImages extends ImageGenerationService {
+  readonly provider = 'test'
+  readonly model = 'paint'
+  readonly asked: { prompt: string; options: ImageGenerationOptions & { edit?: { mask?: Blob; strength?: number } } }[] = []
+  override capabilities(): ImageCapabilities {
+    return { negativePrompt: true, seed: true, size: true, steps: true, references: 'none', maxCount: 1, formats: ['image/png'], edit: 'inpaint' } as ImageCapabilities
+  }
+  async generate(prompt: string, options: ImageGenerationOptions = {}): Promise<ImageGenerationResult> {
+    this.asked.push({ prompt, options: options as ImageGenerationOptions & { edit?: { mask?: Blob; strength?: number } } })
+    return { model: this.model, images: [{ data: new Blob([TEST_PNG], { type: 'image/png' }), mediaType: 'image/png' }] }
+  }
 }
 
 async function fixture(mode: 'off' | 'manual' | 'important' | 'every-turn' = 'manual', extra: Partial<ConstructorParameters<typeof ImageJobs>[0]> = {}) {
@@ -277,6 +292,26 @@ describe('pictures the person brings', () => {
     await updateImage(join(directory, id), path, { description: 'A dock.' })
     await present(join(directory, id), 'n1', { path, reason: 'same dock' })
     expect(await jobs.status(id, 'n1')).toMatchObject({ state: 'ready', images: [{ serial: 1, existing: true, details: { path, description: 'A dock.' } }] })
+  })
+
+  it('remakes, edits, and updates a generated scene picture through the story service', async () => {
+    const service = new EditingImages()
+    const current = await fixture('manual', { service: () => service })
+    const folder = join(current.directory, current.id)
+    const file = await generateTransientImage(service, {
+      root: folder, timelineNode: 'n1', turn: 3, serial: 1, scene: 'Rain crosses the street.',
+      subjects: [{ kind: 'character', localId: 1, name: 'Mira', identity: { subjectKind: 'character', subjectId: 1, description: 'A courier.', tags: ['black hair'], negativeTags: [], version: 1, updatedAt: 'now' }, transient: '' }],
+    })
+    expect(file).toBe(join(folder, 'images', 'scenes', 'turn-n1-01.png'))
+
+    const remade = await current.jobs.remake(current.id, 'scenes/turn-n1-01.png', { prompt: 'Rain at dusk.', sameSeed: false })
+    expect(remade).toBe('scenes/turn-n1-02.png')
+    const changed = await current.jobs.change(current.id, remade, { prompt: 'Rain and a red umbrella.', strength: 0.5, boxes: [{ x: 0, y: 0, width: 1, height: 1 }] })
+    expect(changed).toBe('scenes/turn-n1-03.png')
+    expect(service.asked.at(-1)?.options.edit).toMatchObject({ strength: 0.5, mask: expect.any(Blob) })
+
+    const updated = await current.jobs.update(current.id, changed, { description: 'A red umbrella in the rain.' })
+    expect(updated).toMatchObject({ path: changed, description: 'A red umbrella in the rain.' })
   })
 })
 
