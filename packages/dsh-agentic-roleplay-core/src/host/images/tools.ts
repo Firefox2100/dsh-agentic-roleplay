@@ -207,8 +207,10 @@ const PERSON_SLOTS = ['hair', 'eyes', 'age', 'build', 'skin', 'attire'] as const
 
 /** An apparent age a picture can show: a bare number of years is no tag an image model knows. */
 function ageTag(text: string): string {
-  const years = /^\s*(\d{1,3})\s*(years?( old)?|y\.?o\.?|岁)?\s*$/iu.exec(text)
+  const years = /^(\d{1,3})(.*)$/u.exec(text.trim())
   if (years === null) return text.trim()
+  const suffix = years[2]!.trim().toLowerCase()
+  if (!['', 'year', 'years', 'year old', 'years old', 'yo', 'y.o', 'y.o.', '岁'].includes(suffix)) return text.trim()
   const age = Number(years[1])
   return age < 13 ? 'child' : age < 20 ? 'teenager' : age < 35 ? 'young adult' : age < 55 ? 'middle-aged' : 'old'
 }

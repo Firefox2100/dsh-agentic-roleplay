@@ -37,12 +37,13 @@ async function fixture(mode: 'off' | 'manual' | 'important' | 'every-turn' = 'ma
     release = () => resolve({ summary: 'done', images: [] })
     job.signal.addEventListener('abort', () => { reject(job.signal.reason) }, { once: true })
   }))
+  const problem = vi.fn()
   const jobs = new ImageJobs({
     state: { openSession: () => story } as never, sessionsDir: () => directory,
     timelines: { read: () => timeline } as never, service: () => new Images(), agentOf: () => ({}) as Agent,
-    settings: () => ({ ...DEFAULT_SETTINGS, images: { ...DEFAULT_SETTINGS.images, mode } }), problem: vi.fn(), presenter: author, ...extra,
+    settings: () => ({ ...DEFAULT_SETTINGS, images: { ...DEFAULT_SETTINGS.images, mode } }), problem, presenter: author, ...extra,
   })
-  return { id, directory, output, author, jobs, release: () => { release?.() } }
+  return { id, directory, output, author, jobs, problem, release: () => { release?.() } }
 }
 
 describe('scene image jobs', () => {
@@ -160,6 +161,41 @@ describe('scene image jobs', () => {
   it('refuses manual generation when illustrations are off', async () => {
     const { id, jobs } = await fixture('off')
     await expect(jobs.generate(id, 'n1')).rejects.toThrow(/disabled/)
+  })
+
+  it('generates the latest turn and refuses when a story has no turns', async () => {
+    const latest = await fixture()
+    await expect(latest.jobs.generateLatest(latest.id)).resolves.toMatchObject({ node: 'n1', state: 'generating' })
+    latest.release()
+
+    const empty = await fixture('manual', { timelines: { read: () => ({ version: 1, head: null, next: 1, nodes: [] }) } as never })
+    await expect(empty.jobs.generateLatest(empty.id)).rejects.toThrow(/no turn has been played/)
+  })
+
+  it('reports a job that fails, then dismisses it', async () => {
+    const failed = await fixture('manual', { presenter: () => Promise.reject(new Error('renderer unavailable')) })
+    await failed.jobs.generate(failed.id, 'n1')
+    await vi.waitFor(() => { expect(failed.jobs.jobs(failed.id).failed).toHaveLength(1) })
+    expect(failed.jobs.jobs(failed.id).failed[0]).toMatchObject({ node: 'n1', turn: 3, message: 'renderer unavailable', at: expect.any(String) })
+    expect(failed.problem).toHaveBeenCalledWith(expect.stringContaining('renderer unavailable'))
+    failed.jobs.dismiss(failed.id, 'n1')
+    expect(failed.jobs.jobs(failed.id).failed).toEqual([])
+  })
+
+  it('records a failure when an automatic job cannot start', async () => {
+    const unavailable = await fixture('every-turn', { service: () => undefined })
+    unavailable.jobs.afterDelivery(`session-${unavailable.id}`, 'n1', unavailable.output)
+    expect(unavailable.jobs.jobs(unavailable.id).failed).toEqual([{ node: 'n1', message: 'no image generation provider is selected' }])
+    expect(unavailable.problem).toHaveBeenCalledWith(expect.stringContaining('was not started'))
+  })
+
+  it('cancels every active job during shutdown', async () => {
+    const active = await fixture()
+    await active.jobs.generate(active.id, 'n1')
+    const signal = active.author.mock.calls[0]![0].signal
+    active.jobs.cancelAll()
+    expect(signal.aborted).toBe(true)
+    expect(active.jobs.jobs(active.id).running).toBeUndefined()
   })
 })
 

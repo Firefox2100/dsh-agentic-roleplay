@@ -44,7 +44,7 @@ export function worldWorkflowSources(root: string, worldDirectory: string, shipp
   return [{ layer: 'shipped', directory: shipped }, { layer: 'root', directory: join(root, WORKFLOWS_FOLDER) }, { layer: 'world', directory: join(worldDirectory, WORKFLOWS_FOLDER) }]
 }
 
-const namesIn = (directory: string): string[] => (existsSync(directory) ? readdirSync(directory).filter(file => file.endsWith('.json')).map(file => file.slice(0, -5)).filter(name => workflowNameProblem(name) === undefined).sort() : [])
+const namesIn = (directory: string): string[] => (existsSync(directory) ? readdirSync(directory).filter(file => file.endsWith('.json')).map(file => file.slice(0, -5)).filter(name => workflowNameProblem(name) === undefined).sort((left, right) => left.localeCompare(right)) : [])
 
 function readDocument(file: string): Record<string, unknown> {
   if (statSync(file).size > MAX_WORKFLOW_BYTES) throw new WorkflowError(`${file} is larger than ${MAX_WORKFLOW_BYTES} bytes`)

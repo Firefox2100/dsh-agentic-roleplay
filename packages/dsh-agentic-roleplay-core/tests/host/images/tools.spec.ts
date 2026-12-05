@@ -217,6 +217,14 @@ describe('the look of a person, the clothes they wear and the place behind them'
     expect(story.visualIdentities.get('character', 1)?.tags).toEqual(['dark short neatly combed hair', 'grey eyes', 'middle-aged', 'lean', 'travelling coat'])
   })
 
+  it('recognises common ways to write an age in years, without treating other numbered traits as ages', async () => {
+    const { tools, story } = await fixture()
+    for (const [age, expected] of [['12 years old', 'child'], ['17 y.o.', 'teenager'], ['24 YO', 'young adult'], ['45 year', 'middle-aged'], ['70岁', 'old'], ['20 cm', '20 cm']] as const) {
+      await call(tools, 'set_visual_identity', { kind: 'character', key: 'mira', description: 'A courier.', person: { ...MIRA, age }, tags: [], negative_tags: [] })
+      expect(story.visualIdentities.get('character', 1)?.tags).toContain(expected)
+    }
+  })
+
   it('takes the age the story records over the one the agent guessed', async () => {
     const { root, service, generated } = await fixture()
     const store = createSessionStore(':memory:', { id: 's', name: 'S', world: { id: 'w', name: 'W' } })

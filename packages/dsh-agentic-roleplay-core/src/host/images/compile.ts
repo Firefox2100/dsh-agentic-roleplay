@@ -73,13 +73,22 @@ export function splitTags(text: string): string[] {
     current += char
   }
   tags.push(current)
-  return tags.map(tag => tag.trim().replace(/[.。]+$/u, '').trim()).filter(tag => tag !== '')
+  return tags.map(tag => {
+    const trimmed = tag.trim()
+    let end = trimmed.length
+    while (end > 0 && (trimmed[end - 1] === '.' || trimmed[end - 1] === '。')) end -= 1
+    return trimmed.slice(0, end).trim()
+  }).filter(tag => tag !== '')
 }
 
 /** A tag compared without case, weight brackets or spacing: `(Red Hair:1.2)` repeats `red hair`. */
 function tagKey(tag: string): string {
-  if (/^<.*>$/.test(tag)) return tag.toLowerCase()
-  return tag.replace(/^[([{]+|[)\]}]+$/g, '').replace(/:[\d.]+$/, '').replace(/[_\s]+/g, ' ').trim().toLowerCase()
+  if (tag.startsWith('<') && tag.endsWith('>')) return tag.toLowerCase()
+  let start = 0
+  let end = tag.length
+  while (start < end && '([{'.includes(tag[start]!)) start += 1
+  while (end > start && ')]}'.includes(tag[end - 1]!)) end -= 1
+  return tag.slice(start, end).replace(/:[\d.]+$/, '').replace(/[_\s]+/g, ' ').trim().toLowerCase()
 }
 
 /** Keeps the first of each tag. */

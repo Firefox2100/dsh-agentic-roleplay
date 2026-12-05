@@ -18,10 +18,12 @@ describe('the picture prompt compiler', () => {
     expect(cleanText('红发，  绿眼（微笑）')).toBe('红发, 绿眼(微笑)')
     expect(splitTags('(red hair:1.2), <lora:inkwash:0.7>, green eyes; tall.\nsmiling')).toEqual(['(red hair:1.2)', '<lora:inkwash:0.7>', 'green eyes', 'tall', 'smiling'])
     expect(splitTags('(a, b:1.1), c')).toEqual(['(a, b:1.1)', 'c'])
+    expect(splitTags('ink wash。。。; charcoal...')).toEqual(['ink wash', 'charcoal'])
   })
 
   it('treats a weighted or differently written tag as the same tag', () => {
     expect(uniqueTags(['red hair', '(Red Hair:1.3)', 'red_hair', 'green eyes'])).toEqual(['red hair', 'green eyes'])
+    expect(uniqueTags(['((Blue Eyes:1.1))', '[blue_eyes]', '<LORA:Ink:0.8>', '<lora:ink:0.8>', '{}'])).toEqual(['((Blue Eyes:1.1))', '<LORA:Ink:0.8>'])
   })
 
   it('writes a tag list in order, each tag once: quality, style, each subject\'s look, how they are now, the scene, the framing', () => {
