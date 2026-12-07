@@ -22,7 +22,7 @@ const languages = env('BENCH_LANGS', LANGUAGES.join(',')).split(',') as Language
 const repeat = Number(env('BENCH_REPEAT', '1'))
 const out = env('BENCH_OUT', join(import.meta.dirname, '..', '..', '..', '..', 'eval', 'results'))
 const base: LiveOptions = {
-  llm: { url: env('BENCH_LLM_URL', 'http://localhost:8081/v1'), model: env('BENCH_LLM_MODEL', 'qwen3.6-35b-a3b-uncensored-1m'), temperature: Number(env('BENCH_TEMPERATURE', '0.7')), reasoning: env('BENCH_REASONING', 'none') },
+  llm: { url: env('BENCH_LLM_URL', 'http://localhost:8081/v1'), model: env('BENCH_LLM_MODEL', 'qwen4-35b-a3b-heretic'), temperature: Number(env('BENCH_TEMPERATURE', '0.7')), reasoning: env('BENCH_REASONING', 'off') },
   concurrency: 2,
 }
 

@@ -1,3 +1,4 @@
+import { thinkingFields } from './live.ts'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -29,7 +30,7 @@ const comfy = env('BENCH_COMFYUI_URL', 'http://127.0.0.1:7822')
 const modes = env('BENCH_PICTURE_MODES', 'flat,regions').split(',') as Mode[]
 const chosen = env('BENCH_CASES', '').split(',').filter(id => id !== '')
 const cases = PICTURE_CASES.filter(made => chosen.length === 0 || chosen.includes(made.id))
-const vision = { url: env('BENCH_VISION_URL', 'http://localhost:8081/v1'), model: env('BENCH_VISION_MODEL', 'qwen3.6-35b-a3b-uncensored-1m') }
+const vision = { url: env('BENCH_VISION_URL', 'http://localhost:8081/v1'), model: env('BENCH_VISION_MODEL', 'qwen4-35b-a3b-heretic') }
 const pictures = join(out, `pictures-${label}`)
 
 type Mode = 'flat' | 'regions' | 'faces'
@@ -84,7 +85,7 @@ async function judge(file: string, trace: Trace): Promise<DescribedPerson[]> {
   } }
   const schema = { type: 'object', additionalProperties: false, required: ['people'], properties: { people: { type: 'array', items: person } } }
   const body = {
-    model: vision.model, temperature: 0, reasoning_effort: 'none', max_tokens: 1200,
+    model: vision.model, temperature: 0, ...thinkingFields('off'), max_tokens: 1200,
     response_format: { type: 'json_schema', json_schema: { name: 'people', strict: true, schema } },
     messages: [{ role: 'user', content: [
       { type: 'text', text: 'List every person in the picture from left to right. For each, say only what the picture shows: gender, hair colour and length, eye colour (or "unseen"), the main clothes they wear, what they are doing with their hands and body, and whether they look like a grown adult. Do not guess from the setting.' },

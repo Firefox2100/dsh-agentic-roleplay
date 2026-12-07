@@ -5,6 +5,7 @@ import type { ObjectJsonSchema, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { InvalidEditError, characterKey, createTools, dayPart, describeDuration, describeInstant, localTime, parseRecordsEdit } from '@dsh-agentic-roleplay/state'
 import { zoneOf } from '../clock/story-clock.ts'
 import { FIELD_TOKENS, tokensOf } from '../agents/budget.ts'
+import { KEEPER_MINUTES } from '../agents/limits.ts'
 import { childModel, childSampling, childTrace, runChild } from '../agents/child.ts'
 import { wrongLanguage } from '../translate/language.ts'
 import { externalGiven } from '../tools/external.ts'
@@ -224,6 +225,7 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
             : undefined
         },
         maxCalls: 60,
+        timeoutMinutes: KEEPER_MINUTES,
       })
       if (!result.complete) throw new Error(`the records could not be made to match the rounds: ${result.notes}`)
       return { writes: progress.edits + found, notes: `${result.notes}${passNote}` }

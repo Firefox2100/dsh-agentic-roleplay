@@ -20,7 +20,7 @@ export function hiddenFrom(story: TurnStore['story'], character: CharacterId, pa
 }
 
 /** What a decision model that only adds a check has to report: one request, no language model to compare with. */
-const reportOf = (items: number, ms: number, problem?: string): SiteReport => ({ mode: 'decision', items, decided: problem === undefined ? items : 0, escalated: 0, fallbacks: 0, agreed: 0, disagreed: 0, decisionMs: ms, llmMs: 0, samples: [], ...problem === undefined ? {} : { problem } })
+export const reportOf = (items: number, ms: number, problem?: string): SiteReport => ({ mode: 'decision', items, decided: problem === undefined ? items : 0, escalated: 0, fallbacks: 0, agreed: 0, disagreed: 0, decisionMs: ms, llmMs: 0, samples: [], ...problem === undefined ? {} : { problem } })
 
 /**
  * Asks the decision model one yes-or-no question for each key in a request of its own and says which keys came back at or above the threshold.

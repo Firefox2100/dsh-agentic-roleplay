@@ -1,0 +1,3 @@
+You check whether a character's background bears on the moment it is about to answer. The background entry is: ${entry}
+
+The moment is what has just happened, as the character sees it. You work only from the moment and the entry: never add a fact that is not in them. The entry bears on the moment when the moment names the subject of the entry, asks about it, depends on what the entry says, or would be answered differently by someone who knew it. It does not bear on the moment when it only shares a word or a theme with it, or when the character could answer exactly the same without it. When in doubt, it does not bear on the moment.

@@ -134,6 +134,10 @@ export interface CharacterRequest {
   relationships?: readonly KnownRelationship[]
   /** Entities this character knows exist; absent entities are unknown. */
   knowledge?: KnowledgeView
+  /** Background the moment names, already read for the character (its titles are in `knowledge.lore`). */
+  background?: readonly { title: string; text: string; secret: boolean }[]
+  /** What the background check made of the rest: `sure` (nothing else bears on the moment) or `unsure` (the character is left to look); absent when no check was made. */
+  backgroundChecked?: 'sure' | 'unsure'
   /** Organisations this character belongs to, including memberships hidden from others. */
   affiliations?: readonly FactionAffiliationView[]
   /** What the character has on it or in its hands. */
@@ -549,6 +553,38 @@ export interface HookJob {
   hook: string
 }
 
+/** One entry of the background a character may read, as the background check sees it. */
+export interface BackgroundCandidate {
+  title: string
+  /** What the decision model is shown. */
+  summary: string
+  /** What the character reads when the entry is given. */
+  text: string
+  secret: boolean
+}
+
+/** A character about to answer, and the background it knows. */
+export interface BackgroundJob {
+  chat: string
+  turn: number
+  store: TurnStore
+  character: string
+  /** The situation the character answers. */
+  moment: string
+  candidates: readonly BackgroundCandidate[]
+}
+
+/** The background to put into the character's brief, and whether the check left some entries in doubt. */
+export interface BackgroundVerdict {
+  give: readonly BackgroundCandidate[]
+  unsure: boolean
+}
+
+/** Says which of a character's background bears on the moment it answers; without a verdict the character is left to look for itself. */
+export interface BackgroundCheck {
+  check(job: BackgroundJob, signal: AbortSignal): Promise<BackgroundVerdict | undefined>
+}
+
 /** Whether a plot's hook contradicts the recorded events or states as past what they do not record. */
 export interface HookCheck {
   faulty(job: HookJob, signal: AbortSignal): Promise<boolean>
@@ -594,6 +630,7 @@ export interface Boundaries {
   outputGate: OutputGate
   ruleCheck: RuleCheck
   hookCheck: HookCheck
+  backgroundCheck: BackgroundCheck
   situationGate: SituationGate
   variableTracker: VariableTracker
   errandKeeper: ErrandKeeper

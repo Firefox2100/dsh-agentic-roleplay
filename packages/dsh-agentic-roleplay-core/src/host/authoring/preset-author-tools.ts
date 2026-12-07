@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { languageOf as storyLanguageOf, translator } from 'dsh-roleplay-model'
 import { defineTool, type PreToolDecision, type ToolDefinition, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { presetOfChat } from '../../shared/preset-chat.ts'
+import { diffText } from '../import/card-diff.ts'
 import { extractStyleFrom } from '../import/extract.ts'
 import { withPlayer } from '../import/items.ts'
 import { readPreset as readStPreset } from '../import/preset.ts'
@@ -13,7 +14,7 @@ import { contextOf, type Prompting } from '../import/tools.ts'
 import type { TextOf } from '../import/run.ts'
 import { PRESET_FILE, presetDirectory, readPreset, updatePresetInfo } from '../presets/presets.ts'
 import { languageOf, shippedLanguages, shippedPromptsDirectory } from '../prompts/library.ts'
-import { deleteWorldPrompt, listWorldPrompts, PROSE_PROMPTS, readWorldPrompt, writeWorldPrompt } from '../prompts/world-prompts.ts'
+import { carriedPrompt, deleteWorldPrompt, listWorldPrompts, PROSE_PROMPTS, readWorldPrompt, shippedPromptText, writeWorldPrompt } from '../prompts/world-prompts.ts'
 
 export const PRESET_MUTATION_TOOLS = ['write_preset_prompt', 'delete_preset_prompt', 'write_preset_info', 'import_narration_preset'] as const
 export const NARRATION_IMPORT_TOOL = 'import_narration_preset'
@@ -36,7 +37,20 @@ const languageParameter = { type: 'string' as const, required: true as const, de
 
 /** Resolves every call from its preset authoring chat, so a tool can only reach the preset the chat is about. */
 export class PresetReader {
+  /** What each chat last read or wrote of each prompt, by chat, language and prompt: a write is refused when the file has moved on since. */
+  private readonly seen = new Map<string, string>()
+
   constructor(private readonly root: () => string) {}
+
+  saw(chat: string, language: string, id: string, text: string): void { this.seen.set(`${chat}|${languageOf(language)}|${id}`, text) }
+
+  /** The carried text this chat last saw; a prompt the preset does not carry yet starts from nothing, one it carries must have been read. */
+  startedFrom(chat: string, directory: string, language: string, id: string, shipped: string): string {
+    const known = this.seen.get(`${chat}|${languageOf(language)}|${id}`)
+    if (known !== undefined) return known
+    if (carriedPrompt(directory, language, id, shipped) !== '') throw new Error(`read ${id} (${language}) with read_preset_prompt before writing it: the preset already carries a version`)
+    return ''
+  }
 
   directory(exec: { agent?: { session: { id: string } } }): { name: string; directory: string } {
     const chat = exec.agent?.session.id
@@ -83,7 +97,24 @@ export function presetAuthorTools(reader: PresetReader, settings: () => ImportSe
       isConcurrencySafe: () => true,
       async execute(args, exec) {
         const { directory } = reader.directory(exec)
-        return json(readWorldPrompt(directory, args.language, args.id, shipped))
+        const read = readWorldPrompt(directory, args.language, args.id, shipped)
+        reader.saw(exec.agent?.session.id ?? '', args.language, args.id, read.carried ? read.text : '')
+        return json(read)
+      },
+    }),
+    defineTool({
+      name: 'compare_preset_prompt',
+      description: 'Show how the preset\'s version of a prompt differs from the shipped text, sentence by sentence: what the preset left out (removed) and what it added. Use it to see what the preset changed before you change it, and to keep what the shipped text says that matters.',
+      parameters: { id: idParameter, language: languageParameter },
+      output: jsonOutput,
+      isConcurrencySafe: () => true,
+      async execute(args, exec) {
+        const { directory } = reader.directory(exec)
+        const own = readWorldPrompt(directory, args.language, args.id, shipped)
+        if (!own.carried) return json({ id: args.id, language: own.language, carried: false, differences: [] })
+        const original = shippedPromptText(args.language, args.id, shipped)
+        const hunks = diffText(original.trim(), own.text.trim())
+        return json({ id: args.id, language: own.language, carried: true, differences: hunks ?? 'too long to compare: read both with read_preset_prompt' })
       },
     }),
     defineTool({
@@ -94,7 +125,9 @@ export function presetAuthorTools(reader: PresetReader, settings: () => ImportSe
       async execute(args, exec) {
         const { directory } = reader.directory(exec)
         if (!args.id.startsWith('roleplay/')) throw new Error(`"${args.id}" is not a prompt of the story: a preset carries prompts whose ids start with roleplay/ (list_preset_prompts shows them)`)
-        await writeWorldPrompt(directory, args.language, args.id, args.text, shipped)
+        const chat = exec.agent?.session.id ?? ''
+        await writeWorldPrompt(directory, args.language, args.id, args.text, shipped, reader.startedFrom(chat, directory, args.language, args.id, shipped))
+        reader.saw(chat, args.language, args.id, args.text)
         return json({ action: 'written', id: args.id, language: languageOf(args.language) })
       },
     }),

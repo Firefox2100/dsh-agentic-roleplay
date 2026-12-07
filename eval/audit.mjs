@@ -110,7 +110,7 @@ async function ask({ url, model, key }, system, user) {
   const response = await fetch(`${url.replace(/\/+$/, '')}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(key === undefined ? {} : { authorization: `Bearer ${key}` }) },
-    body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.1, max_tokens: 1500, stream: false, reasoning_effort: 'none' }),
+    body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], temperature: 0.1, max_tokens: 1500, stream: false, metadata: { enable_thinking: 'false' } }),
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
   })
   if (!response.ok) throw new Error(`the judge answered ${response.status}: ${(await response.text()).slice(0, 200)}`)

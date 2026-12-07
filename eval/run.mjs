@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Plays scripted scenarios against a running DSH with a real model and checks what the story did, so a change of model, prompt or code can be compared with a run before it.
 // usage: node eval/run.mjs <dsh url with token> [--only smoke,movement] [--label qwen-35b] [--baseline eval/results/earlier.json] [--keep] [--sessions <dsh sessions dir>] [--allow-owner-root]
-//   scenarios that a model plays need: --player-model <name> [--player-url http://localhost:8081/v1] [--player-key-env VAR] [--player-reasoning none|omit|low|high] [--player-turns n] [--player-tokens n] [--player-minutes n]
+//   scenarios that a model plays need: --player-model <name> [--player-url http://localhost:8081/v1] [--player-key-env VAR] [--player-reasoning off|omit|low|high] [--player-turns n] [--player-tokens n] [--player-minutes n]
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'

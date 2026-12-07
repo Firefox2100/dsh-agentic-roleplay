@@ -232,7 +232,7 @@ function keeperAnswer(request: GenerateOptions, script: Script): StreamChunk[] {
   const verifying = briefOf(request).includes('Verification is on')
   const submit = call('k-submit', 'submit_result', { complete: true, notes: 'recorded' })
   if (edits === 0) return call('k-edit', 'edit_records', keeperEdit(rounds, { wrong: mode === 'duplicating', duplicate: mode === 'duplicating', badRound: mode === 'refused' }))
-  if (mode === 'refused' && edits === 1 && last?.isError === true) return call('k-edit-again', 'edit_records', keeperEdit(rounds))
+  if ((mode === 'refused' || mode === 'duplicating') && edits === 1 && last?.isError === true) return call('k-edit-again', 'edit_records', keeperEdit(rounds))
   if (verifying) {
     if (mode === 'hasty' && submits === 0) return submit
     if (reads === 0) return call('k-read', 'read_records', { rounds: rounds.map(({ turn, round }) => ({ turn, round })) })
@@ -1244,6 +1244,20 @@ describe('a turn with the real agent loop', () => {
         expect(orchestration.timelines!.view(id).path.map(turn => [turn.id, turn.alternatives])).toEqual([['n1', ['n1']], ['n4', ['n2', 'n4']]])
       })
 
+      it('takes the story back while the records of the last turn are still being written, and nothing of that turn is left in the story', async () => {
+        const { id, agent, chatId, timeline } = await play(['move one', 'move two'])
+        const eventsAfterOne = state.openSession(join(root, 'sessions'), id).events.list().filter(event => event.turn <= 1).length
+        agent.followup(say('move three'))
+        await agent.whenIdle()
+        await orchestration.timelines!.move(chatId, 'n1')
+        await vi.waitFor(() => { expect(timeline().head).toBe('n1') }, { timeout: 5000 })
+        await new Promise(resolve => setTimeout(resolve, 300))
+        const stored = state.openSession(join(root, 'sessions'), id)
+        expect(stored.events.list().filter(event => event.turn > 1)).toEqual([])
+        expect(stored.events.list()).toHaveLength(eventsAfterOne)
+        expect(turnsIn(id)).toBe(1)
+      })
+
       it('takes the story forward again: the state comes back, and the turns that are no longer on the conversation are told once, in order, as notices', async () => {
         const { id, adapter, agent, chatId, timeline } = await play(['move one', 'move two', 'move three'])
         await orchestration.timelines!.move(chatId, 'n1')
@@ -2165,11 +2179,12 @@ describe('a turn with the real agent loop', () => {
       expect(keeperCalls(adapter)).toEqual(['edit_records', 'submit_result', 'read_records'])
     })
 
-    it('finds a repeated event and a state that does not match when it reads back, and corrects them', async () => {
+    it('refuses an event written twice, with the reason, and writes it once when it corrects the edit', async () => {
       const { session, adapter } = await play('duplicating')
-      expect(keeperCalls(adapter)).toEqual(['edit_records', 'read_records', 'edit_records', 'read_records'])
+      expect(JSON.stringify(keeperRequests(adapter)[1]!.messages)).toContain('already holds these words')
+      expect(keeperCalls(adapter)[0]).toBe('edit_records')
       expect(keptEvents(session).map(event => event.text)).toEqual([KEEPER_TEXT])
-      expect(activityOf(session, 'alice')).toBe('alice takes the lantern')
+      expect(activityOf(session, 'alice')).toBe('Alice takes the lantern')
     })
 
     it('gets the reasons when an edit is refused, writes nothing from it, and corrects it in the same run', async () => {

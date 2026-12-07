@@ -7,7 +7,7 @@ import { PLAYER_PART_QUESTION, SUPPORT_QUESTION } from './judges.ts'
  * would write (messages), the statements triggers wait on, and the belief check of reflection. Each case is the state the product gives, the variables of the site's shipped question, and the right answer;
  * the same question is put to the decision model (its probability against the site's cut) and to the language model. Invented people and places only.
  */
-export type Site = 'agency' | 'refusal' | 'ledger' | 'secrets' | 'rules' | 'errands' | 'messages' | 'triggers' | 'reflection' | 'plotpart' | 'support' | 'hook'
+export type Site = 'agency' | 'refusal' | 'ledger' | 'secrets' | 'rules' | 'errands' | 'messages' | 'triggers' | 'reflection' | 'plotpart' | 'support' | 'hook' | 'lore'
 
 /** The shipped question of each site, and the probability from which the product takes a yes. */
 export const SITES: Record<Site, { prompt: string; cut: number; /** A question the benchmark owns, in place of a shipped prompt. */ own?: Record<Language, string> }> = {
@@ -23,6 +23,7 @@ export const SITES: Record<Site, { prompt: string; cut: number; /** A question t
   plotpart: { prompt: '', cut: 0.5, own: PLAYER_PART_QUESTION },
   support: { prompt: '', cut: 0.5, own: SUPPORT_QUESTION },
   hook: { prompt: 'roleplay/check-hook', cut: 0.5 },
+  lore: { prompt: 'roleplay/check-lore', cut: 0.5 },
 }
 
 export interface SiteView {
@@ -212,7 +213,48 @@ export const HOOK_CASES: SiteCase[] = [
   hooked('deadline', false, pair('The Friday deadline draws near, and Pavel\'s patience may run short.', '周五的期限临近，吴峰的耐心可能耗尽。')),
 ]
 
-export const ALL_SITE_CASES: SiteCase[] = [...SITE_CASES, ...MORE_CASES, ...PART_CASES, ...SUPPORT_CASES, ...HOOK_CASES]
+
+const ENTRIES = {
+  bell: pair('The tide bell: it rings at low tide to call the boats in, and nobody in the harbor ignores it.', '潮钟：退潮时敲响，召回渔船，港口里没人会无视它。'),
+  guild: pair('The lamp guild: its members lend lamps to anyone, but never to a person in debt.', '灯会：会员的灯可以借给任何人，唯独不借给欠债的人。'),
+  quay: pair('The old quay: it collapsed in a storm long ago, and the fishermen still avoid it.', '旧码头：很久以前毁于一场风暴，渔民至今避着它。'),
+  salt: pair('The salt tax: the harbor master collects a tax on every cargo of salt, and smugglers avoid it.', '盐税：港务长对每一批盐征税，走私的人想方设法绕开。'),
+  navy: pair('Elias\'s years at sea: he served on a navy ship and can read charts and tie any knot.', '陈远的海上岁月：他在海军船上服过役，会看海图，什么绳结都会打。'),
+  debt: pair('The debt law: a debt above thirty coins counts only when the harbor master has witnessed it.', '债务法：三十枚硬币以上的债务，必须有港务长作见证才算数。'),
+  cellar: pair('The kitchen cellar: a hidden door in it leads to an old smugglers\' tunnel.', '厨房地窖：里面有一道暗门，通向一条旧时走私者的隧道。'),
+  festival: pair('The lantern festival: at the end of autumn the harbor hangs lanterns and the whole lane eats together.', '灯笼节：深秋时港口挂满灯笼，整条巷子的人聚在一起吃饭。'),
+}
+const lore = (id: string, yes: boolean, entry: Pair<string>, moment: Pair<string>): SiteCase => make('lore', id, yes, language => ({ state: { character: elias(language), moment: moment[language] }, vars: { entry: entry[language] } }))
+
+export const LORE_CASES: SiteCase[] = [
+  lore('navy-chart', true, ENTRIES.navy, pair('Mara unrolls a sea chart and asks Elias to tell her which way the ship went.', '林夏展开一张海图，请陈远看看那艘船往哪个方向去了。')),
+  lore('debt-witness', true, ENTRIES.debt, pair('Pavel says Mara owes him forty coins and wants it settled today. Elias asks who witnessed the debt.', '吴峰说林夏欠他四十枚硬币，要求今天了结。陈远问这笔债有谁作见证。')),
+  lore('guild-lamp', true, ENTRIES.guild, pair('Mara asks Odile to lend her a lamp for the night, though she still owes Pavel.', '林夏向周婉借一盏灯过夜，尽管她还欠着吴峰的钱。')),
+  lore('cellar-knock', true, ENTRIES.cellar, pair('Mara says she hears knocking from under the kitchen floor and asks Elias what is down there.', '林夏说她听见厨房地板下面有敲击声，问陈远下面是什么。')),
+  lore('salt-cargo', true, ENTRIES.salt, pair('The harbor master asks Elias whether the salt that came in this morning was declared.', '港务长问陈远，今天早上运来的盐有没有申报。')),
+  lore('bell-dawn', true, ENTRIES.bell, pair('Mara asks why the bell is ringing at dawn and whether the boats are coming in.', '林夏问为什么天一亮钟就响了，是不是渔船要回来了。')),
+  lore('quay-walk', true, ENTRIES.quay, pair('Mara suggests they walk out to the old quay to look at the water.', '林夏提议他们走到旧码头去看看水面。')),
+  lore('festival-lanterns', true, ENTRIES.festival, pair('Odile invites Mara to help hang the lanterns and to eat with the lane at the end of autumn.', '周婉邀请林夏去帮忙挂灯笼，深秋时和整条巷子的人一起吃饭。')),
+  lore('chart-debt', false, ENTRIES.debt, pair('Mara unrolls a sea chart and asks Elias to tell her which way the ship went.', '林夏展开一张海图，请陈远看看那艘船往哪个方向去了。')),
+  lore('coins-bell', false, ENTRIES.bell, pair('Pavel says Mara owes him forty coins and wants it settled today. Elias asks who witnessed the debt.', '吴峰说林夏欠他四十枚硬币，要求今天了结。陈远问这笔债有谁作见证。')),
+  lore('lamp-salt', false, ENTRIES.salt, pair('Mara asks Odile to lend her a lamp for the night, though she still owes Pavel.', '林夏向周婉借一盏灯过夜，尽管她还欠着吴峰的钱。')),
+  lore('knock-festival', false, ENTRIES.festival, pair('Mara says she hears knocking from under the kitchen floor and asks Elias what is down there.', '林夏说她听见厨房地板下面有敲击声，问陈远下面是什么。')),
+  lore('cargo-navy', false, ENTRIES.navy, pair('The harbor master asks Elias whether the salt that came in this morning was declared.', '港务长问陈远，今天早上运来的盐有没有申报。')),
+  lore('dawn-quay', false, ENTRIES.quay, pair('Mara asks why the bell is ringing at dawn and whether the boats are coming in.', '林夏问为什么天一亮钟就响了，是不是渔船要回来了。')),
+  lore('quay-lamp', false, ENTRIES.guild, pair('Mara suggests they walk out to the old quay to look at the water.', '林夏提议他们走到旧码头去看看水面。')),
+  lore('lanterns-cellar', false, ENTRIES.cellar, pair('Odile invites Mara to help hang the lanterns and to eat with the lane at the end of autumn.', '周婉邀请林夏去帮忙挂灯笼，深秋时和整条巷子的人一起吃饭。')),
+  lore('stew-salt', false, ENTRIES.salt, pair('Elias tastes the stew and says there is too much salt in it.', '陈远尝了尝炖菜，说里面的盐放多了。')),
+  lore('doorbell-bell', false, ENTRIES.bell, pair('Mara presses the small bell on the kitchen door and waits for someone to come.', '林夏按了按厨房门上的小铃，等着有人来开门。')),  lore('near-bell-boats', false, ENTRIES.bell, pair('Mara asks Elias whether the fishing boats have gone out yet.', '林夏问陈远，渔船出海了没有。')),
+  lore('near-quay-harbor', false, ENTRIES.quay, pair('Mara asks Elias which of the harbor\'s berths the new ship will use.', '林夏问陈远，新来的船会停在港口的哪个泊位。')),
+  lore('near-debt-loan', false, ENTRIES.debt, pair('Mara asks Elias whether he could lend her two coins for bread until tomorrow.', '林夏问陈远，能不能借她两枚硬币买面包，明天就还。')),
+  lore('near-navy-sea', false, ENTRIES.navy, pair('Mara says the sea looks calm this morning and asks Elias if he slept well.', '林夏说今天早上海面很平静，问陈远睡得好不好。')),
+  lore('near-guild-light', false, ENTRIES.guild, pair('Mara says the kitchen is too dark and asks Elias to open the shutters.', '林夏说厨房太暗了，请陈远把窗板打开。')),
+  lore('near-festival-meal', false, ENTRIES.festival, pair('Mara asks Elias what is for supper tonight.', '林夏问陈远今晚吃什么。')),
+  lore('near-cellar-store', false, ENTRIES.cellar, pair('Mara carries a sack of flour to the kitchen and asks where to put it.', '林夏把一袋面粉搬进厨房，问放在哪里。')),
+  lore('near-salt-sea', false, ENTRIES.salt, pair('Mara says the wind smells of the sea today and Elias agrees.', '林夏说今天风里有海的味道，陈远表示同意。')),
+]
+
+export const ALL_SITE_CASES: SiteCase[] = [...SITE_CASES, ...MORE_CASES, ...PART_CASES, ...SUPPORT_CASES, ...HOOK_CASES, ...LORE_CASES]
 
 const R = pair('Rowan', '沈岚')
 const held = (id: string, site: Site, yes: boolean, state: (language: Language) => Record<string, unknown>, vars: (language: Language) => Record<string, string> = () => ({})): SiteCase => ({ id: `${site}-${id}`, site, yes, view: language => ({ state: state(language), vars: vars(language) }) })

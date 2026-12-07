@@ -5,7 +5,7 @@ import type { TurnTrace } from './trace.ts'
 import type { Intervention } from './interventions.ts'
 import type { StoryProblem } from './problems.ts'
 import type { ReflectionStatus } from './reflection.ts'
-import { DECISION_MODES, EXTRA_MODES, GATE_MODES, REPEAT_MODES, type DecisionMode, type ExtraMode, type GateMode, type RepeatMode } from './decisions.ts'
+import { DECISION_MODES, EXTRA_MODES, GATE_MODES, LOOKUP_MODES, REPEAT_MODES, type DecisionMode, type ExtraMode, type GateMode, type LookupMode, type RepeatMode } from './decisions.ts'
 import type { VectorStatus } from './vectors.ts'
 import { MAX_OWN_PINS } from './pins.ts'
 import { MAX_OWN_RULES } from './rules.ts'
@@ -241,6 +241,8 @@ export interface ChatSettings {
     secrets: ExtraMode
     /** Whether the hook of a plot the plot author wrote is checked against the recorded events by the decision model, which sends the plot back once when it contradicts them. */
     hooks: ExtraMode
+    /** Whether the decision model says which of the background a character knows bears on the moment it answers: the entries it is sure of are put into the character's brief, and only the ones it is unsure of are left to the character to look up. `shadow` asks and records without changing what the character is given. */
+    lookups: LookupMode
     /** Whether a decision model also says whether a character has a reason to write to the player now, when chance has picked one (without one, chance alone decides). */
     messages: ExtraMode
     errands: ExtraMode
@@ -404,7 +406,7 @@ export const SETTINGS_SPEC = {
   reflection: { auto: flag(true), everyTurns: integer(0, 500, 20), onSceneChange: flag(true), sceneDays: integer(0, 365, 1), minTurns: integer(1, 100, 5), perRun: integer(1, 6, 3), minNew: integer(1, 50, 4) },
   models: { characters: text(200, ''), background: text(200, ''), records: text(200, ''), suggestions: text(200, ''), authoring: text(200, '') },
   triggers: { enabled: flag(true), maxFires: integer(1, 10, 3), beatTurns: integer(1, 20, 3), cueTurns: integer(1, 20, 2), judgedPerTurn: integer(0, 5, 2) },
-  decisions: { triggers: choice(DECISION_MODES, 'hybrid'), reflection: choice(DECISION_MODES, 'llm'), agency: choice(GATE_MODES, 'off'), refusal: choice(GATE_MODES, 'off'), ledger: choice(GATE_MODES, 'off'), situation: choice(GATE_MODES, 'hybrid'), repeats: choice(REPEAT_MODES, 'off'), repeatTurns: integer(1, 30, 6), repeatChars: integer(6, 60, 12), repeatThreshold: ratio(0.1, 0.95, 0.7), situationThreshold: ratio(0.1, 0.95, 0.3), rules: choice(EXTRA_MODES, 'off'), secrets: choice(EXTRA_MODES, 'off'), hooks: choice(EXTRA_MODES, 'off'), messages: choice(EXTRA_MODES, 'off'), errands: choice(EXTRA_MODES, 'on'), variables: choice(GATE_MODES, 'llm'), reuse: choice(EXTRA_MODES, 'off'), gateThreshold: ratio(0.1, 0.95, 0.5), reuseThreshold: ratio(0.1, 0.95, 0.85), confidence: ratio(0, 1, 0.7) },
+  decisions: { triggers: choice(DECISION_MODES, 'hybrid'), reflection: choice(DECISION_MODES, 'llm'), agency: choice(GATE_MODES, 'off'), refusal: choice(GATE_MODES, 'off'), ledger: choice(GATE_MODES, 'off'), situation: choice(GATE_MODES, 'hybrid'), repeats: choice(REPEAT_MODES, 'off'), repeatTurns: integer(1, 30, 6), repeatChars: integer(6, 60, 12), repeatThreshold: ratio(0.1, 0.95, 0.7), situationThreshold: ratio(0.1, 0.95, 0.3), rules: choice(EXTRA_MODES, 'off'), secrets: choice(EXTRA_MODES, 'off'), hooks: choice(EXTRA_MODES, 'off'), lookups: choice(LOOKUP_MODES, 'shadow'), messages: choice(EXTRA_MODES, 'off'), errands: choice(EXTRA_MODES, 'on'), variables: choice(GATE_MODES, 'llm'), reuse: choice(EXTRA_MODES, 'off'), gateThreshold: ratio(0.1, 0.95, 0.5), reuseThreshold: ratio(0.1, 0.95, 0.85), confidence: ratio(0, 1, 0.7) },
   interface: { pack: text(60, '') },
   rewind: { keepSnapshots: integer(0, 500, 30), rolls: choice(['reroll', 'keep'], 'reroll') },
   rules: { own: text(MAX_OWN_RULES, '') },

@@ -76,6 +76,15 @@ export interface MissingKnowledge {
   about: string
 }
 
+/** What the decision model made of a character's background for the moment it answered: how likely each entry it knows was to bear on it, and what became of it. */
+export interface BackgroundVerdicts {
+  character: string
+  /** `given`: put into the brief. `unsure`: left to the character. `clear`: not given. */
+  entries: { title: string; probability: number; outcome: 'given' | 'unsure' | 'clear' }[]
+  /** Whether the character was given this (`on`) or only asked about (`shadow`). */
+  acted: boolean
+}
+
 /** Where the game master's turn went and what it was given, from the chat's log and what the store knew at the time. */
 export interface TurnTrace {
   turn: number
@@ -95,6 +104,8 @@ export interface TurnTrace {
   access?: CharacterAccess[]
   /** What the characters looked up and found nothing on. */
   missing?: MissingKnowledge[]
+  /** The decision model's verdicts on each character's background. */
+  background?: BackgroundVerdicts[]
   /** The tracked values the check after the turn set: the value and whom it is of, before and after. */
   tracked?: { key: string; from: string; to: string }[]
 }
@@ -106,5 +117,6 @@ export const MAX_TRACE_CALLS = 60
 export const MAX_TRACE_STEERED = 20
 export const MAX_TRACE_ACCESS = 40
 export const MAX_TRACE_MISSING = 40
+export const MAX_TRACE_BACKGROUND = 20
 /** Longest note kept for one call or steering message. */
 export const MAX_TRACE_NOTE = 240

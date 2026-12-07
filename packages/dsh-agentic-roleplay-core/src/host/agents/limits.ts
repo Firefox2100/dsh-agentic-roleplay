@@ -27,6 +27,9 @@ export const MAX_RESULT_REFUSALS = 5
  */
 export const STOP_GRACE_MS = 15_000
 
+/** Minutes the record keeper gets for one run: the next turn waits for it, and one that went round in circles held a story for twenty minutes (found live: edit, read back, edit again, 60 calls). Its rounds stay queued and are written by the next run. */
+export const KEEPER_MINUTES = 5
+
 // What an agent that is not a helper may do in one turn.
 
 /** Times an authoring assistant is steered back in one turn after a reply was cut off: a model that rambles again after being told not to will not stop because it is told once more. */

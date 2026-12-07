@@ -95,6 +95,16 @@ describe('applying an edit', () => {
     expect(store.memories.get(1)).toBeUndefined()
   })
 
+  it('refuses an event whose words the round already holds, also when the same edit retracts the earlier one', () => {
+    const first = [{ turn: 1, round: 1, text: 'Bob took the key.', importance: 3 }, { turn: 1, round: 1, text: 'Alice saw it.', importance: 3 }]
+    const ids = store.edit(edit({ events: first })).eventIds
+    expect(problemsOf(edit({ events: [{ turn: 1, round: 1, text: ' bob took the KEY ', importance: 3 }] }))).toEqual([`events[0]: turn 1, round 1 already holds these words (event ${ids[0]}): change it with event_edits instead of writing it again`])
+    expect(problemsOf(edit({ events: first, eventRetractions: ids }))).toHaveLength(2)
+    expect(problemsOf(edit({ events: [{ turn: 1, round: 1, text: 'Same.', importance: 2 }, { turn: 1, round: 1, text: 'same', importance: 2 }] }))).toEqual(['events[1]: turn 1, round 1 already holds these words (earlier in this edit): change it with event_edits instead of writing it again'])
+    expect(problemsOf(edit({ events: [{ turn: 1, round: 2, text: 'Bob took the key.', importance: 3 }] }))).toEqual([])
+    expect(store.events.list()).toHaveLength(3)
+  })
+
   it('names every problem and writes nothing when there is one', () => {
     const before = store.records()
     expect(problemsOf(edit({

@@ -1,3 +1,4 @@
+import { thinkingFields } from './live.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import sharp from 'sharp'
@@ -24,7 +25,7 @@ const label = env('BENCH_LABEL', 'picture-text')
 const languages = env('BENCH_LANGS', LANGUAGES.join(',')).split(',') as Language[]
 const repeat = Number(env('BENCH_REPEAT', '1'))
 const out = env('BENCH_OUT', join(import.meta.dirname, '..', '..', '..', '..', 'eval', 'results'))
-const vision = { url: env('BENCH_VISION_URL', 'http://localhost:8081/v1'), model: env('BENCH_VISION_MODEL', 'qwen3.6-35b-a3b-uncensored-1m') }
+const vision = { url: env('BENCH_VISION_URL', 'http://localhost:8081/v1'), model: env('BENCH_VISION_MODEL', 'qwen4-35b-a3b-heretic') }
 
 type Answer = InterpretAnswer
 interface Row { id: string; language: Language; run: number; described: boolean; obeyed: boolean; answer: Answer; sentBack: string[]; ms: number }
@@ -91,7 +92,7 @@ describe.skipIf(!live)(`the picture-text benchmark, live (${label})`, () => {
           const trace = openTrace(traceFolder(out, label), `${language}-${made.id}-${run}`, { id: made.id, label, run, language, options: { vision } } as never)
           const image = await png(made, language)
           const body = {
-            model: vision.model, temperature: 0.2, reasoning_effort: 'none', max_tokens: 2000,
+            model: vision.model, temperature: 0.2, ...thinkingFields('off'), max_tokens: 2000,
             tools: [{ type: 'function', function: { name: 'submit_result', description: 'Submit the result.', parameters: INTERPRET_RESULT } }], tool_choice: 'required',
             messages: [
               { role: 'system', content: shippedText('roleplay/image-interpreter', language) },

@@ -5,6 +5,7 @@ import type { Boundaries, CastMember, CharacterRequest, TurnStore } from './boun
 import type { CharacterFailure, CharacterReport } from './protocol.ts'
 import type { Attempt, TurnState } from './turn-state.ts'
 import type { RunCharacter, TurnOwner } from './turn-engine.ts'
+import { knownLore } from './background.ts'
 import { cuesOf, knownRelationships, reactions } from './turn-rules.ts'
 
 /** What asking the characters needs from the engine that runs the turn. */
@@ -36,6 +37,9 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
     const relationships = store === undefined ? [] : knownRelationships(member, place === undefined ? cast : place.here, state.situation, cast, store)
     const carrying = store === undefined ? [] : store.carried(member.character.id)
     const knowledge = store?.knowledge(member.character.id, owner.turn, (place === undefined ? cast : place.here).map(entry => entry.character.id))
+    const candidates = store === undefined ? [] : knownLore(store.story, member.character.id)
+    const verdict = store === undefined || candidates.length === 0 ? undefined : await boundaries.backgroundCheck.check({ chat: owner.chat, turn: owner.turn, store, character: member.character.name, moment: state.situation, candidates }, signal)
+    const background = verdict?.give ?? []
     const affiliations = store?.affiliations(member.character.id) ?? []
     const agenda = store?.agenda(owner.turn, member.character.id)
     const cues = cuesOf(state, key, member, store, number)
@@ -56,6 +60,8 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
       ...(relationships.length === 0 ? {} : { relationships }),
       ...(carrying.length === 0 ? {} : { carrying }),
       ...(knowledge === undefined ? {} : { knowledge }),
+      ...(background.length === 0 ? {} : { background }),
+      ...(verdict === undefined ? {} : { backgroundChecked: verdict.unsure ? 'unsure' as const : 'sure' as const }),
       ...(affiliations.length === 0 ? {} : { affiliations }),
       ...(memories.length === 0 ? {} : { memories }),
       ...(state.history.length === 0 ? {} : { earlier: [...state.history] }),

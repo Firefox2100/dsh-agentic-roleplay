@@ -6,6 +6,9 @@ import { languageOf, listFiles, promptProblem, PROMPTS_FOLDER, shippedPromptsDir
 /** The prompts that decide how the story is written and who the models are (prose and persona); every other prompt holds rules of the game. */
 export const PROSE_PROMPTS: readonly string[] = ['roleplay/persona', 'roleplay/style', 'roleplay/character-style']
 
+/** A prompt was changed by someone else after the text the writer started from was read. */
+export class PromptChangedError extends Error {}
+
 export interface WorldPromptEntry {
   id: string
   kind: 'prose' | 'rules'
@@ -31,6 +34,12 @@ export function listWorldPrompts(directory: string, language: string, shipped: s
   return ids.sort((left, right) => left.localeCompare(right)).map(id => ({ id, kind: PROSE_PROMPTS.includes(id) ? 'prose' as const : 'rules' as const, carried: existsSync(join(directory, PROMPTS_FOLDER, tag, `${id}.md`)) }))
 }
 
+/** The text the program ships for a prompt, in the language or else in English. */
+export function shippedPromptText(language: string, id: string, shipped: string = shippedPromptsDirectory()): string {
+  const original = shippedFile(shipped, languageOf(language), id)
+  return original === undefined ? '' : readFileSync(original, 'utf8')
+}
+
 /** A prompt as sessions of the world get it: the world's own version, else the shipped text. */
 export function readWorldPrompt(directory: string, language: string, id: string, shipped: string = shippedPromptsDirectory()): { id: string; language: string; carried: boolean; text: string } {
   const tag = languageOf(language)
@@ -40,10 +49,23 @@ export function readWorldPrompt(directory: string, language: string, id: string,
   return { id, language: tag, carried: false, text: original === undefined ? '' : readFileSync(original, 'utf8') }
 }
 
-/** @throws {Error} when the text is not acceptable for the prompt: see `promptProblem`. */
-export async function writeWorldPrompt(directory: string, language: string, id: string, text: string, shipped: string = shippedPromptsDirectory()): Promise<void> {
+/** The text the world or preset carries for a prompt, empty when it carries none: what a writer must have started from. */
+export function carriedPrompt(directory: string, language: string, id: string, shipped: string = shippedPromptsDirectory()): string {
+  const file = fileOf(directory, languageOf(language), id, shipped)
+  return existsSync(file) ? readFileSync(file, 'utf8') : ''
+}
+
+const sameText = (left: string, right: string): boolean => left.replace(/\r\n/g, '\n').trimEnd() === right.replace(/\r\n/g, '\n').trimEnd()
+
+/**
+ * @param startedFrom the carried text the new text was made from (empty for none): when the file no longer holds it, someone else changed it meanwhile and nothing is written.
+ * @throws {PromptChangedError} when the file moved on from `startedFrom`.
+ * @throws {Error} when the text is not acceptable for the prompt: see `promptProblem`.
+ */
+export async function writeWorldPrompt(directory: string, language: string, id: string, text: string, shipped: string = shippedPromptsDirectory(), startedFrom?: string): Promise<void> {
   const tag = languageOf(language)
   const file = fileOf(directory, tag, id, shipped)
+  if (startedFrom !== undefined && !sameText(carriedPrompt(directory, tag, id, shipped), startedFrom)) throw new PromptChangedError(`prompt ${id} (${tag}) changed after it was read: read it again and make the change on the current text`)
   const problem = promptProblem(tag, id, text, shipped)
   if (problem !== undefined) throw new Error(problem)
   await mkdir(dirname(file), { recursive: true })

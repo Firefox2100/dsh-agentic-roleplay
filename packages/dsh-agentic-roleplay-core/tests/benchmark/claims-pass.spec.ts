@@ -24,7 +24,7 @@ const languages = env('BENCH_LANGS', LANGUAGES.join(',')).split(',') as Language
 const repeat = Number(env('BENCH_REPEAT', '3'))
 const out = env('BENCH_OUT', join(import.meta.dirname, '..', '..', '..', '..', 'eval', 'results'))
 const KINDS = ['theory', 'plain', 'rivals', 'compatible', 'talk'] as const
-const base: LiveOptions = { llm: { url: env('BENCH_LLM_URL', 'http://localhost:8081/v1'), model: env('BENCH_LLM_MODEL', 'qwen3.6-35b-a3b-uncensored-1m'), temperature: 0.2, reasoning: env('BENCH_REASONING', 'none') }, concurrency: 2 }
+const base: LiveOptions = { llm: { url: env('BENCH_LLM_URL', 'http://localhost:8081/v1'), model: env('BENCH_LLM_MODEL', 'qwen4-35b-a3b-heretic'), temperature: 0.2, reasoning: env('BENCH_REASONING', 'off') }, concurrency: 2 }
 
 /** What a story holds after the step, against what the case expects of its claims. */
 export function scorePass(made: ClaimsCase, session: ReturnType<typeof jobOf>['session'], priorClaims: readonly number[]): string[] {

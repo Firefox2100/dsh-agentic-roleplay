@@ -18,6 +18,7 @@ import { triggerJudge } from './host/triggers/judge.ts'
 import { outputGates } from './host/decisions/gates.ts'
 import { variableTracker } from './host/variables/tracker.ts'
 import { hookChecks, ruleChecks } from './host/decisions/extras.ts'
+import { backgroundChecks } from './host/decisions/lookups.ts'
 import { createTriggerTools } from './host/orchestration/trigger-tools.ts'
 import { situationChecks } from './host/decisions/situation.ts'
 import { errandChecks } from './host/decisions/errands.ts'
@@ -116,6 +117,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.roleplayOrchestration.replace({ outputGate: outputGates({ agentOf: chat => ctx.agents.get(SessionId(chat)), decisions, earlier: (chat, count) => timelines.narrationBefore(chat, count), problem }) }), 'roleplay: output gates')
   ctx.effect(() => ctx.roleplayOrchestration.replace({ ruleCheck: ruleChecks({ decisions, problem }) }), 'roleplay: rule check')
   ctx.effect(() => ctx.roleplayOrchestration.replace({ hookCheck: hookChecks({ decisions, problem }) }), 'roleplay: hook check')
+  ctx.effect(() => ctx.roleplayOrchestration.replace({ backgroundCheck: backgroundChecks({ decisions, problem }) }), 'roleplay: background check')
   ctx.effect(() => ctx.roleplayOrchestration.replace({ situationGate: situationChecks({ agentOf: chat => ctx.agents.get(SessionId(chat)), decisions, problem }) }), 'roleplay: situation check')
   ctx.effect(() => ctx.roleplayOrchestration.replace({ strategist: factionStrategist({ agentOf: chat => ctx.agents.get(SessionId(chat)) }) }), 'roleplay: faction strategist')
   ctx.effect(() => ctx.roleplayOrchestration.replace({ planKeeper: storyPlanner({ agentOf: chat => ctx.agents.get(SessionId(chat)) }) }), 'roleplay: story plan')

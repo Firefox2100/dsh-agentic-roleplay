@@ -58,8 +58,9 @@ export async function readPresetPrompt(name: string, language: string, id: strin
   return (await reply<{ text: string }>(await fetch(`${API_PREFIX}/presets/prompt?name=${encodeURIComponent(name)}&language=${encodeURIComponent(language)}&id=${encodeURIComponent(id)}`, { credentials: 'same-origin', signal }))).text
 }
 
-export async function writePresetPrompt(name: string, language: string, id: string, text: string, signal: AbortSignal): Promise<PresetSummary> {
-  return await reply(await fetch(`${API_PREFIX}/presets/prompt?name=${encodeURIComponent(name)}&language=${encodeURIComponent(language)}&id=${encodeURIComponent(id)}`, { ...json('PUT', { text }), signal }))
+/** `startedFrom` is the text the preset carried when the person began editing (empty for none): the host refuses the save when the file has moved on. */
+export async function writePresetPrompt(name: string, language: string, id: string, text: string, startedFrom: string, signal: AbortSignal): Promise<PresetSummary> {
+  return await reply(await fetch(`${API_PREFIX}/presets/prompt?name=${encodeURIComponent(name)}&language=${encodeURIComponent(language)}&id=${encodeURIComponent(id)}`, { ...json('PUT', { text, startedFrom }), signal }))
 }
 
 export async function removePresetPrompt(name: string, language: string, id: string, signal: AbortSignal): Promise<PresetSummary> {

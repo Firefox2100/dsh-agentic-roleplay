@@ -29,7 +29,7 @@ export function characterRunner(deps: { parent: Agent; boundaries: () => Boundar
     const tools = settings.memory.lookup
       ? createCharacterTools(() => ({ session: deps.store.story, turn: request.turn, policy: settings.memory, queryVector: deps.store.queryVector }), request.member.character.id).filter(tool => toolEnabled(settings.tools, 'characters', tool.name)).map(tool => notingEmpty(tool, deps.store, request.turn, request.member.character.name))
       : []
-    const background = (request.knowledge?.lore.length ?? 0) > 0 && tools.some(tool => tool.name === 'recall_my_lore')
+    const background = (request.background?.length ?? 0) === 0 && request.backgroundChecked !== 'sure' && (request.knowledge?.lore.length ?? 0) > 0 && tools.some(tool => tool.name === 'recall_my_lore')
     const external = charactersGiven(deps.parent.ctx.tools, settings.tools, request.away === true)
     const folders = external.length === 0 ? undefined : await deps.store.folders?.().then(roots => foldersLine(roots, languageOf(settings.prompts.language)))
     const named = request.member.character.tier === 'background' && settings.models.background.trim() !== '' ? settings.models.background : settings.models.characters

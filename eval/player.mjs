@@ -28,6 +28,12 @@ export function readable(output) {
   return output.segments.map(segment => (segment.type === 'utterance' ? `${segment.name}: "${segment.text}"` : segment.text)).join('\n')
 }
 
+/** The request fields for a thinking level: `off` is LocalAI's switch (some templates refuse `reasoning_effort: none`), `omit` sends nothing. */
+function thinking(reasoning) {
+  if (reasoning === 'omit') return {}
+  return reasoning === 'off' ? { metadata: { enable_thinking: 'false' } } : { reasoning_effort: reasoning }
+}
+
 /** What the model wrote, as one action; `DONE` for the end; undefined when it is not an action. */
 export function actionFrom(reply) {
   const text = reply.replace(/<think>[\s\S]*?<\/think>/g, '').trim().replace(/^["'`*_\s]+|["'`*_\s]+$/g, '').replace(/\s+/g, ' ')
@@ -48,7 +54,7 @@ export function limitsFrom(wanted = {}) {
 
 export class AiPlayer {
   /** @param {{ url: string, model: string, key?: string, reasoning?: string, limits?: { turns?: number, tokens?: number, minutes?: number } }} options */
-  constructor({ url, model, key, reasoning = 'none', limits }) {
+  constructor({ url, model, key, reasoning = 'off', limits }) {
     this.url = url.replace(/\/+$/, '')
     this.model = model
     this.key = key
@@ -60,7 +66,7 @@ export class AiPlayer {
     const response = await fetch(`${this.url}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(this.key === undefined ? {} : { authorization: `Bearer ${this.key}` }) },
-      body: JSON.stringify({ model: this.model, messages, max_tokens: MAX_REPLY_TOKENS, temperature: 0.8, stream: false, ...(this.reasoning === 'omit' ? {} : { reasoning_effort: this.reasoning }) }),
+      body: JSON.stringify({ model: this.model, messages, max_tokens: MAX_REPLY_TOKENS, temperature: 0.8, stream: false, ...thinking(this.reasoning) }),
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     })
     if (!response.ok) throw new Error(`the player's model answered ${response.status}: ${(await response.text()).slice(0, 200)}`)

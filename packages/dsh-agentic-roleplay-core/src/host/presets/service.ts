@@ -73,11 +73,11 @@ export class Presets {
   }
 
   /** Writes the person's own text of a prompt; `undefined` takes the preset's version out. */
-  async writePrompt(name: string, language: string, id: string, text: string | undefined): Promise<PresetSummary> {
+  async writePrompt(name: string, language: string, id: string, text: string | undefined, startedFrom?: string): Promise<PresetSummary> {
     const directory = this.existing(name)
     if (!id.startsWith('roleplay/')) throw new Error(`"${id}" is not a prompt of the story`)
     if (text === undefined) await deleteWorldPrompt(directory, language, id)
-    else await writeWorldPrompt(directory, language, id, text)
+    else await writeWorldPrompt(directory, language, id, text, undefined, startedFrom)
     return loadPreset(this.deps.root(), name).summary
   }
 

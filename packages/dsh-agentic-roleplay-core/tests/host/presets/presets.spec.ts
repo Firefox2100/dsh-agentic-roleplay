@@ -185,6 +185,8 @@ describe('the preset service', () => {
     expect((await presets.create({ name: 'base' })).problems).toEqual([])
     expect((await presets.writePrompt('base', 'en', 'roleplay/style', 'Terse.')).problems).toEqual([])
     expect(presets.read('base').prompts['en/roleplay/style']).toBe('Terse.\n')
+    await expect(presets.writePrompt('base', 'en', 'roleplay/style', 'Other.', 'Not what the file holds.')).rejects.toThrow('changed after it was read')
+    expect((await presets.writePrompt('base', 'en', 'roleplay/style', 'Other.', 'Terse.\n')).problems).toEqual([])
     await presets.writePrompt('base', 'en', 'roleplay/style', undefined)
     expect(presets.read('base').prompts['en/roleplay/style']).toBeUndefined()
     await expect(presets.writePrompt('base', 'en', 'world/author', 'x')).rejects.toThrow('not a prompt of the story')

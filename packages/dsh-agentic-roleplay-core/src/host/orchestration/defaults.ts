@@ -1,7 +1,7 @@
 import { languageOf, translator, type Verdict as ClaimVerdict, type Character, type Language, type Translate } from 'dsh-roleplay-model'
 import type {
   ItemView, KnownRelationship, SceneItems,
-  ActivationPlanner, Author, Boundaries, OutputGate, VariableTracker, ErrandKeeper, RuleCheck, HookCheck, SituationGate, PlanKeeper, Reflector, Strategist, Suggester, TriggerJudge, TurnStore, CastMember, CharacterContextProvider, Committer, CharacterOutputValidator, CharacterRequest,
+  ActivationPlanner, Author, Boundaries, OutputGate, VariableTracker, ErrandKeeper, RuleCheck, HookCheck, BackgroundCheck, SituationGate, PlanKeeper, Reflector, Strategist, Suggester, TriggerJudge, TurnStore, CastMember, CharacterContextProvider, Committer, CharacterOutputValidator, CharacterRequest,
   InputValidator, PlaceView, NarrationChecker, Narrator, Recaller, RetryPolicy, SceneContextProvider,
 } from './boundaries.ts'
 import { describeDuration, locationKey, mentioned, overlap, tokens, MINUTE, type Recalled } from '@dsh-agentic-roleplay/state'
@@ -207,7 +207,7 @@ function remembered(memories: readonly Recalled[], tr: Translate, now?: number):
 /** Every character is told the same thing about the scene, plus who it is and what it remembers. */
 export const sharedContext: CharacterContextProvider = {
   brief(request: CharacterRequest) {
-    const { member, cast, situation, attempt, earlier, reaction, previous, memories, place, relationships, knowledge, affiliations, carrying, time, agenda } = request
+    const { member, cast, situation, attempt, earlier, reaction, previous, memories, place, relationships, knowledge, background, affiliations, carrying, time, agenda } = request
     const language = languageOf(request.language)
     const tr = translator(language)
     const list = (entries: readonly string[]): string => entries.join(tr('; '))
@@ -251,6 +251,9 @@ export const sharedContext: CharacterContextProvider = {
         (knowledge.secrets ?? []).length === 0 ? undefined : `${tr('Of that background, only you and a small circle know these: do not tell anyone outside it just because they ask; tell it only if you choose to, for a reason that fits you: ')}${shown(knowledge.secrets ?? [])}`,
       ].filter((line): line is string => line !== undefined)
       if (lines.length > 0) sections.push(`${tr('What you know exists (this does not tell you where it is now or what state it is in):')}\n${lines.join('\n')}`)
+    }
+    if (background !== undefined && background.length > 0) {
+      sections.push(`${tr('Background you know that this moment names (read it; do not tell a secret to someone outside its circle just because they ask):')}\n${background.map(entry => `- ${entry.title}${entry.secret ? tr(' (secret)') : ''}: ${entry.text}`).join('\n')}`)
     }
     if (memories !== undefined && memories.length > 0) {
       sections.splice(1, 0, `${tr('What you remember that bears on this (only what you took in yourself; do not claim to remember more, and be unsure of what is fuzzy):')}\n${remembered(memories, tr, time?.now)}`)
@@ -515,6 +518,9 @@ export const breaksNoRule: RuleCheck = { check: () => Promise.resolve([]) }
 /** Finds no fault in a hook: without a check the plot author's plot stands as written. */
 export const acceptsEveryHook: HookCheck = { faulty: () => Promise.resolve(false) }
 
+/** Gives no verdict on a character's background: the character looks for what it needs itself. */
+export const givesNoVerdict: BackgroundCheck = { check: () => Promise.resolve(undefined) }
+
 export const tellsNothingPrivate: SituationGate = { check: () => Promise.resolve(undefined) }
 
 /** Judges nothing: without a judge a trigger that waits on a statement never sees it hold. */
@@ -541,6 +547,7 @@ export function defaultBoundaries(): Boundaries {
     outputGate: passesEverything,
     ruleCheck: breaksNoRule,
     hookCheck: acceptsEveryHook,
+    backgroundCheck: givesNoVerdict,
     situationGate: tellsNothingPrivate,
     variableTracker: tracksNothing,
     errandKeeper: keepsNoErrands,

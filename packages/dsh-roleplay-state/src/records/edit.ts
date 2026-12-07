@@ -230,9 +230,22 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
     return id === undefined ? [] : [{ id, patch }]
   })
 
+  // writing the same event again (also after retracting it in the same edit) only adds a twin, so a keeper that re-sends its edit never converges
+  const wordsOf = (text: string): string => text.toLowerCase().replace(/[\s.,;:!?。，；：！？"'“”‘’]+/gu, ' ').trim()
+  const written = new Map<string, number | 'this edit'>()
+  for (const event of list(edit.events)) {
+    if (!Number.isInteger(event.turn) || !Number.isInteger(event.round)) continue
+    for (const existing of target.events.list({ turn: event.turn, round: event.round }).filter(candidate => candidate.locationId === undefined)) written.set(`${event.turn}/${event.round}/${wordsOf(existing.text)}`, existing.id)
+  }
   const events = list(edit.events).flatMap((event, index) => {
     const where = `events[${index}]`
     if (!present(event.text)) problems.push(`${where}: say what happened`)
+    else if (event.location === undefined) {
+      const key = `${event.turn}/${event.round}/${wordsOf(event.text)}`
+      const twin = written.get(key)
+      if (twin !== undefined) problems.push(`${where}: turn ${event.turn}, round ${event.round} already holds these words (${twin === 'this edit' ? 'earlier in this edit' : `event ${twin}`}): change it with event_edits instead of writing it again`)
+      else written.set(key, 'this edit')
+    }
     if (!Number.isInteger(event.turn) || event.turn < 1 || !Number.isInteger(event.round) || event.round < 1) problems.push(`${where}: turn and round must be whole numbers from 1`)
     importance(event.importance, where)
     return [{ event, involves: ids(event.involves, `${where}.involves`), perceived: perceptions(event.text.trim(), event.perceivedBy, where) }]

@@ -15,6 +15,16 @@ export interface LiveOptions {
   concurrency: number
 }
 
+/**
+ * The request fields that set the model's thinking: `off` is LocalAI's switch, which every template honours (Qwen 4's refuses
+ * `reasoning_effort: none`); any other level is sent as `reasoning_effort`. BENCH_LLM_BODY (JSON) is merged into every request.
+ */
+export function thinkingFields(reasoning: string): Record<string, unknown> {
+  const extra = process.env['BENCH_LLM_BODY']
+  const level = reasoning === '' ? {} : reasoning === 'off' ? { metadata: { enable_thinking: 'false' } } : { reasoning_effort: reasoning }
+  return { ...level, ...extra === undefined ? {} : JSON.parse(extra) as Record<string, unknown> }
+}
+
 /** What a run asked of the services, for the cost side of the results. */
 export interface Counters {
   llmCalls: number
@@ -89,7 +99,7 @@ export function liveContext(options: LiveOptions, language: Language, counters: 
       const answer = await post<Completion>(`${options.llm.url}/chat/completions`, {
         model: options.llm.model, messages, temperature: options.llm.temperature, max_tokens: Math.max(job.maxTokens ?? 1000, 300),
         tools: [{ type: 'function', function: { name: 'submit_result', description: 'Submit the result.', parameters: job.result } }], tool_choice: 'required',
-        ...options.llm.reasoning === '' ? {} : { reasoning_effort: options.llm.reasoning },
+        ...thinkingFields(options.llm.reasoning),
       }, options.llm.apiKey, 600_000, counters.trace)
       counters.llmMs += Date.now() - began
       counters.inputTokens += answer.usage?.prompt_tokens ?? 0
@@ -151,7 +161,7 @@ export function liveStructured(options: LiveOptions, counters: Counters): (reque
       const answer = await post<Completion>(`${options.llm.url}/chat/completions`, {
         model: options.llm.model, messages, temperature: options.llm.temperature, max_tokens: 1500,
         response_format: { type: 'json_schema', json_schema: { name: 'result', strict: true, schema: result } },
-        ...options.llm.reasoning === '' ? {} : { reasoning_effort: options.llm.reasoning },
+        ...thinkingFields(options.llm.reasoning),
       }, options.llm.apiKey, 600_000, counters.trace)
       counters.llmMs += Date.now() - began
       counters.inputTokens += answer.usage?.prompt_tokens ?? 0

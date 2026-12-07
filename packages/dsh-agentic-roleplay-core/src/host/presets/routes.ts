@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { PromptChangedError } from '../prompts/world-prompts.ts'
 import { PresetBusyError, type PresetAuthoringOpened } from './service.ts'
 import type { PresetInfoChange } from './presets.ts'
 import type { PresetChange, PresetSampling, PresetStatus, PresetSummary, SavePresetRequest } from '../../shared/presets.ts'
@@ -17,7 +18,7 @@ export interface PresetApi {
   read(name: string): { summary: PresetSummary; prompts: Record<string, string> }
   create(request: Omit<SavePresetRequest, 'fromWorld'> & { fromWorld?: string }): Promise<PresetSummary>
   updateInfo(name: string, change: PresetInfoChange): Promise<PresetSummary>
-  writePrompt(name: string, language: string, id: string, text: string | undefined): Promise<PresetSummary>
+  writePrompt(name: string, language: string, id: string, text: string | undefined, startedFrom?: string): Promise<PresetSummary>
   rulesPrompts(name: string, language: string): string[]
   promptText(name: string, language: string, id: string): string
   author(name: string, language?: string): Promise<{ chatSessionId: string }>
@@ -36,7 +37,7 @@ type Route = (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<vo
 function failure(res: ServerResponse, error: unknown): void {
   if (error instanceof ImportNotFoundError) return sendError(res, 404, error.message)
   if (error instanceof SessionNotFoundError || error instanceof WorldNotFoundError) return sendError(res, 404, error.message)
-  if (error instanceof PresetBusyError) return sendError(res, 409, error.message)
+  if (error instanceof PresetBusyError || error instanceof PromptChangedError) return sendError(res, 409, error.message)
   if (error instanceof Error) return sendError(res, 422, error.message)
   throw error
 }
@@ -78,9 +79,10 @@ export function presetRoutes(api: PresetApi): Record<string, Partial<Record<stri
     '/presets/prompt': {
       GET: async (_req, res, url) => { try { sendJson(res, 200, { text: api.promptText(url.searchParams.get('name') ?? '', languageOf(url.searchParams.get('language') ?? ''), url.searchParams.get('id') ?? '') }) } catch (error) { failure(res, error) } },
       PUT: async (req, res, url) => {
-        const { text } = await readJsonBody(req)
+        const { text, startedFrom } = await readJsonBody(req)
         if (typeof text !== 'string' || text.trim() === '') return sendError(res, 400, '"text" is required')
-        try { sendJson(res, 200, await api.writePrompt(url.searchParams.get('name') ?? '', languageOf(url.searchParams.get('language') ?? ''), url.searchParams.get('id') ?? '', text)) } catch (error) { failure(res, error) }
+        if (startedFrom !== undefined && typeof startedFrom !== 'string') return sendError(res, 400, '"startedFrom" must be text')
+        try { sendJson(res, 200, await api.writePrompt(url.searchParams.get('name') ?? '', languageOf(url.searchParams.get('language') ?? ''), url.searchParams.get('id') ?? '', text, startedFrom)) } catch (error) { failure(res, error) }
       },
       DELETE: async (_req, res, url) => { try { sendJson(res, 200, await api.writePrompt(url.searchParams.get('name') ?? '', languageOf(url.searchParams.get('language') ?? ''), url.searchParams.get('id') ?? '', undefined)) } catch (error) { failure(res, error) } },
     },

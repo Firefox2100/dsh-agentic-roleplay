@@ -39,6 +39,7 @@ describe('the tools of preset authoring', () => {
 
   it('write a prompt, read it back, and move a removed one into the preset\'s trash', async () => {
     const call = tools()
+    await call('read_preset_prompt', { id: 'roleplay/style', language: 'en' })
     await call('write_preset_prompt', { id: 'roleplay/style', language: 'en', text: 'Terse and dry.' })
     expect(await call('read_preset_prompt', { id: 'roleplay/style', language: 'en' })).toMatchObject({ carried: true, text: 'Terse and dry.\n' })
     await call('delete_preset_prompt', { id: 'roleplay/style', language: 'en' })
@@ -46,8 +47,34 @@ describe('the tools of preset authoring', () => {
     expect(await call('read_preset_prompt', { id: 'roleplay/style', language: 'en' })).toMatchObject({ carried: false })
   })
 
+  it('show what a carried prompt changed against the shipped text, and nothing for one the preset does not carry', async () => {
+    const call = tools()
+    const shipped = shippedText('roleplay/style', 'en').trim()
+    expect(await call('compare_preset_prompt', { id: 'roleplay/style', language: 'en' })).toMatchObject({ carried: true, differences: [] })
+    await call('read_preset_prompt', { id: 'roleplay/style', language: 'en' })
+    await call('write_preset_prompt', { id: 'roleplay/style', language: 'en', text: `${shipped} Always end with a dry joke.` })
+    const shown = await call('compare_preset_prompt', { id: 'roleplay/style', language: 'en' }) as { differences: { added: string }[] }
+    expect(shown.differences.map(entry => entry.added).join(' ')).toContain('dry joke')
+    expect(await call('compare_preset_prompt', { id: 'roleplay/game-master', language: 'en' })).toMatchObject({ carried: false, differences: [] })
+  })
+
+  it('refuse a write over a prompt that was not read, or that the person changed after it was read', async () => {
+    const call = tools()
+    const file = join(presetDirectory(root, 'noir'), 'prompts', 'en', 'roleplay', 'style.md')
+    await expect(call('write_preset_prompt', { id: 'roleplay/style', language: 'en', text: 'Terse.' })).rejects.toThrow('read_preset_prompt')
+    await call('read_preset_prompt', { id: 'roleplay/style', language: 'en' })
+    await writeFile(file, 'The person\'s own edit.\n')
+    await expect(call('write_preset_prompt', { id: 'roleplay/style', language: 'en', text: 'Terse.' })).rejects.toThrow('changed after it was read')
+    expect(await readFile(file, 'utf8')).toBe('The person\'s own edit.\n')
+    await call('read_preset_prompt', { id: 'roleplay/style', language: 'en' })
+    await call('write_preset_prompt', { id: 'roleplay/style', language: 'en', text: 'Terse.' })
+    await call('write_preset_prompt', { id: 'roleplay/style', language: 'en', text: 'Terser.' })
+    expect(await readFile(file, 'utf8')).toBe('Terser.\n')
+  })
+
   it('refuse text a story start would refuse and prompts that are not the story\'s', async () => {
     const call = tools()
+    await call('read_preset_prompt', { id: 'roleplay/style', language: 'en' })
     await expect(call('write_preset_prompt', { id: 'roleplay/style', language: 'en', text: '  ' })).rejects.toThrow('empty')
     await expect(call('write_preset_prompt', { id: 'roleplay/style', language: 'en', text: 'Uses ${nothing}.' })).rejects.toThrow('${nothing}')
     await expect(call('write_preset_prompt', { id: 'world/author', language: 'en', text: 'x' })).rejects.toThrow('not a prompt of the story')

@@ -4,7 +4,8 @@ import type { PresetSummary } from '../../../shared/presets.ts'
 import { listRulesPrompts, readPreset, readPresetPrompt, removePresetPrompt, updatePresetInfo, writePresetPrompt, type PresetText } from '../../presets-api.ts'
 import { SamplingFields, samplingOfTexts, samplingTexts, type SamplingTexts } from '../../widgets/sampling-fields/SamplingFields.tsx'
 import type { PresetsPageProps } from './PresetsPage.tsx'
-import css from './PresetsPage.module.css'import { IconChevronLeft } from '../../ui/icons.tsx'
+import css from './PresetsPage.module.css'
+import { IconChevronLeft } from '../../ui/icons.tsx'
 
 
 const messageOf = (failure: unknown): string => (failure instanceof Error ? failure.message : String(failure))
@@ -74,7 +75,7 @@ export function PresetEditor({ t, name, onBack, author }: { t: PresetsPageProps[
   const savePrompt = (): void => {
     const { language, id } = promptKey(path)
     setPromptStatus({ state: 'saving' })
-    writePresetPrompt(name, language, id, text, new AbortController().signal).then(
+    writePresetPrompt(name, language, id, text, loaded.prompts[path] ?? '', new AbortController().signal).then(
       (summary) => { afterPrompt(summary, { ...loaded.prompts, [path]: text.endsWith('\n') ? text : `${text}\n` }, path); setPromptStatus({ state: 'saved' }) },
       (problem: unknown) => { setPromptStatus({ state: 'failed', message: messageOf(problem) }) },
     )

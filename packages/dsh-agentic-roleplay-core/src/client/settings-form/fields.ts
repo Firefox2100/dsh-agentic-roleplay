@@ -65,6 +65,7 @@ export const FORM_FIELDS = [
   { path: ['decisions', 'messages'], kind: 'choice', label: 'decisionsMessages', help: 'decisionsMessagesHelp', choices: [{ value: 'off', label: 'decisionOff' }, { value: 'on', label: 'decisionOn' }] },
   { path: ['decisions', 'secrets'], kind: 'choice', label: 'decisionsSecrets', help: 'decisionsSecretsHelp', choices: [{ value: 'off', label: 'decisionOff' }, { value: 'on', label: 'decisionOn' }] },
   { path: ['decisions', 'hooks'], kind: 'choice', label: 'decisionsHooks', help: 'decisionsHooksHelp', choices: [{ value: 'off', label: 'decisionOff' }, { value: 'on', label: 'decisionOn' }] },
+  { path: ['decisions', 'lookups'], kind: 'choice', label: 'decisionsLookups', help: 'decisionsLookupsHelp', choices: [{ value: 'off', label: 'decisionOff' }, { value: 'shadow', label: 'decisionShadow' }, { value: 'on', label: 'decisionOn' }] },
   { path: ['decisions', 'gateThreshold'], kind: 'decimal', label: 'decisionsGateThreshold', help: 'decisionsGateThresholdHelp' },
   { path: ['decisions', 'reuseThreshold'], kind: 'decimal', label: 'decisionsReuseThreshold', help: 'decisionsReuseThresholdHelp' },
   { path: ['decisions', 'confidence'], kind: 'decimal', label: 'decisionsConfidence', help: 'decisionsConfidenceHelp' },

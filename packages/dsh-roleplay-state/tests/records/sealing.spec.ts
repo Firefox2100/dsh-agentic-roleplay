@@ -4,6 +4,7 @@ import { memoryStore, newCharacter } from '../helpers.ts'
 
 let store: SessionStore
 beforeEach(() => {
+  count = 0
   store = memoryStore()
   for (const [sourceId, name] of [['alice', 'Alice'], ['bob', 'Bob'], ['carol', 'Carol']] as const) store.characters.add(newCharacter({ sourceId, name, aliases: [] }))
 })
@@ -14,9 +15,10 @@ const problemsOf = (change: RecordsEdit): string[] => {
   try { store.edit(change) } catch (error) { if (error instanceof InvalidEditError) return [...error.problems]; throw error }
   return []
 }
+let count = 0
 const written = (options?: { seal?: boolean }) => store.edit({
   turn: 1,
-  events: [{ turn: 1, round: 1, text: 'Bob hid the key.', importance: 3, tags: ['key'], involves: ['bob'], perceivedBy: [{ character: 'bob', mode: 'witnessed' }, { character: 'alice', mode: 'witnessed' }] }],
+  events: [{ turn: 1, round: 1, text: `Bob hid the key${count++ === 0 ? '' : ` again (${count})`}.`, importance: 3, tags: ['key'], involves: ['bob'], perceivedBy: [{ character: 'bob', mode: 'witnessed' }, { character: 'alice', mode: 'witnessed' }] }],
 }, options).eventIds[0]!
 
 describe('events are final once sealed', () => {

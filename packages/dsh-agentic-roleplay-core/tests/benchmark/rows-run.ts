@@ -89,9 +89,21 @@ function keepChatLog(chat: string, to: string): string | undefined {
   return undefined
 }
 
+/** `BENCH_SETTINGS` (a JSON object of chat settings) over a row's own, one level deep, so one run can compare a setting across the same rows. */
+export function withChoices(own: Record<string, unknown>, choices: string | undefined): Record<string, unknown> {
+  if (choices === undefined || choices.trim() === '') return own
+  const chosen = JSON.parse(choices) as Record<string, unknown>
+  const merged: Record<string, unknown> = { ...own }
+  for (const [key, value] of Object.entries(chosen)) {
+    const earlier = merged[key]
+    merged[key] = typeof value === 'object' && value !== null && typeof earlier === 'object' && earlier !== null ? { ...(earlier as object), ...value } : value
+  }
+  return merged
+}
+
 /** The settings a row's story starts with: the row's own over the defaults, and the language of the instructions is the row's, as the start dialog sets it from the interface. */
 export function settingsOf(row: Row): Record<string, unknown> {
-  const given = row.settings ?? {}
+  const given = withChoices(row.settings ?? {}, process.env['BENCH_SETTINGS'])
   const prompts = (given['prompts'] ?? {}) as Record<string, unknown>
   return { ...given, prompts: { language: chatLanguage(row), ...prompts } }
 }
