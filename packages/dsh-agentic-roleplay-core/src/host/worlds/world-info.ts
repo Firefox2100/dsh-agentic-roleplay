@@ -6,6 +6,7 @@ import { parseOpeningParts, partsText, type OpeningPart } from '../../shared/ope
 import { parseSwitchboard } from '../../shared/settings.ts'
 import { parseSampling } from '../../shared/sampling.ts'
 import { artDirectionToFile, parseArtDirection } from '../../shared/art-direction.ts'
+import { musicDirectionToFile, parseMusicDirection } from '../../shared/music.ts'
 import { startQuestionsToFile } from '../../shared/start-questions.ts'
 import { formatIssue } from '../validation.ts'
 import { parseWorldFile, WORLD_FILE_NAME } from './world-file.ts'
@@ -51,6 +52,7 @@ function infoOf(document: Json, startQuestions: WorldInfo['startQuestions'] = []
     timeZone: textOf(document['time_zone']), startingTime: textOf(document['starting_time']), language: textOf(document['language']), preset: textOf(document['preset']), lorebooks: Array.isArray(document['lorebooks']) ? document['lorebooks'].filter((name): name is string => typeof name === 'string') : [], version: (typeof document['version'] === 'number' ? String(document['version']) : textOf(document['version'])),
     sampling: parseSampling(document['sampling'], 'sampling', []),
     artDirection: parseArtDirection(document['art_direction'], 'art_direction', []),
+    musicDirection: parseMusicDirection(document['music_direction'], 'music_direction', []),
     tools: toolsOf(document['tools']), autonomy: document['autonomy'] === true, startQuestions,
     alternateOpenings: Array.isArray(document['alternate_openings']) ? document['alternate_openings'].flatMap(alternateOf) : [],
   }
@@ -118,6 +120,7 @@ async function changeWorldInfo(directory: string, edit: WorldInfoEdit): Promise<
     edit = { ...edit, artDirection: { ...kept, ...edit.artDirection } }
   }
   if (edit.artDirection !== undefined) { const file = artDirectionToFile(edit.artDirection); if (Object.keys(file).length === 0) delete document['art_direction']; else document['art_direction'] = file }
+  if (edit.musicDirection !== undefined) { const file = musicDirectionToFile(edit.musicDirection); if (Object.keys(file).length === 0) delete document['music_direction']; else document['music_direction'] = file }
   if (edit.autonomy !== undefined) { if (edit.autonomy) document['autonomy'] = true; else delete document['autonomy'] }
   if (edit.tools !== undefined) { if (Object.keys(edit.tools).length === 0) delete document['tools']; else document['tools'] = edit.tools }
   const next = JSON.stringify(document, null, /^([ \t]+)"/m.exec(text)?.[1] ?? '  ') + (text.endsWith('\n') ? '\n' : '')

@@ -3,6 +3,7 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NarrationNodeData } from './definitions.ts'
 import css from './NarrationView.module.css'
 import { IconPlay } from '../ui/icons.tsx'
+import { audioManager } from '../music/audio-manager.ts'
 import { Button } from '../ui/Button.tsx'
 import { useMediaCapabilities } from '../media-capabilities.ts'
 import { sizedImage } from '../image-size.ts'
@@ -41,9 +42,8 @@ export function useNarrationPlayer(sessionId: string): { playing: boolean; play:
       const parts = segments.flatMap(segment => (segment.type === 'image' ? [] : [{ text: segment.text, voice: segment.type === 'utterance' ? voices.get(segment.character) : state.narrationVoice }]))
       const response = await fetch('roleplay-api/speech/synthesize', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ parts }) })
       if (!response.ok) throw new Error(await response.text())
-      const url = URL.createObjectURL(await response.blob()); const audio = new Audio(url)
-      audio.onended = () => { URL.revokeObjectURL(url); setPlaying(false) }; audio.onerror = () => { URL.revokeObjectURL(url); setPlaying(false) }
-      await audio.play()
+      const url = URL.createObjectURL(await response.blob())
+      try { await audioManager().speak(url) } finally { URL.revokeObjectURL(url); setPlaying(false) }
     } catch (error) { console.warn('roleplay: speech could not be played', error); setPlaying(false) }
   }
   return { playing, play }

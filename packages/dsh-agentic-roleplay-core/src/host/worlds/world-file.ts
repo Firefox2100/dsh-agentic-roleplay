@@ -50,6 +50,7 @@ export interface WorldFile {
   sampling?: StorySampling
   /** How the world's pictures look; a new story takes it into its own settings, where the person may change it. */
   artDirection?: Partial<ArtDirection>
+  musicDirection?: Partial<MusicDirection>
   /** The language the world's stories are played in by default (`ja`, `zh`), whatever language the person's interface is in. */
   language?: string
   /** The name of the preset in the person's library this world suggests; sessions use it when none is chosen. */
@@ -70,6 +71,7 @@ export interface AlternateOpening {
 
 import { parseSampling, type StorySampling } from '../../shared/sampling.ts'
 import { parseArtDirection, type ArtDirection } from '../../shared/art-direction.ts'
+import { parseMusicDirection, type MusicDirection } from '../../shared/music.ts'
 import { MAX_ALTERNATE_OPENINGS, MAX_OPENING_CHARS, MAX_WORLD_VERSION } from '../../shared/world-info.ts'
 import { isImagePath, MAX_OPENING_PARTS, partsText } from '../../shared/opening.ts'
 export { MAX_ALTERNATE_OPENINGS, MAX_OPENING_CHARS }
@@ -205,6 +207,14 @@ function readArtDirection(reader: Reader): Partial<ArtDirection> | undefined {
   return Object.keys(direction).length === 0 ? undefined : direction
 }
 
+/** `music_direction` is how the world's music sounds and where it comes from (see `MusicDirection`). */
+function readMusicDirection(reader: Reader): Partial<MusicDirection> | undefined {
+  const problems: string[] = []
+  const direction = parseMusicDirection(reader.raw('music_direction'), 'music_direction', problems)
+  for (const problem of problems) reader.fail('music_direction', problem.replace(/^music_direction\.?/, ''))
+  return Object.keys(direction).length === 0 ? undefined : direction
+}
+
 /** `rules` is one rule as text, or a list of them; blank ones are left out. */
 function readRules(reader: Reader): string[] | undefined {
   const value = reader.raw('rules')
@@ -323,6 +333,7 @@ export function parseWorldFile(text: string): ParseResult<WorldFile> {
   const narrationVoice = reader.string('narration_voice')?.trim() || undefined
   const sampling = readSampling(reader)
   const artDirection = readArtDirection(reader)
+  const musicDirection = readMusicDirection(reader)
   const languageText = reader.string('language')?.trim() || undefined
   if (languageText !== undefined && !LANGUAGE_TAG.test(languageText)) reader.fail('language', 'must be a language tag such as "en", "zh", "ja" or "pt-BR"')
   const language = languageText !== undefined && LANGUAGE_TAG.test(languageText) ? languageOf(languageText) : undefined
@@ -353,6 +364,7 @@ export function parseWorldFile(text: string): ParseResult<WorldFile> {
       ...(narrationVoice === undefined ? {} : { narrationVoice }),
       ...(sampling === undefined ? {} : { sampling }),
       ...(artDirection === undefined ? {} : { artDirection }),
+      ...(musicDirection === undefined ? {} : { musicDirection }),
       ...(language === undefined ? {} : { language }),
       ...(preset === undefined ? {} : { preset }),
       ...(lorebooks.length === 0 ? {} : { lorebooks: [...new Set(lorebooks)] }),

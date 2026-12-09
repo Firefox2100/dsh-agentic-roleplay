@@ -1,5 +1,6 @@
 import { parseSampling, type StorySampling } from './sampling.ts'
 import { parseArtDirection, type ArtDirection } from './art-direction.ts'
+import { parseMusicDirection, type MusicDirection } from './music.ts'
 import { MAX_OPENING_PARTS, MAX_OPENING_TEXT, parseOpeningParts, partsText, type OpeningPart } from './opening.ts'
 import { parseSwitchboard, type Switchboard } from './settings.ts'
 import { parseStartQuestionsEdit, type StartQuestion } from './start-questions.ts'
@@ -44,6 +45,8 @@ export interface WorldInfo {
   sampling: StorySampling
   /** How the world's pictures look; only what the file sets. */
   artDirection: Partial<ArtDirection>
+  /** How the world's music sounds and whether it is brought, made, or both; only what the file sets. */
+  musicDirection: Partial<MusicDirection>
   /** The language stories of this world are played in by default, as a tag (`ja`), or empty to follow the person's interface language. */
   language: string
   /** The library preset suggested for stories of this world, or empty. */
@@ -73,7 +76,7 @@ export function parseWorldInfoEdit(value: unknown): WorldInfoEdit {
   if (input === undefined) throw new InvalidEditProblems(['the changes must be an object'])
   const edit: Record<string, unknown> = {}
   for (const key of Object.keys(input)) {
-    if (!(TEXT_FIELDS as readonly string[]).includes(key) && !(LIST_FIELDS as readonly string[]).includes(key) && key !== 'alternateOpenings' && key !== 'openingParts' && key !== 'startQuestions' && key !== 'tools' && key !== 'sampling' && key !== 'artDirection' && key !== 'autonomy') problems.push(`there is no field "${key}"`)
+    if (!(TEXT_FIELDS as readonly string[]).includes(key) && !(LIST_FIELDS as readonly string[]).includes(key) && key !== 'alternateOpenings' && key !== 'openingParts' && key !== 'startQuestions' && key !== 'tools' && key !== 'sampling' && key !== 'artDirection' && key !== 'musicDirection' && key !== 'autonomy') problems.push(`there is no field "${key}"`)
   }
   for (const key of TEXT_FIELDS) {
     if (input[key] === undefined) continue
@@ -130,6 +133,7 @@ export function parseWorldInfoEdit(value: unknown): WorldInfoEdit {
   if (input['autonomy'] !== undefined) { if (typeof input['autonomy'] === 'boolean') edit['autonomy'] = input['autonomy']; else problems.push('autonomy must be true or false') }
   if (input['sampling'] !== undefined) edit['sampling'] = parseSampling(input['sampling'], 'sampling', problems)
   if (input['artDirection'] !== undefined) edit['artDirection'] = parseArtDirection(input['artDirection'], 'artDirection', problems, 'program')
+  if (input['musicDirection'] !== undefined) edit['musicDirection'] = parseMusicDirection(input['musicDirection'], 'musicDirection', problems)
   if (typeof edit['version'] === 'string' && edit['version'].length > MAX_WORLD_VERSION) problems.push(`the version is longer than ${MAX_WORLD_VERSION} characters`)
   if (edit['name'] === '') problems.push('the world needs a name')
   if (typeof edit['name'] === 'string' && edit['name'].length > MAX_WORLD_NAME) problems.push(`the name is longer than ${MAX_WORLD_NAME} characters`)

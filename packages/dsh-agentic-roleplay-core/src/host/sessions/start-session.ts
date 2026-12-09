@@ -50,6 +50,8 @@ export interface StartSessionDeps {
   root?: () => string
   /** The wall clock, in UTC milliseconds. */
   now?: () => number
+  /** Told once a story is made and its chat exists, so that background work for it (a world's starter music) can begin. */
+  started?: (chat: string) => void
 }
 
 /**
@@ -138,6 +140,11 @@ export async function startSession(deps: StartSessionDeps, request: StartSession
   const givenImages = ((request.settings as { images?: Record<string, unknown> } | undefined)?.images) ?? {}
   if (world.artDirection !== undefined) settings = { ...settings, images: { ...settings.images, ...Object.fromEntries(Object.entries(world.artDirection).filter(([key]) => givenImages[key] === undefined)) } }
 
+  // The world says whether its story has music: only what the author brought, or also what is made; what the start chose wins.
+  const givenMusic = ((request.settings as { music?: Record<string, unknown> } | undefined)?.music) ?? {}
+  const worldMusic = world.musicDirection?.mode
+  if (worldMusic !== undefined && worldMusic !== 'off' && givenMusic['mode'] === undefined) settings = { ...settings, music: { ...settings.music, mode: worldMusic === 'authored' ? 'library' : 'generate' } }
+
   let startsAt = world.clock?.startingTime
   if (startingTimeAsked !== undefined && startingTimeAsked.trim() !== '') {
     if (settings.clock.mode === 'real') throw new InvalidStartError('the story\'s time follows the wall clock, so it has no starting time to choose')
@@ -194,6 +201,7 @@ export async function startSession(deps: StartSessionDeps, request: StartSession
     await deps.agent.retire(id).catch(() => undefined)
     throw error
   }
+  deps.started?.(chatSessionId)
   return { id, chatSessionId, name, worldId: world.summary.id, worldName: world.summary.name, characterCount: characters.length }
 }
 

@@ -1,3 +1,4 @@
+import { MUSIC_SECONDS, MUSIC_WHEN, type MusicWhen } from './music.ts'
 import { CLOCK_MODES, type ClockMode } from 'dsh-roleplay-model'
 import type { ActivityEntry } from './activity.ts'
 import type { TurnUsage } from './usage.ts'
@@ -325,6 +326,24 @@ export interface ChatSettings {
     /** At most this many pictures in the whole story made without being asked; 0 is no limit. */
     perStory: number
   }
+  music: {
+    /** Whether the story has background music: none, played from the pieces the world and the story already have, or also made when the mood calls for one. */
+    mode: 'off' | 'library' | 'generate'
+    /** When a piece is made: `auto` is between turns for a music service on this machine and at any time for one that runs elsewhere. */
+    when: MusicWhen
+    /** At most this many pieces made for the story itself (a world's own do not count); 0 is no limit. */
+    perStory: number
+    /** How long each piece made is, in seconds. */
+    seconds: number
+    /** The fewest turns between one change of music and the next. */
+    minTurns: number
+    /** A piece that takes longer than this many seconds to make is given up on and the story goes on with what it has. */
+    timeoutSeconds: number
+    /** Whether pieces are made with words to sing; most background music has none. */
+    lyrics: boolean
+    /** Whether a made piece is brought to a steady loudness when the audio toolkit (ffmpeg) is installed. */
+    normalize: boolean
+  }
   dice: {
     /** Whether the player sees what was rolled: a collapsed card under the narration that can be opened, or nothing, to stay in the story. The dice are rolled either way. */
     visibility: 'hidden' | 'card'
@@ -413,6 +432,7 @@ export const SETTINGS_SPEC = {
   pins: { own: text(MAX_OWN_PINS, '') },
   preview: { enabled: flag(true) },
   suggestions: { count: integer(0, 5, 3) },
+  music: { mode: choice(['off', 'library', 'generate'], 'off'), when: choice(MUSIC_WHEN, 'auto'), perStory: integer(0, 200, 12), seconds: integer(MUSIC_SECONDS.min, MUSIC_SECONDS.max, 60), minTurns: integer(1, 50, 3), timeoutSeconds: integer(30, 1800, 150), lyrics: flag(false), normalize: flag(true) },
   images: { mode: choice(['off', 'manual', 'important', 'every-turn'], 'manual'), references: choice(['text-only', 'prefer-reference', 'require-reference'], 'prefer-reference'), reuse: flag(true), highRes: flag(false), perDay: integer(0, 1000, 0), interpret: flag(true), interpreterModel: text(200, ''), captioner: text(200, ''), style: text(ART_TEXT_MAX.style, ''), setting: text(ART_TEXT_MAX.setting, ''), negative: text(ART_TEXT_MAX.negative, ''), quality: text(ART_TEXT_MAX.quality, ''), portraitSize: text(9, ART_DIRECTION_DEFAULTS.portraitSize), wideSize: text(9, ART_DIRECTION_DEFAULTS.wideSize), squareSize: text(9, ART_DIRECTION_DEFAULTS.squareSize), steps: integer(0, MAX_STEPS, 0), promptStyle: choice(PROMPT_STYLES, 'natural'), promptTokens: integer(0, MAX_PROMPT_TOKENS, 0), workflow: text(64, ''), workflowParams: record(), perStory: integer(0, 100000, 0) },
   dice: { visibility: choice(['hidden', 'card'], 'card') },
   tools: switchboard(),

@@ -97,6 +97,7 @@ import { decisionsOfSession } from './host/decisions/status.ts'
 import { openSession } from './host/sessions/open-session.ts'
 import { listSessions } from './host/sessions/list-sessions.ts'
 import { startSession } from './host/sessions/start-session.ts'
+import { createMusicApi } from './host/music/api.ts'
 import { createWorld } from './host/worlds/create-world.ts'
 import { addStarterWorld, listStarterWorlds } from './host/worlds/starter.ts'
 import { worldCharacters } from './host/sessions/world-characters.ts'
@@ -223,7 +224,7 @@ export function apply(ctx: Context, config: Config) {
     const live = ctx.get('agents')?.get(SessionId(chatSessionId))
     return { chatSessionId, turns: roleplayImport.turnsOf(chatSessionId), running: live !== undefined && live.status !== 'idle' }
   }
-  const deps = { worlds, state: ctx.roleplayState, agent, sessionsDir: () => join(root.path, 'sessions'), root: () => root.path, avatars: () => avatarsWorld(root.path) }
+  const deps = { worlds, state: ctx.roleplayState, agent, sessionsDir: () => join(root.path, 'sessions'), root: () => root.path, avatars: () => avatarsWorld(root.path), started: (chat: string) => { ctx.roleplayOrchestration.music?.startStarter(chat) } }
   const archiveDeps: ArchiveDeps = { state: ctx.roleplayState, sessionsDir: deps.sessionsDir, worldsDir: () => join(root.path, 'worlds'), worldDirectory: async id => (await worlds.find(id))?.directory, maxBytes: () => config.importMaxUploadBytes.get() * 4 }
   const presetLibrary = new Presets({ root: () => root.path, worldDirectory: async worldId => (await worlds.find(worldId))?.directory, authoring: presetAuthoring, importMessage: narrationImportMessage, get maxUploadBytes() { return config.importMaxUploadBytes.get() }, staging, playing: id => orchestration.playing(chatSessionId(id)) })
   const lorebookLibrary = new Lorebooks({ root: () => root.path, authoring: lorebookAuthoring, importMessage: lorebookImportMessage, get maxUploadBytes() { return config.importMaxUploadBytes.get() }, staging, session: id => { const sessions = join(root.path, 'sessions'); if (!isSessionId(id) || !existsSync(sessionDatabase(sessions, id))) throw new SessionNotFoundError(`no session "${id}"`); return ctx.roleplayState.openSession(sessions, id) }, playing: id => orchestration.playing(chatSessionId(id)) })
@@ -286,7 +287,14 @@ export function apply(ctx: Context, config: Config) {
     worldDirectory: async id => (await editableWorld(worlds, id, root.path)).directory,
     service: () => (ctx as Context & { get(name: 'imageGeneration'): ImageGenerationService | undefined }).get('imageGeneration') as never,
   })
+  const music = createMusicApi({
+    jobs: () => { const jobs = ctx.roleplayOrchestration.music; if (jobs === undefined) throw new AgentUnavailableError('music is not running'); return jobs },
+    sessionsDir: deps.sessionsDir,
+    worldDirectory: async id => (await editableWorld(worlds, id, root.path)).directory,
+    canGenerate: () => (ctx as Context & { get(name: 'musicGeneration'): unknown }).get('musicGeneration') !== undefined,
+  })
   registerApi(ctx, {
+    music,
     imageCopies,
     imageWorkflows,
     changePicture: (id, path, change) => imagesOf(ctx, () => join(root.path, 'sessions'), id).change(id, path, change),

@@ -6,6 +6,7 @@ import { errorMessage } from '../errors.ts'
 import { subfolders } from '../folders.ts'
 import type { StorySampling } from '../../shared/sampling.ts'
 import type { ArtDirection } from '../../shared/art-direction.ts'
+import type { MusicDirection } from '../../shared/music.ts'
 import { readDocument } from '../read-document.ts'
 import { assignWorldId } from './world-id.ts'
 import type { StartQuestion } from '../../shared/start-questions.ts'
@@ -61,6 +62,7 @@ export interface WorldRecord {
   narrationVoice?: string
   sampling?: StorySampling
   artDirection?: Partial<ArtDirection>
+  musicDirection?: Partial<MusicDirection>
   language?: string
   preset?: string
   lorebooks?: string[]
@@ -150,6 +152,7 @@ async function loadWorld(folder: string, dir: string, file: string, problems: Wo
     ...(world.narrationVoice === undefined ? {} : { narrationVoice: world.narrationVoice }),
     ...(world.sampling === undefined ? {} : { sampling: world.sampling }),
     ...(world.artDirection === undefined ? {} : { artDirection: world.artDirection }),
+    ...(world.musicDirection === undefined ? {} : { musicDirection: world.musicDirection }),
     ...(world.language === undefined ? {} : { language: world.language }),
     ...(world.preset === undefined ? {} : { preset: world.preset }),
     ...(world.lorebooks === undefined ? {} : { lorebooks: world.lorebooks }),

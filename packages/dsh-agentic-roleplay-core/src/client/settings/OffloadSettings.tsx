@@ -8,7 +8,7 @@ import css from './CatalogueSettings.module.css'
 type Translate = (key: SettingsLocaleKey) => string
 
 const ROLE_TEXT = {
-  main: 'offloadRole_main', embedding: 'offloadRole_embedding', reranker: 'offloadRole_reranker', decision: 'offloadRole_decision', image: 'offloadRole_image', speech: 'offloadRole_speech',
+  main: 'offloadRole_main', embedding: 'offloadRole_embedding', reranker: 'offloadRole_reranker', decision: 'offloadRole_decision', image: 'offloadRole_image', speech: 'offloadRole_speech', music: 'offloadRole_music',
 } as const satisfies Record<OffloadRole, SettingsLocaleKey>
 
 /**

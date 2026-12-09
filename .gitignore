@@ -5,6 +5,8 @@ lib/
 coverage/
 .env
 .dsh-acl-recovery/
+.idea/
+.vscode/
 **/.impeccable/
 **/DESIGN.md
 **/PRODUCT.md

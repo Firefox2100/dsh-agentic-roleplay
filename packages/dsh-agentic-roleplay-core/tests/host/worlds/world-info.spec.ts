@@ -195,3 +195,24 @@ describe('pictures in an opening', () => {
     expect(parseWorldInfoEdit({ alternateOpenings: [{ title: 'A', parts: [{ type: 'image', path: 'library/a.png' }, { type: 'narration', text: 'Hi.' }] }] })).toMatchObject({ alternateOpenings: [{ parts: [{ type: 'image', path: 'library/a.png' }, { type: 'narration', text: 'Hi.' }] }] })
   })
 })
+
+describe('the world\'s music direction', () => {
+  it('is read as not chosen, written as the world file names it, left out again when off, and refuses what it does not know', async () => {
+    const directory = await world({ id: 'w', name: 'W', description: 'd' })
+    expect((await readWorldInfo(directory)).musicDirection).toEqual({})
+    const edited = await editWorldInfo(directory, { musicDirection: { mode: 'mixed', style: 'lute and fiddle', avoid: 'drums' } })
+    expect(edited.musicDirection).toEqual({ mode: 'mixed', style: 'lute and fiddle', avoid: 'drums' })
+    expect(JSON.parse(await readFile(join(directory, 'world.json'), 'utf8'))).toMatchObject({ id: 'w', music_direction: { mode: 'mixed', style: 'lute and fiddle', avoid: 'drums' } })
+    await editWorldInfo(directory, { musicDirection: { mode: 'off', style: '', avoid: '' } })
+    expect(JSON.parse(await readFile(join(directory, 'world.json'), 'utf8'))).not.toHaveProperty('music_direction')
+    expect(() => parseWorldInfoEdit({ musicDirection: { mode: 'loud' } })).toThrow(/one of off, authored, generated, mixed/)
+    expect(parseWorldInfoEdit({ musicDirection: { mode: 'mixed' } })).toEqual({ musicDirection: { mode: 'mixed' } })
+    expect(() => parseWorldInfoEdit({ musicDirection: { tempo: 3 } })).toThrow(/not part of a music direction/)
+  })
+
+  it('refuses a world file whose music direction is wrong, naming the field', async () => {
+    const { parseWorldFile } = await import('../../../src/host/worlds/world-file.ts')
+    const result = parseWorldFile(JSON.stringify({ id: 'w', name: 'W', music_direction: { mode: 'loud' } }))
+    expect(result.ok).toBe(false)
+  })
+})

@@ -17,7 +17,7 @@ These values configure the plugin for the whole DSH profile. Session settings be
 | `sync.configFile` | empty | Absolute path to the rclone configuration file, which must be outside `rootPath` |
 | `sync.passwordRef` | empty | DSH credential-store reference for an encrypted rclone configuration; empty uses `ROLEPLAY_SYNC_RCLONE_CONFIG_PASS` |
 | `sync.intervalMinutes` | `0` | Automatic-sync interval; 0 permits manual runs only |
-| `offload` | none | Models that cannot be loaded together, as `groups` (lists of the roles `main`, `embedding`, `reranker`, `decision`, `image`, `speech`) and `models` (the `route` and `model` name of each role except `main`, which is the chat's own model). Before a model of one role is used, the server unloads those of the roles it shares a group with. Empty never unloads anything |
+| `offload` | none | Models that cannot be loaded together, as `groups` (lists of the roles `main`, `embedding`, `reranker`, `decision`, `image`, `speech`, `music`) and `models` (the `route` and `model` name of each role except `main`, which is the chat's own model). Before a model of one role is used, the server unloads those of the roles it shares a group with. Empty never unloads anything |
 | `catalogueMaxBytes` | 256 MiB | Maximum downloaded-world size, checked both compressed and unpacked |
 | `catalogueTrashDays` | 30 | Days to keep files replaced by a catalogue update in `.trash/worlds/`; 0 keeps them indefinitely |
 | `imageCacheBytes` | 536870912 | Most space the WebP copies of pictures may take in `<root>/.cache/images/`; the least recently shown are removed first |
@@ -165,6 +165,13 @@ The modes and fallback rules are explained in [Optional capability integration](
 | `images.steps` | 0 | Sampling steps where the image service takes them; 0 leaves them to it |
 | `images.promptStyle` | `natural` | How picture prompts are written: `natural` sentences, `tags` (a tag list for models trained on tags), or `mixed` (the look as tags, the moment as sentences) |
 | `images.promptTokens` | 0 | Most tokens a tag list may hold, estimated; the least important tags go first; 0 = no limit, and sentences are never cut |
+| `music.mode` | `off` | `off`, `library` (play the pieces the world and story have) or `generate` (also make pieces when the mood calls for one) |
+| `music.when` | `auto` | When pieces are made: `auto` (between turns for a local music service, at any time for a remote one), `idle`, `anytime`, `manual` or `pregenerate` (the last two never make pieces by themselves) |
+| `music.perStory` / `music.seconds` | 12 / 60 | The most pieces a story makes itself (0 = no limit), and the length of a made piece in seconds (10 to 240) |
+| `music.minTurns` | 3 | The fewest turns between one change of music and the next |
+| `music.timeoutSeconds` | 150 | A piece not made within this time is dropped (30 to 1800) |
+| `music.lyrics` | `false` | Ask for pieces with words to sing, for services that take them |
+| `music.normalize` | `true` | Bring each piece made to a steady loudness; needs ffmpeg on the machine, otherwise pieces are kept as made |
 | `diagnostics.keepRuns` | `false` | Keep the latest 60 helper traces, including private character context, in the session folder |
 
 The UI shows current numeric bounds. Unknown fields are rejected. Provider-specific embedding request options are stored under `embedding.options`.

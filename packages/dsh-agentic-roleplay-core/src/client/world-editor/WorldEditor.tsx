@@ -8,6 +8,7 @@ import { RelationsPanel } from './RelationsPanel.tsx'
 import { LorePanel } from './LorePanel.tsx'
 import { PlotsPanel } from './PlotsPanel.tsx'
 import { PacksPanel } from './PacksPanel.tsx'
+import { MusicPanel } from './MusicPanel.tsx'
 import { CheckpointsPanel } from './CheckpointsPanel.tsx'
 import { TriggersPanel } from './TriggersPanel.tsx'
 import { HistoryPanel } from './HistoryPanel.tsx'
@@ -60,6 +61,7 @@ const SECTIONS = [
   { id: 'prompts', label: 'sectionPrompts', built: true, ownFiles: true },
   { id: 'interface', label: 'pk_title', built: true, ownFiles: true },
   { id: 'images', label: 'sectionImages', built: true, ownFiles: true },
+  { id: 'music', label: 'mu_title', built: true, ownFiles: true },
   { id: 'checkpoints', label: 'cp_title', built: true, ownFiles: true },
 ] as const satisfies readonly { id: string; label: WorldLocaleKey; built: boolean; ownFiles?: boolean; story?: boolean }[]
 
@@ -122,6 +124,7 @@ export function WorldEditor({ t, source, notEditable, only, warnNoPlayable = tru
         {section === 'variables' && source.worldId !== undefined && <VariablesPanel t={t} worldId={source.worldId} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
         {section === 'interface' && source.worldId !== undefined && <PacksPanel t={t} worldId={source.worldId} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
         {section === 'checkpoints' && source.worldId !== undefined && <CheckpointsPanel t={t} worldId={source.worldId} onRestored={refresh} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
+        {section === 'music' && source.worldId !== undefined && <MusicPanel t={t} worldId={source.worldId} actions={<Button variant="ghost" size="sm" icon={<IconRefresh />} onClick={refresh}>{t('editorRefresh')}</Button>} />}
         {section === 'images' && source.worldId !== undefined && <GalleryView t={galleryText} target={{ kind: 'worlds', id: source.worldId }} />}
         {section === 'characters' && (
           <CharactersPanel

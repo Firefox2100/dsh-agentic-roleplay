@@ -1,5 +1,5 @@
 ---
-title: Speech and images
+title: Speech, images and music
 ---
 
 ## Speech
@@ -42,6 +42,27 @@ The gallery shows 48 pictures at a time, newest first; **Show more** loads the n
 A story does not copy the pictures its world came with. It reads them from the world and keeps its own file only for a picture it makes, edits, shows in a scene or uploads. A picture the world has not described yet is described in the world, once for every story, and the story still has no copy of it. Changing a world picture afterwards therefore reaches stories that have not used it yet; a story keeps what it has made or changed. A branch shares the same world pictures.
 
 An uploaded picture can become searchable after a vision-capable model describes it. Without image understanding, it can still be stored and viewed, but semantic reuse has less information to work with.
+
+## Background music
+
+A story can play background music that follows the mood of the scene. It is off by default. Turn it on in **Chat settings > Music** (or in the start dialog's advanced settings) by choosing **Play stored pieces** or **Play stored pieces and make new ones**.
+
+Music comes from two places. A world carries its own pieces in `media/music/`: ones the author composed, ones they hold the rights to, or ones made with a music service. A story plays the world's pieces without copying them and keeps in its own `music/` folder only what it makes itself. Each piece has a title, a mood (`calm`, `tense chase`, `tavern`), a note and a loop flag.
+
+After a turn is delivered, a helper reads what the player read and decides whether the feeling of the scene has changed. It keeps the current piece, switches to one that exists, or asks for a new one when none fits. It never switches more often than **Turns between changes** allows, and it can only play pieces that exist. Nothing here ever holds up a turn.
+
+A world's author decides how the world's music is handled, in the **Music** section of the world editor (`music_direction` in `world.json`):
+
+- **No music**, or **Only what I bring**: stories of this world play the pieces the world has and never make any, whatever the story's own setting says.
+- **Stories make what they need**, or **Play what exists and make the rest**: a story may make pieces. The world's **sound** (instruments, era, production) and what to **avoid** are added to every request, so the pieces belong together.
+
+If background music is on for a story that generates, its world has no music and the author did not choose "only what I bring", five short pieces (calm, tense, sad, joyful, mysterious) are made in the background when the story starts, straight into the world, so that later stories have them too. The bundle ships no tracks.
+
+Pieces are made by the music service the AI providers plugin selects. **When** they are made is a setting: `auto` waits for a quiet moment between turns when the service runs on this machine, and makes pieces at any time when it runs elsewhere; `idle` and `anytime` force one or the other; `manual` and `pregenerate` never make anything by themselves, so you make pieces from the editor or the story's music page. A piece that takes longer than the time limit is dropped and the story goes on without it.
+
+In the chat, a strip above the input shows the switch, the mood now playing and a volume slider; it only appears for stories that have music. Browsers do not let a page play sound before a click, so click **Enable music** once per visit. Music fades between pieces, drops under spoken narration and comes back after it. The **Story music** page in the right sidebar lists the pieces the story can play, plays one now, deletes the story's own and makes another. Chrome and Chromium browsers are supported first; the DSH desktop app is Chromium-based.
+
+In the world editor, **Music** lists the pieces, plays them, lets you bring an mp3, ogg, wav, flac, webm, m4a or aac file (up to 40 MB), change a piece's mood, title, note and loop flag, delete it, or make one with the music service. The world authoring assistant can do the same and make a character's, place's or thing's reference picture; each change asks first. If ffmpeg is installed on the machine, a piece that is made is brought to a steady loudness (setting `music.normalize`) and the length of a brought file is read; without it pieces are kept as they are and a brought file shows no length. Music is instrumental only; the `music.lyrics` setting exists for services that take words and is off.
 
 ## Fitting the models in memory
 

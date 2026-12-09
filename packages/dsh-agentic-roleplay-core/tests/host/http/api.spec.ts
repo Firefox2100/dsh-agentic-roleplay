@@ -167,6 +167,7 @@ beforeEach(async () => {
 
   const worlds = new WorldCatalog(new Context(), { path: base } as RoleplayRoot)
   const handler = createApiHandler({
+    music: {} as never,
     catalogue: catalogue as never,
     speech: { voices: async () => [{ id: 'clara', name: 'Clara' }], speak: async () => ({ bytes: new Uint8Array([1, 2]), mediaType: 'audio/mpeg' }), synthesis: () => true, images: () => false, streaming: () => true },
     sync: {
@@ -256,8 +257,8 @@ beforeEach(async () => {
       uploadPreset: (worldId, file, name, language) => { importCalls.push(`preset ${worldId} ${file.length} ${name} ${language ?? '-'}`); if (importError !== undefined) return Promise.reject(importError); return Promise.resolve({ chatSessionId: `world-author-${worldId}`, preset: 'P', started: true }) },
     },
     worldFiles: {
-      info: (worldId) => Promise.resolve({ name: worldId, description: '', tags: [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, tools: {}, autonomy: false }),
-      editInfo: (worldId, edit) => { if (edit.timeZone === 'bad') return Promise.reject(new InvalidEditProblems(['time_zone is not a time zone'])); return Promise.resolve({ name: edit.name ?? worldId, description: '', tags: edit.tags ?? [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, tools: {}, autonomy: false }) },
+      info: (worldId) => Promise.resolve({ name: worldId, description: '', tags: [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, musicDirection: {}, tools: {}, autonomy: false }),
+      editInfo: (worldId, edit) => { if (edit.timeZone === 'bad') return Promise.reject(new InvalidEditProblems(['time_zone is not a time zone'])); return Promise.resolve({ name: edit.name ?? worldId, description: '', tags: edit.tags ?? [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, musicDirection: {}, tools: {}, autonomy: false }) },
       dice: () => Promise.resolve({ checks: [] }),
       editDice: (_world, dice) => (dice.checks.some(check => check.key === '') ? Promise.reject(new InvalidEditProblems(['checks[0].key is required'])) : Promise.resolve(dice)),
       commands: () => Promise.resolve({ commands: [] }),

@@ -32,7 +32,7 @@ import { readMetadata } from './host/storage/metadata.ts'
 import { COMMANDS_CODEC } from './host/storage/story-meta.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { PERSONA_SECTION, PROTOCOL_SECTION } from './host/orchestration/prompt.ts'
-import { roleplaySessionOf } from './shared/chat.ts'
+import { chatSessionId, roleplaySessionOf } from './shared/chat.ts'
 import { TurnTraces, sessionOfChat, tracerOf } from './host/observability/trace.ts'
 import { liveSettings } from './host/sessions/settings.ts'
 import { readProblems, recordProblem } from './host/sessions/problems.ts'
@@ -57,6 +57,7 @@ import { EmbeddingIndex, type Embedder } from './host/memory/embedding-index.ts'
 import { rerankMemories, type Reranker } from './host/memory/rerank-memories.ts'
 import { TurnEngine } from './host/orchestration/turn-engine.ts'
 import { ImageJobs } from './host/images/jobs.ts'
+import { MusicJobs, type MusicService } from './host/music/jobs.ts'
 import { guarded } from './host/residency/guard.ts'
 import { pictureReuse } from './host/images/reuse.ts'
 import type {} from './host/orchestration/service.ts'
@@ -191,20 +192,21 @@ export function apply(ctx: Context): void {
   silenceRuntimeContext(ctx)
   const rolls = new RollReplay(chat => stores(chat)?.settings().rewind.rolls ?? 'reroll')
   const turnTraces = new TurnTraces(() => tracerOf(ctx))
-  const toolDeps: ToolDeps = { engine, boundaries, stores, turnOf: currentTurn, roller: chat => rolls.roller(chat), delivered: (chat, output) => { turnTraces.output(chat, wordsOf(output.segments, segment => `${segment.name}: ${segment.text}`).join('\n\n')); const node = timelines.delivered(chat, output); if (node !== undefined) images.afterDelivery(chat, node, output); return node } }
+  const toolDeps: ToolDeps = { engine, boundaries, stores, turnOf: currentTurn, roller: chat => rolls.roller(chat), delivered: (chat, output) => { turnTraces.output(chat, wordsOf(output.segments, segment => `${segment.name}: ${segment.text}`).join('\n\n')); const node = timelines.delivered(chat, output); if (node !== undefined) { images.afterDelivery(chat, node, output); musicJobs?.afterDelivery(chat, output) } return node } }
   const [previewTool, ...tools] = [...createTools(toolDeps)].sort((a, b) => Number(b.name === PREVIEW_TOOL) - Number(a.name === PREVIEW_TOOL))
   for (const tool of tools) ctx.tools.register(tool)
   ctx.effect(() => { ctx.roleplayOrchestration.reflect = chat => engine.reflect(chat); ctx.roleplayOrchestration.plan = chat => engine.plan(chat); ctx.roleplayOrchestration.reflecting = chat => engine.reflecting(chat); ctx.roleplayOrchestration.playing = chat => engine.playing(chat); ctx.roleplayOrchestration.progressOf = chat => engine.progressOf(chat); ctx.roleplayOrchestration.recallPreview = (chat, request, signal) => engine.recallPreview(chat, request, signal); return () => { ctx.roleplayOrchestration.recallPreview = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.reflect = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.plan = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.reflecting = () => false; ctx.roleplayOrchestration.playing = () => false; ctx.roleplayOrchestration.progressOf = () => undefined } }, 'roleplay: reflection control')
   ctx.effect(() => { ctx.roleplayOrchestration.autonomy = async (chat, signal) => { const started = Date.now(); const run = await tickAutonomy({ engine, stores, boundaries, agentOf: id => ctx.agents.get(SessionId(id)), wall: Date.now, problem, decisions }, chat, signal); stores(chat)?.autonomy?.looked?.(run.outcome, Date.now()); const tracer = tracerOf(ctx); if (tracer !== undefined && (run.moved > 0 || run.outcome === 'wrote' || run.outcome === 'declined')) tracer.start({ name: 'autonomy look', kind: 'span', metadata: { outcome: run.outcome, moved: run.moved, seconds: (Date.now() - started) / 1000 }, trace: { name: 'autonomy look', sessionId: sessionOfChat(chat), tags: ['roleplay', 'autonomy'] } }).end({ output: run }); return run }; return () => { ctx.roleplayOrchestration.autonomy = () => Promise.resolve({ outcome: 'off', moved: 0 }) } }, 'roleplay: autonomy')
   ctx.effect(() => { ctx.roleplayOrchestration.settle = chat => engine.idle(chat); return () => { ctx.roleplayOrchestration.settle = () => Promise.resolve() } }, 'roleplay: settle records')
   let imageJobs: ImageJobs | undefined
+  let musicJobs: MusicJobs | undefined
   const timelines = new Timelines({
     state: ctx.roleplayState,
     sessionsDir,
     engine,
     agentOf: chat => Promise.resolve(ctx.agents.get(SessionId(chat))),
     keepSnapshots: id => liveSettings(sessionFolder(sessionsDir(), id), problem).rewind.keepSnapshots,
-    cancel: chat => imageJobs?.cancel(chat),
+    cancel: chat => { imageJobs?.cancel(chat); musicJobs?.cancel(chat) },
     problems: id => {
       try {
         return readProblems(ctx.roleplayState.openSession(sessionsDir(), id))
@@ -230,8 +232,19 @@ export function apply(ctx: Context): void {
     problem,
   })
   imageJobs = images
+  const music = new MusicJobs({
+    sessionsDir,
+    service: () => guarded(residency(), 'music', (ctx as Context & { get(name: 'musicGeneration'): MusicService | undefined }).get('musicGeneration'), ['generate']),
+    agentOf: chat => ctx.agents.get(SessionId(chat)),
+    settings: id => liveSettings(sessionFolder(sessionsDir(), id), problem),
+    // a piece made on this machine may unload the story's model, so it waits for the story's own work
+    beforeGeneration: async (chat, signal) => { if (residency()?.conflicts('music', 'main') === true) await Promise.race([engine.quiesce(chat), new Promise<void>(resolve => { signal.addEventListener('abort', () => { resolve() }, { once: true }) })]) },
+    turnOf: id => { const agent = ctx.agents.get(SessionId(chatSessionId(id))); return agent === undefined ? 0 : currentTurn(agent) },
+    problem,
+  })
+  musicJobs = music
   ctx.effect(() => {
-    ctx.roleplayOrchestration.halt = async (chat) => { images.cancel(chat); engine.stop(chat); await engine.quiesce(chat); engine.forget(chat) }
+    ctx.roleplayOrchestration.halt = async (chat) => { images.cancel(chat); music.cancel(chat); engine.stop(chat); await engine.quiesce(chat); engine.forget(chat) }
     ctx.roleplayOrchestration.quiesce = chat => engine.quiesce(chat)
     ctx.roleplayOrchestration.reindex = (chat) => { index.schedule(chat) }
     // The agent services this plugin depends on unload after it does, and a helper still starting then would wait for them forever.
@@ -240,11 +253,13 @@ export function apply(ctx: Context): void {
       ctx.roleplayOrchestration.quiesce = () => Promise.resolve()
       ctx.roleplayOrchestration.reindex = () => undefined
       images.cancelAll()
+      music.cancelAll()
       engine.stopAll()
       await engine.quiesceAll()
     }
   }, 'roleplay: halt')
   ctx.effect(() => { ctx.roleplayOrchestration.timelines = timelines; return () => { ctx.roleplayOrchestration.timelines = undefined } }, 'roleplay: timelines')
+  ctx.effect(() => { ctx.roleplayOrchestration.music = music; return () => { ctx.roleplayOrchestration.music = undefined } }, 'roleplay: music')
   ctx.effect(() => { ctx.roleplayOrchestration.images = images; return () => { ctx.roleplayOrchestration.images = undefined } }, 'roleplay: images')
   const diceLink = (chat: string): DiceLink | undefined => {
     const store = stores(chat)

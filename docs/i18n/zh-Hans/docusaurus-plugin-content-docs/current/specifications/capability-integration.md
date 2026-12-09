@@ -31,6 +31,8 @@ ctx.roleplayState.rankMemories(async ({ situation, candidates, signal }) => {
 
 两项服务都在使用时查找。DSH Voice Input 和 SenseVoice 需要与角色扮演套件分开安装，这样它们的精确版本可以与 DSH 保持一致。启用 API STT 后，其提供方与 SenseVoice 并列注册；禁用 API STT 只撤回该提供方。
 
+- 音乐生成：背景音乐使用可选的 `musicGeneration` 服务（`generate(prompt, { seconds, seed, bpm, key, lyrics })`，`capabilities()` 说明服务接受其中哪些参数、最长曲子的长度以及是否运行在远程）。角色扮演宿主在使用时查找它，类型在本地声明。一个不带工具的助手（`roleplay/music-director`）在每个回合交付后读玩家读到的内容，回答保持、换成已有曲子或新做一首；代码会拦住它的失误（绝不播放不存在的曲子，绝不制作被禁止的曲子，也不会在 `music.minTurns` 内换曲）。制作曲子走 `music` 驻留角色，服务与故事模型同组（或 `music.when` 为 `idle`）时会等聊天的后台工作结束，在 `music.timeoutSeconds` 处停止，且绝不让回合失败。曲子是带 `manifest.json` 的文件：世界的放在 `media/music/`，故事直接读取而不复制，故事自己的放在 `music/`。世界的 `music_direction` 决定故事能否制作曲子。
+
 - 图片生成使用可选、与提供方无关的图片服务，生成规范肖像和临时场景图。支持参考图的 OpenAI 兼容驱动在有参考图时调用编辑接口，否则调用生成接口。身份、存储、任务和界面行为见图片系统规范。
 
 ## 用决策模型做判断（`ctx.decisions`）
@@ -81,7 +83,7 @@ ctx.roleplayState.rankMemories(async ({ situation, candidates, signal }) => {
 
 ## 共用内存的模型
 
-可选的 `offload` 设置列出不能同时驻留内存的角色分组（`main`、`embedding`、`reranker`、`decision`、`image`、`speech`），以及除 `main` 外每个角色所在的位置（AI 提供方插件的一条语言模型路由和模型在那里的名称；`main` 是对话自己的模型）。使用某个角色的模型之前，角色扮演插件会通过 `ctx.aiModels`（使用时才查找；用到其 `status` 和 `unload` 操作，LocalAI 和 Ollama 路由提供）卸载同组的其他模型：`main` 在主持人和每个辅助智能体的步骤（`agent/pre-step`）之前，其余角色在调用 `ctx.embeddings`、`ctx.rerankers`、`ctx.decisions`、`ctx.imageGeneration` 和 `ctx.textToSpeech` 之前。这里不会加载任何模型：服务器在下次被请求时自行加载。某个角色在被卸载或被别的角色挤出之前，一直记为可能驻留，所以重复使用不产生调用；刚启动时所有角色都记为可能驻留，卸载前先用 `status` 检查。切换是串行的；某个模型正在被调用使用时不会被卸载（请求遇到正在关闭的模型会失败），切换会等这些调用结束。对无法报告状态的后端（LocalAI 上的 llama.cpp），`status` 检查可能失败，此时无论如何都会卸载。辅助智能体（角色、记录员、图像呈现者）各自发出自己的步骤，所以故事模型在它们的每一步之前也会先准备好。当图像和故事模型在同一组时，回合结束后自动生成的场景图会先等待该对话的后台工作完成。卸载失败只报告一次，不会中断回合。
+可选的 `offload` 设置列出不能同时驻留内存的角色分组（`main`、`embedding`、`reranker`、`decision`、`image`、`speech`、`music`），以及除 `main` 外每个角色所在的位置（AI 提供方插件的一条语言模型路由和模型在那里的名称；`main` 是对话自己的模型）。使用某个角色的模型之前，角色扮演插件会通过 `ctx.aiModels`（使用时才查找；用到其 `status` 和 `unload` 操作，LocalAI 和 Ollama 路由提供）卸载同组的其他模型：`main` 在主持人和每个辅助智能体的步骤（`agent/pre-step`）之前，其余角色在调用 `ctx.embeddings`、`ctx.rerankers`、`ctx.decisions`、`ctx.imageGeneration` 和 `ctx.textToSpeech` 之前。这里不会加载任何模型：服务器在下次被请求时自行加载。某个角色在被卸载或被别的角色挤出之前，一直记为可能驻留，所以重复使用不产生调用；刚启动时所有角色都记为可能驻留，卸载前先用 `status` 检查。切换是串行的；某个模型正在被调用使用时不会被卸载（请求遇到正在关闭的模型会失败），切换会等这些调用结束。对无法报告状态的后端（LocalAI 上的 llama.cpp），`status` 检查可能失败，此时无论如何都会卸载。辅助智能体（角色、记录员、图像呈现者）各自发出自己的步骤，所以故事模型在它们的每一步之前也会先准备好。当图像和故事模型在同一组时，回合结束后自动生成的场景图会先等待该对话的后台工作完成。卸载失败只报告一次，不会中断回合。
 
 ## 共享繁忙资源
 

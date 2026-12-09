@@ -1,5 +1,5 @@
 /** The kinds of model a story uses that may have to share one machine's memory. `main` is whatever model the chat itself is set to. */
-export const OFFLOAD_ROLES = ['main', 'embedding', 'reranker', 'decision', 'image', 'speech'] as const
+export const OFFLOAD_ROLES = ['main', 'embedding', 'reranker', 'decision', 'image', 'speech', 'music'] as const
 export type OffloadRole = (typeof OFFLOAD_ROLES)[number]
 
 /** Where a model is served: the language model route on its server, and the model's name there. */

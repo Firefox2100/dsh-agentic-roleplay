@@ -4,6 +4,7 @@ import type { Boundaries } from './boundaries.ts'
 import { defaultBoundaries } from './defaults.ts'
 import type { Timelines } from '../timeline/service.ts'
 import type { ImageJobs } from '../images/jobs.ts'
+import type { MusicJobs } from '../music/jobs.ts'
 import { MasterRecovery } from './recovery.ts'
 import type { ModelResidency } from '../residency/residency.ts'
 import type { RecallPreview, RecallPreviewRequest } from '../../shared/recall-preview.ts'
@@ -67,6 +68,9 @@ export class RoleplayOrchestration extends Service {
 
   /** Background scene illustration jobs; there while the orchestration is mounted. */
   images: ImageJobs | undefined
+
+  /** Background music jobs; there while the orchestration is mounted. */
+  music: MusicJobs | undefined
 
   constructor(ctx: Context) {
     super(ctx, 'roleplayOrchestration')

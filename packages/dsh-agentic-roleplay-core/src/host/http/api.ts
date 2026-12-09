@@ -48,6 +48,8 @@ import { FRAME_FILES, PACK_FILES, interfaceRoutes, sendPackFile, type InterfaceA
 import type { DraftAction, DraftStatus } from '../import/draft.ts'
 import type { Routes } from './routes/shared.ts'
 import { speechRoutes } from './routes/speech.ts'
+import { musicRoutes } from './routes/music.ts'
+import type { MusicApi } from '../music/api.ts'
 import { worldsRoutes } from './routes/worlds.ts'
 import { catalogueRoutes } from './routes/catalogue.ts'
 import { importsRoutes } from './routes/imports.ts'
@@ -299,6 +301,7 @@ export interface ApiDeps {
   /** Whether any unit is locked. */
   anyLocked?(): boolean
   connection: ApiConnection
+  music: MusicApi
   speech: { voices(): Promise<TtsVoice[]>; speak(parts: SpeechPart[]): Promise<SpeechAudio>; streaming(): boolean; synthesis(): boolean; images(): boolean }
 }
 
@@ -307,6 +310,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
   const { packs, presets, lorebooks, sync, locked, anyLocked, connection } = deps
   const routes: Routes = {
     ...speechRoutes(deps),
+    ...musicRoutes(deps),
     ...worldsRoutes(deps),
     ...catalogueRoutes(deps),
     ...importsRoutes(deps),

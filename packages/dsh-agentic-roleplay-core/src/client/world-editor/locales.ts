@@ -4,6 +4,7 @@ import { dictionaries as toolSwitchDictionaries, type ToolSwitchKey } from '../w
 import { dictionaries as workflowPickerDictionaries, type WorkflowPickerKey } from '../widgets/workflow-picker/locales.ts'
 import { dictionaries as galleryDictionaries, type GalleryLocaleKey } from '../widgets/gallery-view/locales.ts'
 import { dictionaries as diceDictionaries, type DiceLocaleKey } from './dice-locales.ts'
+import { dictionaries as musicDictionaries, type MusicEditorKey } from './music-locales.ts'
 import { dictionaries as packsDictionaries, type PacksLocaleKey } from './packs-locales.ts'
 import { dictionaries as checkpointsDictionaries, type CheckpointsLocaleKey } from './checkpoints-locales.ts'
 import { dictionaries as openingDictionaries, type OpeningLocaleKey } from './opening-locales.ts'
@@ -297,8 +298,8 @@ const own: Dictionaries<OwnKey> = {
   },
 }
 
-export type WorldLocaleKey = OwnKey | SamplingFieldsKey | ToolSwitchKey | WorkflowPickerKey | `dice_${DiceLocaleKey}` | `gallery_${GalleryLocaleKey}` | `trig_${TriggersLocaleKey}` | `cl_${ClaimsLocaleKey}` | `hi_${HistoryLocaleKey}` | `pk_${PacksLocaleKey}` | `cp_${CheckpointsLocaleKey}` | `sq_${QuestionsLocaleKey}` | `op_${OpeningLocaleKey}`
+export type WorldLocaleKey = OwnKey | SamplingFieldsKey | ToolSwitchKey | WorkflowPickerKey | `dice_${DiceLocaleKey}` | `gallery_${GalleryLocaleKey}` | `trig_${TriggersLocaleKey}` | `cl_${ClaimsLocaleKey}` | `hi_${HistoryLocaleKey}` | `pk_${PacksLocaleKey}` | `mu_${MusicEditorKey}` | `cp_${CheckpointsLocaleKey}` | `sq_${QuestionsLocaleKey}` | `op_${OpeningLocaleKey}`
 
-const withOpening: Dictionaries<Exclude<WorldLocaleKey, `op_${OpeningLocaleKey}`>> = withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(own, prefixed(galleryDictionaries, 'gallery_')), prefixed(triggersDictionaries, 'trig_')), prefixed(claimsDictionaries, 'cl_')), prefixed(historyDictionaries, 'hi_')), prefixed(packsDictionaries, 'pk_')), prefixed(checkpointsDictionaries, 'cp_')), prefixed(questionsDictionaries, 'sq_')), toolSwitchDictionaries), prefixed(diceDictionaries, 'dice_')), withDictionaries(samplingDictionaries, workflowPickerDictionaries))
+const withOpening: Dictionaries<Exclude<WorldLocaleKey, `op_${OpeningLocaleKey}`>> = withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(own, prefixed(galleryDictionaries, 'gallery_')), prefixed(triggersDictionaries, 'trig_')), prefixed(claimsDictionaries, 'cl_')), prefixed(historyDictionaries, 'hi_')), withDictionaries(prefixed(packsDictionaries, 'pk_'), prefixed(musicDictionaries, 'mu_'))), prefixed(checkpointsDictionaries, 'cp_')), prefixed(questionsDictionaries, 'sq_')), toolSwitchDictionaries), prefixed(diceDictionaries, 'dice_')), withDictionaries(samplingDictionaries, workflowPickerDictionaries))
 
 export const dictionaries: Dictionaries<WorldLocaleKey> = withDictionaries(withOpening, prefixed(openingDictionaries, 'op_'))

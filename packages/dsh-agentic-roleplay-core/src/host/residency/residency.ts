@@ -26,7 +26,7 @@ export interface ResidencyDeps {
  * once), so a role used again and again costs nothing.
  */
 export class ModelResidency {
-  private possible = new Set<OffloadRole>(['main', 'embedding', 'reranker', 'decision', 'image', 'speech'])
+  private possible = new Set<OffloadRole>(['main', 'embedding', 'reranker', 'decision', 'image', 'speech', 'music'])
   private turn: Promise<void> = Promise.resolve()
   private reported = new Set<string>()
   private lastMain: ModelRef | undefined

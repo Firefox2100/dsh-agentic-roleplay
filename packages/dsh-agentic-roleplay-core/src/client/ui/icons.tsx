@@ -150,3 +150,12 @@ export function IconInfo({ size = 12, className }: IconProps) {
     </svg>
   )
 }
+
+/** 16px outline glyph. */
+export function IconMusic({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth={1} className={className} aria-hidden="true">
+      <path d="M6 11.5V3l7-1.5V10" stroke="currentColor" /><path d="M6 6l7-1.5" stroke="currentColor" /><circle cx="4.5" cy="11.5" r="1.5" stroke="currentColor" /><circle cx="11.5" cy="10" r="1.5" stroke="currentColor" />
+    </svg>
+  )
+}

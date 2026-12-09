@@ -17,7 +17,7 @@ title: 配置参考
 | `sync.configFile` | 空 | rclone 配置文件的绝对路径，必须位于 `rootPath` 之外 |
 | `sync.passwordRef` | 空 | 加密 rclone 配置所用的 DSH 凭据引用；留空使用 `ROLEPLAY_SYNC_RCLONE_CONFIG_PASS` |
 | `sync.intervalMinutes` | `0` | 自动同步间隔；0 表示只允许手动同步 |
-| `offload` | 无 | 不能同时加载的模型：`groups`（由 `main`、`embedding`、`reranker`、`decision`、`image`、`speech` 这些角色组成的列表）和 `models`（除 `main`（即对话自己的模型）外，各角色的 `route` 与 `model` 名称）。使用某个角色的模型之前，服务器会先卸载与它同组的其他角色的模型。留空则从不卸载 |
+| `offload` | 无 | 不能同时加载的模型：`groups`（由 `main`、`embedding`、`reranker`、`decision`、`image`、`speech`、`music` 这些角色组成的列表）和 `models`（除 `main`（即对话自己的模型）外，各角色的 `route` 与 `model` 名称）。使用某个角色的模型之前，服务器会先卸载与它同组的其他角色的模型。留空则从不卸载 |
 | `catalogueMaxBytes` | 256 MiB | 下载世界的大小上限，压缩包和解压结果分别检查 |
 | `autonomyTickSeconds` | 30 | 查看已打开[“我不在时故事继续”](../playing/settings)的故事的间隔（秒，最短 5）；0 表示从不查看 |
 | `catalogueTrashDays` | 30 | 目录更新替换的文件在 `.trash/worlds/` 中保留的天数；0 表示永久保留 |
@@ -165,6 +165,13 @@ title: 配置参考
 | `images.steps` | 0 | 图像服务接受时的采样步数；0 表示交给服务决定 |
 | `images.promptStyle` | `natural` | 图片提示词的写法：`natural` 句子，`tags`（给按标签训练的模型的标签列表），或 `mixed`（外观用标签、当前情景用句子） |
 | `images.promptTokens` | 0 | 标签列表最多容纳的估算 token 数，先舍弃最不重要的标签；0 表示不限，句子从不截断 |
+| `music.mode` | `off` | `off`、`library`（播放世界和故事已有的曲子）或 `generate`（气氛需要时也制作曲子） |
+| `music.when` | `auto` | 何时制作曲子：`auto`（本机音乐服务在回合之间，远程服务随时）、`idle`、`anytime`、`manual` 或 `pregenerate`（后两者从不自动制作） |
+| `music.perStory` / `music.seconds` | 12 / 60 | 一个故事自己最多制作的曲子数（0 为不限），以及所制作曲子的长度（秒，10 到 240） |
+| `music.minTurns` | 3 | 两次换曲之间至少隔几个回合 |
+| `music.timeoutSeconds` | 150 | 超过这个时间还没做好的曲子会被放弃（30 到 1800） |
+| `music.lyrics` | `false` | 向支持歌词的服务要求带歌词的曲子 |
+| `music.normalize` | `true` | 把制作出的每首曲子调到稳定的响度；需要本机安装 ffmpeg，否则保持原样 |
 | `diagnostics.keepRuns` | `false` | 在会话文件夹中保留最近 60 次辅助运行追踪，其中包含角色私密上下文 |
 
 界面会显示当前数值边界。未知字段会被拒绝。提供方专属的嵌入请求参数保存在 `embedding.options`。

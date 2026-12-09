@@ -36,6 +36,7 @@ worlds/<world folder>/
 | `cover_media_id` | string | 在 `media/manifest.jsonl` 中按 `id` 查找 `file`。文件必须位于世界内，格式为 png、jpg、jpeg、webp、gif 或 avif。缺失时显示占位图。 |
 | `lorebooks` | string[] | 可选，资料库中世界书的名称（字母、数字、`-`、`_`）。除非开始请求给出自己的列表（空列表表示不带任何世界书），该世界的会话以它们开始。资料库中没有该名称不会阻止开始，但会告知玩家。 |
 | `art_direction` | object | 可选，世界图片的外观：`style`、`setting`（时代、地点和文化，最多 300 个字符）、`negative`、`quality`、`portrait_size`、`wide_size`、`square_size`（`宽x高`，边长 64 到 4096，须为 8 的倍数）、`steps`（0 到 150）、`prompt_style`（`natural`、`tags`、`mixed`）和 `prompt_tokens`（0 到 1000）。故事开始时复制进它的 `images.*` 设置，优先级低于开始请求中的选择。未知字段和不可用的值会使文件无效。 |
+| `music_direction` | object | 可选，世界音乐的处理方式：`mode`（`off`、`authored`、`generated`、`mixed`）、`style`（最多 400 个字符）和 `avoid`（最多 300 个）。`authored` 表示故事只播放世界自带的曲子，从不制作。曲子是 `media/music/` 里的文件，带 `manifest.json` |
 | `sampling` | object | 可选，世界为其故事建议的采样设置：`master` 与 `characters`（温度，0 到 2）、`topP`、`topK`、`minP`、`frequencyPenalty`、`presencePenalty`、`repetitionPenalty`。故事开始时复制进它的设置，优先级低于预设自带的值和开始请求中的选择；需要精确的辅助者不会采用它。 |
 | `preset` | string | 可选，资料库中预设的名称（字母、数字、`-`、`_`）。除非开始请求选择其他预设或 `none`，该世界的会话以它开始。资料库中没有该名称不会阻止开始，但会告知玩家。 |
 | `narration_voice` | string | 旁白的提供方声音 ID。开始会话时复制，之后可按会话修改。 |

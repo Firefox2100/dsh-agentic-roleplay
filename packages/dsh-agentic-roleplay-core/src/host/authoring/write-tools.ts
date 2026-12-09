@@ -18,6 +18,7 @@ import { PACK_MUTATION_TOOLS } from './pack-tools.ts'
 import { PROMPT_MUTATION_TOOLS, PROSE_PROMPTS } from './prompt-tools.ts'
 import { IMAGE_MUTATION_TOOLS } from './image-tools.ts'
 import { WORKFLOW_MUTATION_TOOLS } from './workflow-tools.ts'
+import { MUSIC_MUTATION_TOOLS } from './music-tools.ts'
 import { updatePlot, updateTrigger, updateWorldFileEntry } from './partial.ts'
 import { changedFields, createdFields, plain, sizeOf, type Summary } from './approval-summary.ts'
 
@@ -29,7 +30,7 @@ const keyParameter = { type: 'string' as const, required: true as const, descrip
 /** The fields of `world.json` the assistant changes: what the world says about itself. The name, the preset, the lorebooks, the sampling and the tool switches are the person's choices and stay theirs. */
 export const WORLD_INFO_FIELDS = ['description', 'tags', 'rules', 'opening', 'openingParts', 'alternateOpenings', 'startQuestions', 'startingTime', 'timeZone', 'version', 'authorName', 'authorUrl'] as const
 
-export const AUTHORING_MUTATION_TOOLS = new Set(['import_preset', 'reshape_opening', 'edit_world_info', 'create_world_element', 'replace_world_element', 'update_world_element', 'delete_world_element', 'edit_world_relationship', 'replace_world_plots', 'update_world_plot', 'write_world_trigger', 'update_world_trigger', 'delete_world_trigger', 'write_world_file', 'update_world_file', ...PROMPT_MUTATION_TOOLS, ...PACK_MUTATION_TOOLS, ...IMAGE_MUTATION_TOOLS, ...WORKFLOW_MUTATION_TOOLS])
+export const AUTHORING_MUTATION_TOOLS = new Set(['import_preset', 'reshape_opening', 'edit_world_info', 'create_world_element', 'replace_world_element', 'update_world_element', 'delete_world_element', 'edit_world_relationship', 'replace_world_plots', 'update_world_plot', 'write_world_trigger', 'update_world_trigger', 'delete_world_trigger', 'write_world_file', 'update_world_file', ...PROMPT_MUTATION_TOOLS, ...PACK_MUTATION_TOOLS, ...IMAGE_MUTATION_TOOLS, ...WORKFLOW_MUTATION_TOOLS, ...MUSIC_MUTATION_TOOLS])
 
 function result(action: string, kind: string, key: string, state: Awaited<ReturnType<typeof readWorldEditor>>, extra: Record<string, unknown> = {}): unknown {
   return { action, kind, key, counts: { characters: state.characters.length, locations: state.places.length, items: state.things.length, factions: state.factions.length, lore: state.lore?.length ?? 0, plots: state.plots.length, relationships: state.relations.length }, ...extra }
@@ -315,6 +316,17 @@ export async function authoringApproval(exec: ToolExecution, next: () => Promise
       reason: `${describing ? 'have a model describe' : 'change what is said about'} the authored world's ${target}`,
       displayReason: { en: `${describing ? 'Have a model describe' : 'Change the description, tags or subjects of'} the ${target}?`, zh: `${describing ? '让模型描述' : '修改'}${target.replace('picture', '图片')}${describing ? '' : '的描述、标签或主体'}？` },
     }
+  }
+  if ((MUSIC_MUTATION_TOOLS as readonly string[]).includes(exec.name)) {
+    const label = String(args['mood'] ?? args['id'] ?? args['key'] ?? '')
+    const what: Record<string, { en: string; zh: string }> = {
+      generate_world_music: { en: `Make a piece of music “${label}” for the world (takes a minute or more)?`, zh: `为世界制作一首音乐“${label}”（需要一分钟或更久）？` },
+      tag_world_music: { en: `Change the words of the piece “${label}”?`, zh: `修改曲子“${label}”的文字说明？` },
+      delete_world_music: { en: `Delete the piece “${label}” and its file?`, zh: `删除曲子“${label}”及其文件？` },
+      set_world_music_direction: { en: 'Change how the world\'s music is handled?', zh: '修改世界音乐的处理方式？' },
+      generate_world_image: { en: `Make the picture of ${String(args['kind'])} “${label}”?`, zh: `为${String(args['kind'])}“${label}”生成图片？` },
+    }
+    return { kind: 'ask', reason: `${exec.name.replaceAll('_', ' ')} for the authored world`, displayReason: what[exec.name]! }
   }
   if (exec.name === 'choose_image_workflow') {
     const workflow = String(args['workflow'] ?? '')
