@@ -137,11 +137,10 @@ export class MusicJobs {
     const active = this.active.get(id)
     if (active !== undefined) { active.mood = choice.feeling }
     const made = await this.make({ chat, signal, limits: limitsOf(settings), mood: choice.feeling, style: choice.style, ...choice.bpm === undefined ? {} : { bpm: choice.bpm }, ...choice.key === undefined ? {} : { key: choice.key }, target: 'story', folder: storyMusicFolder(folder), soundStyle: world.style })
-    if (made === undefined) return
     await writeMusicState(folder, { lastChangeTurn: turn, current: { id: made, mood: choice.feeling, turn, source: 'story' } })
   }
 
-  private async make(job: { chat: string; signal: AbortSignal; limits: MakeLimits; mood: string; style: string; bpm?: number; key?: string; target: 'world' | 'story'; folder: string; soundStyle: string; title?: string }): Promise<string | undefined> {
+  private async make(job: { chat: string; signal: AbortSignal; limits: MakeLimits; mood: string; style: string; bpm?: number; key?: string; target: 'world' | 'story'; folder: string; soundStyle: string; title?: string }): Promise<string> {
     const service = this.deps.service()
     if (service === undefined) throw new Error('no music service is selected')
     if (job.limits.when === 'auto' ? !service.capabilities().remote : job.limits.when === 'idle') await this.deps.beforeGeneration(job.chat, job.signal)
@@ -179,7 +178,7 @@ export class MusicJobs {
     this.active.set(id, { target: request.target, mood: request.mood, startedAt: Date.now(), controller, promise })
     try {
       const made = await this.make({ chat: chatSessionId(id), signal: controller.signal, limits: limitsOf(settings), mood: request.mood, style: request.style, ...request.bpm === undefined ? {} : { bpm: request.bpm }, ...request.key === undefined ? {} : { key: request.key }, target: request.target, folder: target, soundStyle: world.style })
-      return made!
+      return made
     } catch (error) {
       this.fail(id, request.mood, messageOf(error))
       throw error
@@ -198,7 +197,7 @@ export class MusicJobs {
     try {
       const info = (await readWorldInfo(worldDirectory)).musicDirection
       const made = await this.make({ chat: key, signal: controller.signal, limits: { normalize: true, seconds: request.seconds ?? 60, timeoutSeconds: 300, when: 'anytime' }, mood: request.mood, style: request.style, ...request.bpm === undefined ? {} : { bpm: request.bpm }, ...request.key === undefined ? {} : { key: request.key }, target: 'world', folder: worldMusicFolder(worldDirectory), soundStyle: info.style ?? '', ...request.title === undefined ? {} : { title: request.title } })
-      return made!
+      return made
     } finally { this.active.delete(key) }
   }
 

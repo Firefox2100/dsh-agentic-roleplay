@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises'
 import { MAX_TRACK_BYTES } from '../../music/files.ts'
 import { MUSIC_SECONDS, parseTrackUpdate, type MusicTrackUpdate } from '../../../shared/music.ts'
 import { readBinaryBody, readJsonBody } from '../body.ts'
-import { sendError, sendJson } from '../respond.ts'
+import { HttpError, sendError, sendJson } from '../respond.ts'
 import type { ApiDeps } from '../api.ts'
 import type { Routes } from './shared.ts'
 
@@ -53,6 +53,7 @@ function requestOf(body: Record<string, unknown>): { mood: string; style: string
 }
 
 function failure(res: ServerResponse, error: unknown, status = 409): void {
+  if (error instanceof HttpError) return sendError(res, error.status, error.message)
   sendError(res, /there is no|no world|not found/i.test(error instanceof Error ? error.message : '') ? 404 : status, error instanceof Error ? error.message : String(error))
 }
 

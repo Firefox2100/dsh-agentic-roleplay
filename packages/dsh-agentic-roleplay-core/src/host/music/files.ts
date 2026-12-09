@@ -13,10 +13,6 @@ const MANIFEST = 'manifest.json'
 export const MAX_TRACK_BYTES = 40 * 1024 * 1024
 const EXTENSIONS: Record<string, string> = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/opus': 'opus' }
 export const extensionOfType = (mediaType: string): string | undefined => EXTENSIONS[mediaType]
-const MEDIA_TYPES = Object.fromEntries(Object.entries(EXTENSIONS).map(([type, extension]) => [extension, type]).reverse()) as Record<string, string>
-
-/** The media type a file name stands for, or nothing when it is not audio the browser plays. */
-export const mediaTypeOfName = (name: string): string | undefined => MEDIA_TYPES[name.split('.').pop()?.toLowerCase() ?? '']
 
 /** One folder at a time: two writers of one manifest would lose a track. */
 const chains = new Map<string, Promise<unknown>>()
@@ -42,7 +38,7 @@ async function writeManifest(folder: string, manifest: MusicManifest): Promise<v
   await atomicWriteJson(join(folder, MANIFEST), manifest, { createDirectory: true, indent: 2 })
 }
 
-const slug = (text: string): string => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+const slug = (text: string): string => text.toLowerCase().normalize('NFKD').split(/[^a-z0-9]+/).filter(word => word !== '').join('-').slice(0, 40)
 
 function freshId(taken: ReadonlySet<string>, title: string): string {
   const base = slug(title) || 'track'

@@ -24,6 +24,12 @@ describe('a music folder', () => {
     expect([...await readFile(join(folder, 'harbor-dawn.mp3'))]).toEqual([1, 2, 3, 4])
   })
 
+  it('names a file from the title without leading or doubled dashes, however many symbols the title holds, and falls back when nothing is left', async () => {
+    const folder = join(root, 'music')
+    const names = await Promise.all(['  --Sea & Shore!!  ', '日本語', 'a'.repeat(60), `${'-'.repeat(50)}x${'-'.repeat(50)}`].map(async title => (await addTrack(folder, bytes, { ...piece, title })).id))
+    expect(names).toEqual(['sea-shore', 'track', 'a'.repeat(40), 'x'])
+  })
+
   it('refuses audio a browser does not play, empty audio, an empty mood and a title that is too long, and leaves nothing behind', async () => {
     const folder = join(root, 'music')
     await expect(addTrack(folder, bytes, { ...piece, mediaType: 'audio/midi' })).rejects.toThrow(/not audio a browser plays/)

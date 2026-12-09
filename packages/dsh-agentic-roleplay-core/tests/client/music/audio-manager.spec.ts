@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { AudioManager, type AudioLike } from '../../../src/client/music/audio-manager.ts'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AudioManager, audioManager, type AudioLike } from '../../../src/client/music/audio-manager.ts'
 
 class Fake implements AudioLike {
   src = ''; loop = false; volume = 1; currentTime = 0; playing = false
@@ -10,7 +10,8 @@ class Fake implements AudioLike {
     this.playing = true; return Promise.resolve()
   }
   pause(): void { this.playing = false }
-  addEventListener(type: string, listener: () => void): void { if (type === 'ended') this.ended.push(listener) }
+  errored: (() => void)[] = []
+  addEventListener(type: string, listener: () => void): void { if (type === 'ended') this.ended.push(listener); else this.errored.push(listener) }
 }
 
 let elements: Fake[]
@@ -94,5 +95,65 @@ describe('the audio manager', () => {
     audio.disable()
     expect(elements.some(element => element.playing)).toBe(false)
     expect(audio.getSnapshot().enabled).toBe(false)
+  })
+
+  it('tells listeners of a change until they unsubscribe, and stops the piece when asked', async () => {
+    const audio = manager()
+    let heard = 0
+    const unsubscribe = audio.subscribe(() => { heard += 1 })
+    await audio.enable()
+    await audio.play('/a.mp3', true)
+    finish()
+    const before = heard
+    audio.stop()
+    expect([audio.getSnapshot().url, elements.some(element => element.playing), heard > before]).toEqual([undefined, false, true])
+    unsubscribe()
+    heard = 0
+    audio.setVolume(0.2)
+    expect(heard).toBe(0)
+  })
+
+  it('passes on a failure to play that is not a refusal of the browser', async () => {
+    const audio = manager()
+    await audio.enable()
+    elements.forEach(element => { element.play = () => Promise.reject(new Error('decode failed')) })
+    await expect(audio.play('/a.mp3', true)).rejects.toThrow('decode failed')
+  })
+
+  it('does not change the level under a fade in progress when speech starts', async () => {
+    const audio = manager()
+    await audio.enable()
+    await audio.play('/a.mp3', true)
+    audio.voice(true)
+    audio.voice(false)
+    audio.voice(true)
+    finish()
+    expect(elements.find(element => element.playing)?.volume).toBeCloseTo(0.125)
+  })
+
+  it('plays a spoken piece to its end with the music lowered, and reports one that cannot play', async () => {
+    const audio = manager()
+    await audio.enable()
+    await audio.play('/a.mp3', true)
+    finish()
+    const music = elements.find(element => element.playing)!
+    const spoken = audio.speak('/line.mp3')
+    const voice = elements[elements.length - 1]!
+    expect(voice.src).toBe('/line.mp3')
+    finish()
+    expect(music.volume).toBeCloseTo(0.125)
+    voice.ended.forEach(listener => { listener() })
+    await spoken
+    finish()
+    expect(music.volume).toBeCloseTo(0.5)
+    const failing = audio.speak('/bad.mp3')
+    elements[elements.length - 1]!.errored.forEach(listener => { listener() })
+    await expect(failing).rejects.toThrow('could not be played')
+  })
+
+  it('keeps one shared manager for the page', () => {
+    vi.stubGlobal('Audio', class extends Fake {})
+    expect(audioManager()).toBe(audioManager())
+    vi.unstubAllGlobals()
   })
 })
