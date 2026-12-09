@@ -98,11 +98,21 @@ describe('making music', () => {
   })
 
   it('makes the starter set into the world, once, only when the world has no music and may have it made', async () => {
+    const generate = service.generate
+    let release: (() => void) | undefined
+    const started = new Promise<void>(resolve => { release = resolve })
+    let requests = 0
+    service.generate = async (...args) => {
+      requests += 1
+      if (requests === 1) await started
+      return await generate(...args)
+    }
     const music = jobs()
     music.startStarter(chatSessionId(id))
     music.startStarter(chatSessionId(id))
     await vi.waitFor(async () => { expect((await music.status(id)).job).toMatchObject({ target: 'world' }) })
-    await vi.waitFor(async () => { expect((await readManifest(worldMusicFolder(world))).tracks).toHaveLength(5) })
+    release?.()
+    await vi.waitFor(async () => { expect((await readManifest(worldMusicFolder(world))).tracks).toHaveLength(5) }, { timeout: 15_000 })
     expect(calls).toHaveLength(5)
     music.startStarter(chatSessionId(id))
     await new Promise(resolve => setTimeout(resolve, 50))

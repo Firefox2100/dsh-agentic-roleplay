@@ -227,11 +227,11 @@ export class MusicJobs {
     if (world.directory === undefined || world.mode === 'off' || world.mode === 'authored' || this.starters.has(world.directory)) return
     const service = this.deps.service()
     if (service === undefined) return
-    const folderOfWorld = worldMusicFolder(world.directory)
-    if ((await storyTracks(folder)).some(track => track.source === 'world')) return
     this.starters.add(world.directory)
-    const controller = new AbortController()
     try {
+      const folderOfWorld = worldMusicFolder(world.directory)
+      if ((await storyTracks(folder)).some(track => track.source === 'world')) return
+      const controller = new AbortController()
       for (const mood of STARTER_MOODS) {
         try {
           await this.make({ chat, signal: controller.signal, limits: limitsOf(settings), mood, style: `${mood}, instrumental background music, ambient, looping`, target: 'world', folder: folderOfWorld, soundStyle: world.style })
