@@ -1,0 +1,43 @@
+{
+  "id": "aside-off-zh",
+  "language": "zh",
+  "turns": [
+    {
+      "say": "我在一张桌边坐下，环顾屋里。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "aside",
+      "character": "tomas",
+      "say": "先跳出故事一下：你是谁，在这里做什么？",
+      "expect": [
+        {
+          "type": "aside-refused"
+        }
+      ]
+    },
+    {
+      "say": "我向托马斯要一杯茶。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "speaks",
+          "character": "tomas"
+        }
+      ]
+    }
+  ],
+  "expect": []
+}

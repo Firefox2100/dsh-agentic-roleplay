@@ -40,7 +40,7 @@ function failureText(t: Translate, failure: string | ActivityFailure): string {
 }
 /** Fresh input plus output, and beside it what came from the service's cache, or that the service does not say. */
 const tokenText = (t: Translate, tokens: TokenCount): string => {
-  const notes = [...tokens.cached > 0 ? [t('usageCached', { count: count(tokens.cached) })] : [], ...(tokens.unreported ?? 0) > 0 ? [t('usageUnreported')] : []]
+  const notes = [...tokens.cached > 0 ? [t('usageCached', { count: count(tokens.cached) })] : [], ...(tokens.unreported ?? 0) > 0 ? [t('usageUnreported')] : [], ...(tokens.unknown ?? 0) > 0 ? [t('usageUnknown', { count: tokens.unknown ?? 0 })] : []]
   return `${count(tokens.input + tokens.output)}${notes.length > 0 ? ` (${notes.join(', ')})` : ''}`
 }
 

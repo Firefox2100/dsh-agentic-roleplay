@@ -47,6 +47,8 @@ export interface AgentServices {
   persistence?: SessionPersistenceLike
   /** Stops the chat's live agent and lets go of its log, so the log can be written again; a chat nobody has loaded here is not affected. */
   unload?: (chat: string) => Promise<void>
+  /** Whether DSH holds the chat's agent in memory; a stored chat is loaded only when something is asked of it. */
+  live?: (chat: string) => boolean
   /** Runs a line the way the input box does when the chat's agent knows the command it starts; nothing when it is no command of that chat (or the chat is not loaded). */
   command?: (chat: string, line: string) => Promise<CommandOutcome | undefined>
 }
@@ -101,7 +103,7 @@ export function agentServicesOf(ctx: Context): () => AgentServices {
       const live = agents.get(SessionId(chat))
       return live === undefined ? undefined : await runCommandLine(ctx, live, line, new AbortController().signal)
     }
-    return { controller, registry, ...(persistence === undefined ? {} : { persistence }), ...(agents === undefined ? {} : { unload: unloader(ctx, agents) }), ...(command === undefined ? {} : { command }) }
+    return { controller, registry, ...(persistence === undefined ? {} : { persistence }), ...(agents === undefined ? {} : { unload: unloader(ctx, agents), live: (chat: string) => agents.get(SessionId(chat)) !== undefined }), ...(command === undefined ? {} : { command }) }
   }
 }
 
@@ -174,6 +176,17 @@ export class AgentSessions {
       await storeOpening(persistence, { id: wanted, cwd: project.path, agentPreset: AGENT_PRESET }, opening, events)
     }
     return await ensureAgentChat(services, { projectPath: project.path, projectTitle: PROJECT_TITLE, sessionId: wanted, agentPreset: AGENT_PRESET, title }, project)
+  }
+
+  /**
+   * Makes the chat exist and its agent live, for a caller that has to ask the story's characters while nobody has the chat open. DSH loads an agent when something
+   * addresses it; giving the chat its own title again is the cheapest such call and changes nothing the person can see.
+   */
+  async load(sessionId: string, title: string): Promise<string> {
+    const chat = await this.ensure(sessionId, title)
+    const services = this.services()
+    if (services.live?.(chat) === false) await services.controller.rename({ sessionId: chat, title })
+    return chat
   }
 
   /** Whether the chat of a session exists on this installation: in the project, or stored and waiting to be attached. */

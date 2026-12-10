@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { DoctorChat } from '../../shared/doctor-chat.ts'
 import { Button } from '../ui/Button.tsx'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { roleplaySessionOf } from '../../shared/chat.ts'
@@ -6,7 +7,7 @@ import { authoredWorldOf } from '../../shared/authoring-chat.ts'
 import { AuthoringSettingsView } from './AuthoringSettingsView.tsx'
 import type { SettingsPayload } from '../../shared/settings.ts'
 import css from './ChatSettingsView.module.css'
-import { NotRoleplayError, loadSettings, openDoctor, resetVectors, saveSettings, startPlan, startReflection } from './settings-api.ts'
+import { NotRoleplayError, loadDoctors, loadSettings, openDoctor, resetVectors, saveSettings, startPlan, startReflection } from './settings-api.ts'
 import { fromDrafts, problemsOf, toDrafts, type Drafts } from '../settings-form/fields.ts'
 import { useEmbeddingOptions } from '../settings-form/embedding-options.ts'
 import { DecisionsSection } from './DecisionsSection.tsx'
@@ -77,6 +78,14 @@ function RoleplaySettingsView({ t, sessionId, openChat }: ChatSettingsViewProps)
     return () => { abort.abort() }
   }, [session, options])
 
+  const [doctors, setDoctors] = useState<DoctorChat[]>([])
+  useEffect(() => {
+    if (session === undefined) return
+    const abort = new AbortController()
+    loadDoctors(session, abort.signal).then(setDoctors, () => { setDoctors([]) })
+    return () => { abort.abort() }
+  }, [session])
+
   if (load.status === 'loading') return <p className={css.message}>{t('loading')}</p>
   if (load.status === 'not-roleplay') return <p className={css.message}>{t('notRoleplay')}</p>
   if (load.status === 'failed') return <p className={css.message} role="alert">{t('loadFailed', { message: load.message })}</p>
@@ -116,11 +125,11 @@ function RoleplaySettingsView({ t, sessionId, openChat }: ChatSettingsViewProps)
     )
   }
 
-  const askDoctor = (): void => {
+  const askDoctor = (fresh = false): void => {
     if (session === undefined) return
     setError(undefined)
-    openDoctor(session, t('doctorChat'), t('language'), new AbortController().signal).then(
-      openChat,
+    openDoctor(session, t('doctorChat'), t('language'), new AbortController().signal, fresh).then(
+      (chat) => { openChat(chat); loadDoctors(session, new AbortController().signal).then(setDoctors, () => undefined) },
       (failure: unknown) => { setError(t('doctorFailed', { message: failure instanceof Error ? failure.message : String(failure) })) },
     )
   }
@@ -173,7 +182,21 @@ function RoleplaySettingsView({ t, sessionId, openChat }: ChatSettingsViewProps)
       <section className={css.activity} data-testid="roleplay-doctor">
         <strong>{t('doctorTitle')}</strong>
         <p className={css.description}>{t('doctorHelp')}</p>
-        <div><Button variant="ghost" size="sm" onClick={askDoctor}>{t('doctorOpen')}</Button></div>
+        <div>
+          <Button variant="ghost" size="sm" onClick={() => { askDoctor() }}>{t('doctorOpen')}</Button>
+          <Button variant="ghost" size="sm" onClick={() => { askDoctor(true) }}>{t('doctorNew')}</Button>
+        </div>
+        {doctors.length > 1 && (
+          <div>
+            <p className={css.description}>{t('doctorEarlier')}</p>
+            {doctors.filter(chat => !chat.current).map(chat => (
+              <div key={chat.chatSessionId}>
+                <span>{chat.title === '' ? t('doctorChat') : chat.title}{chat.createdAt === '' ? '' : ` · ${new Date(chat.createdAt).toLocaleString()}`}</span>
+                <Button variant="ghost" size="sm" onClick={() => { openChat(chat.chatSessionId) }}>{t('doctorOpenEarlier')}</Button>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
       <VectorsSection t={t} status={payload.vectors} disabled={saving} onReset={reset} />
       <InterventionList t={t} entries={payload.interventions} />

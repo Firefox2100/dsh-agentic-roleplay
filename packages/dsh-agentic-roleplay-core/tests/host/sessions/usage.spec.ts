@@ -11,7 +11,8 @@ const answered = (usage?: { inputTokens: number; outputTokens: number; cacheRead
 describe('the tokens of a session', () => {
   it('are the sum of what the model service reported for the requests it answered', () => {
     const events = [{ type: 'turn/start' }, answered({ inputTokens: 100, outputTokens: 20, cacheReadTokens: 400 }), answered({ inputTokens: 50, outputTokens: 5 }), answered(), { type: 'turn/end' }]
-    expect(tokensOf(events)).toEqual({ input: 150, cached: 400, output: 25, unreported: 50 })
+    expect(tokensOf(events)).toEqual({ input: 150, cached: 400, output: 25, unreported: 50, unknown: 1 })
+    expect(tokensOf([answered(), answered()]).unknown).toBe(2)
     expect(tokensOf([])).toEqual({ input: 0, cached: 0, output: 0 })
   })
 

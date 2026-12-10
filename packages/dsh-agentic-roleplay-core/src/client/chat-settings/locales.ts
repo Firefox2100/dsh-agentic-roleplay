@@ -11,7 +11,7 @@ export type ChatSettingsLocaleKey =
   | WorkflowPickerKey
   | 'tab' | 'title' | 'description' | 'loading' | 'loadFailed' | 'notRoleplay'
   | 'authoringTitle' | 'authoringDescription' | 'authoringHideTitle' | 'authoringHideOff' | 'authoringHideOffHelp' | 'authoringHideCard' | 'authoringHideCardHelp' | 'authoringHidePhase' | 'authoringHidePhaseHelp' | 'authoringCacheNote' | 'authoringKeepTitle' | 'authoringKeepHelp'
-  | 'statsTitle' | 'statsHelp' | 'statsFailed' | 'statsTurns' | 'statsWaited' | 'statsStoryTime' | 'statsMinutes' | 'statsHours' | 'statsDays' | 'statsScenes' | 'statsNarration' | 'statsVoice' | 'statsThreads' | 'statsRelationships' | 'statsBranches' | 'statsUsage' | 'briefCount' | 'briefOpening' | 'briefTokens' | 'causeOffStage' | 'activityTitle' | 'activityHelp' | 'activityRefresh' | 'activityEmpty' | 'activityWhen' | 'activityHelper' | 'activityModel' | 'activityTook' | 'activityCalls' | 'activityTokens' | 'usageTitle' | 'usageHelp' | 'usageTurn' | 'usageMaster' | 'usageHelpers' | 'usageRuns' | 'usageTotal' | 'usageCached' | 'usageUnreported' | 'usageMasterTime' | 'reqPrompt' | 'reqWait' | 'reqTook' | 'reqCutOff' | 'reqError' | 'reqCount' | 'usageEmpty' | 'activityResult' | 'activityOwnModel' | 'activityDone' | 'activityFailed' | 'runShow' | 'runHide' | 'runGone' | 'runFailed' | 'runPersona' | 'runPrompt' | 'runRefused' | 'runResult' | 'runNoResult'
+  | 'statsTitle' | 'statsHelp' | 'statsFailed' | 'statsTurns' | 'statsWaited' | 'statsStoryTime' | 'statsMinutes' | 'statsHours' | 'statsDays' | 'statsScenes' | 'statsNarration' | 'statsVoice' | 'statsThreads' | 'statsRelationships' | 'statsBranches' | 'statsUsage' | 'briefCount' | 'briefOpening' | 'briefTokens' | 'causeOffStage' | 'activityTitle' | 'activityHelp' | 'activityRefresh' | 'activityEmpty' | 'activityWhen' | 'activityHelper' | 'activityModel' | 'activityTook' | 'activityCalls' | 'activityTokens' | 'usageTitle' | 'usageHelp' | 'usageTurn' | 'usageMaster' | 'usageHelpers' | 'usageRuns' | 'usageTotal' | 'usageCached' | 'usageUnreported' | 'usageUnknown' | 'usageMasterTime' | 'reqPrompt' | 'reqWait' | 'reqTook' | 'reqCutOff' | 'reqError' | 'reqCount' | 'usageEmpty' | 'activityResult' | 'activityOwnModel' | 'activityDone' | 'activityFailed' | 'runShow' | 'runHide' | 'runGone' | 'runFailed' | 'runPersona' | 'runPrompt' | 'runRefused' | 'runResult' | 'runNoResult'
   | 'failureCancelled' | 'failureTimeout' | 'failureTokenLimit' | 'failureModelTokenLimit' | 'failureAnsweredInThinking' | 'failureResultRefused' | 'failureCallLimit' | 'failureCallLimitLast' | 'failureAgent' | 'failureNoResult' | 'failureUnexpected'
   | 'runRecalled' | 'whyCues' | 'whyIndex' | 'whyMeaning' | 'whyRerank' | 'whyMatters' | 'whyAge' | 'whyKept' | 'whyScore' | 'whyLinked' | 'whyLinkedPlace' | 'vectorsTitle' | 'vectorsUnavailable' | 'vectorsNone' | 'vectorsStored' | 'vectorsReset' | 'vectorsConfirm' | 'vectorsCancel' | 'vectorsHelp' | 'vectorsFailed' | 'reflectTitle' | 'reflectNone' | 'reflectLast' | 'reflectTurns' | 'reflectScene' | 'reflectManual' | 'reflectOutcome' | 'reflectNothing' | 'reflectRunning' | 'reflectNow' | 'reflectHelp' | 'reflectFailed' | 'reflectError' | 'planTitle' | 'planNow' | 'planHelp' | 'planFailed'
   | 'interventionsTitle' | 'interventionsHelp' | 'interventionsEmpty' | 'interventionTurn' | 'interventionKind' | 'interventionText' | 'interventionStatus' | 'interventionBeat' | 'interventionCue' | 'interventionWaiting' | 'interventionTaken' | 'interventionLapsed' | 'interventionWithdrawn'
@@ -21,7 +21,7 @@ export type ChatSettingsLocaleKey =
   | 'lorebookTitle' | 'lorebookHelp' | 'lorebookNone' | 'lorebookHeld' | 'lorebookRow' | 'lorebookRemove' | 'lorebookConfirmRemove' | 'lorebookChoose' | 'lorebookKeep' | 'lorebookBroken' | 'lorebookAdd' | 'lorebookAdded' | 'lorebookRemoved' | 'lorebookFailed' | 'lorebookLoadFailed'
   | 'foldersTitle' | 'foldersHelp' | 'foldersNone' | 'foldersRowRead' | 'foldersRowWrite' | 'foldersRemove' | 'foldersPath' | 'foldersAccess' | 'foldersRead' | 'foldersWrite' | 'foldersAdd' | 'foldersFailed' | 'foldersLoadFailed'
   | 'decisionsSiteLedger' | 'decisionsSiteLookups' | 'decisionsTitle' | 'decisionsHelp' | 'decisionsLoading' | 'decisionsAvailable' | 'decisionsUnavailable' | 'decisionsTableLabel' | 'decisionsSiteErrands' | 'decisionsSite' | 'decisionsMode' | 'decisionsRuns' | 'decisionsItems' | 'decisionsDecided' | 'decisionsEscalated' | 'decisionsFallbacks' | 'decisionsAgreement' | 'decisionsDecisionTime' | 'decisionsLlmTime' | 'decisionsSiteTriggers' | 'decisionsSiteReflection' | 'decisionsSiteSituation' | 'decisionsSiteAgency' | 'decisionsSiteRefusal' | 'decisionsSiteRules' | 'decisionsSiteSecrets' | 'decisionsSiteHooks' | 'decisionsSiteMessages' | 'decisionsSiteRepeats' | 'decisionsSiteVariables' | 'decisionsSiteReuse' | 'decisionsProblem' | 'decisionsSamples' | 'decisionsSample' | 'decisionsYes' | 'decisionsNo' | 'decisionsSince' | 'decisionsRefresh' | 'decisionsRefreshing'
-  | 'language' | 'doctorTitle' | 'doctorHelp' | 'doctorOpen' | 'doctorChat' | 'doctorFailed'
+  | 'language' | 'doctorTitle' | 'doctorHelp' | 'doctorOpen' | 'doctorChat' | 'doctorFailed' | 'doctorNew' | 'doctorEarlier' | 'doctorOpenEarlier'
   | 'pendingRecords' | 'pendingConsolidation' | 'save' | 'saving' | 'saved' | 'saveFailed'
 
 type OwnKey = Exclude<ChatSettingsLocaleKey, SettingsFormKey | ToolSwitchKey | TraceKey | WorkflowPickerKey>
@@ -99,6 +99,7 @@ const base = {
     usageTotal: 'Total',
     usageCached: '{count} cached',
     usageUnreported: 'cache not reported',
+    usageUnknown: '{count} requests with no usage reported',
     usageMasterTime: 'Game master time',
     reqPrompt: 'prompt {count}',
     reqWait: 'first answer after {time}',
@@ -170,6 +171,9 @@ const base = {
     doctorTitle: 'Session doctor',
     doctorHelp: 'A separate chat where an assistant reads this story\'s records, looks for what does not fit and proposes fixes. Each change is shown to you for approval before it is made.',
     doctorOpen: 'Open the session doctor',
+    doctorNew: 'Start a new conversation',
+    doctorEarlier: 'Earlier conversations (kept):',
+    doctorOpenEarlier: 'Open',
     doctorChat: 'Session doctor',
     doctorFailed: 'Could not open the session doctor: {message}',
     reflectHelp: 'Each character with something new sorts it into what it believes: beliefs are merged, firmed up or let go, each resting on events it took in. It runs in the background; you can keep playing.',
@@ -318,6 +322,7 @@ const base = {
     usageTotal: '合计',
     usageCached: '缓存 {count}',
     usageUnreported: '服务未报告缓存',
+    usageUnknown: '{count} 个请求未报告用量',
     usageMasterTime: '游戏主持人用时',
     reqPrompt: '提示 {count}',
     reqWait: '{time} 后开始回答',
@@ -389,6 +394,9 @@ const base = {
     doctorTitle: '会话医生',
     doctorHelp: '一个独立的对话：助手会阅读这个故事的记录，找出对不上的地方并提出修复。每一处修改在执行前都会交给你批准。',
     doctorOpen: '打开会话医生',
+    doctorNew: '开始新的对话',
+    doctorEarlier: '之前的对话（已保留）：',
+    doctorOpenEarlier: '打开',
     doctorChat: '会话医生',
     doctorFailed: '无法打开会话医生：{message}',
     reflectHelp: '每个有新见闻的角色会把它们整理成自己的信念：合并、巩固或放下，每一条都要依据它接收到的事件。反思在后台进行，你可以继续游玩。',

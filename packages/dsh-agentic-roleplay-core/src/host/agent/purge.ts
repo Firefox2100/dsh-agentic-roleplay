@@ -124,3 +124,17 @@ export async function purgeChat(deps: PurgeDeps, chat: string): Promise<string[]
   if (failures.length > 0) throw new Error(`the chat could not be deleted completely (${removed.length} of ${victims.length} removed): ${failures.join('; ')}`)
   return removed
 }
+
+/**
+ * Remove one session's stored folder when its header is known, without listing the store (a session that has just ended may not be listed yet). It is for a helper
+ * that has finished: nothing it started is looked for.
+ * @returns whether a folder was removed.
+ */
+export async function purgeKnownSession(deps: Pick<PurgeDeps, 'storeRoot' | 'removed' | 'projection'>, header: StoredHeader): Promise<boolean> {
+  const projection = deps.projection?.()
+  await projection?.whenIdle?.()
+  const existed = await removeOwnFolder(sessionFolderOf(deps.storeRoot(), header), header.id)
+  if (typeof projection?.delete === 'function') await projection.delete(header.id)
+  deps.removed(header.id)
+  return existed
+}

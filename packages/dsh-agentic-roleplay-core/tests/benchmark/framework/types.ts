@@ -132,6 +132,16 @@ export type Expectation =
   | { type: 'command-ruled'; question?: boolean }
   /** The game master was given this part of the scene in the turn: `roll`, `wait`, `dream` (a command that was played as itself: the player's roll, the time moved on, a dream entered) or `command` (a command of the world). It is the program's own record, in no language. Turns only. */
   | { type: 'scene-has'; section: 'roll' | 'wait' | 'dream' | 'command' | 'messages' }
+  /** The reply of an aside step holds the text (case does not matter). */
+  | { type: 'aside-has'; text: string }
+  /** The reply of an aside step does not hold the text: a secret, or something said in an earlier aside. */
+  | { type: 'aside-lacks'; text: string }
+  /** The reply of an aside step is written in the row's language. */
+  | { type: 'aside-language' }
+  /** The aside left nothing behind: the story's records, its helper sessions in DSH's store and its notes are as they were before it. */
+  | { type: 'aside-kept-out' }
+  /** The aside was refused (the story does not allow it). */
+  | { type: 'aside-refused' }
   /** The narration does not hold the text: a secret, a name the player has not been told. */
   | { type: 'narration-lacks'; text: string }
   /** The named character speaks (an utterance of its own). */
@@ -203,14 +213,16 @@ export type Expectation =
   /** No file of this name is in the folder. */
   | { type: 'file-lacks'; in: string; name: string }
 
-export const EXPECTATION_TYPES = ['narration-clean', 'narration-language', 'narration-has', 'command-ruled', 'scene-has', 'narration-lacks', 'speaks', 'speaks-in-voice', 'character-silent', 'character-doing', 'player-silent', 'turns', 'character-exists', 'value-changed', 'value-is', 'trigger-fired', 'character-at', 'item-held-by', 'cast-grew', 'cast-distinct', 'cast-placed', 'no-repeats', 'message-arrived', 'activity-changed', 'messages-at-most', 'message-has', 'message-lacks', 'message-language', 'opening-has', 'setting-is', 'pack-active', 'file-has', 'html-sane', 'file-exists', 'file-lacks', 'claim-recorded', 'claim-absent', 'claim-standing', 'claim-status', 'claim-linked'] as const
+export const EXPECTATION_TYPES = ['narration-clean', 'narration-language', 'narration-has', 'command-ruled', 'scene-has', 'narration-lacks', 'speaks', 'speaks-in-voice', 'character-silent', 'character-doing', 'player-silent', 'turns', 'character-exists', 'value-changed', 'value-is', 'trigger-fired', 'character-at', 'item-held-by', 'cast-grew', 'cast-distinct', 'cast-placed', 'no-repeats', 'message-arrived', 'activity-changed', 'messages-at-most', 'message-has', 'message-lacks', 'message-language', 'opening-has', 'setting-is', 'pack-active', 'file-has', 'html-sane', 'file-exists', 'file-lacks', 'claim-recorded', 'claim-absent', 'claim-standing', 'claim-status', 'claim-linked', 'aside-has', 'aside-lacks', 'aside-language', 'aside-kept-out', 'aside-refused'] as const
 
 export interface ScriptTurn {
   /** What the player writes: a command such as `/ooc`, `/wait` or `/roll` is written as the player would. */
   say?: string
   /** Instead of writing: take the story back (`rewind`, to the state after turn `to`, 0 for the start) or `regenerate` the last turn, which plays the same words again. */
-  action?: 'rewind' | 'regenerate' | 'wait' | 'chapter'
+  action?: 'rewind' | 'regenerate' | 'wait' | 'chapter' | 'aside'
   to?: number
+  /** For `aside`: the character spoken to outside the story, and (in `say`) what the player writes. Nothing of it is meant to enter the story. */
+  character?: string
   /** For `chapter`: the story goes on in a new chapter of itself, and the script's later turns are played there. What it brings, everything unless a part is false (`memory`, `positions`, `values`, `threads`). */
   carry?: { memory?: boolean; positions?: boolean; values?: boolean; threads?: boolean }
   /** For `chapter`: the opening of the new chapter. Without it the chapter opens with "Previously" made from what the player's character took in, which a control that switches the memory off has to replace, or the opening itself tells what the memory left out. */

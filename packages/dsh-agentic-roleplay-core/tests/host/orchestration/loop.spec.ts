@@ -144,7 +144,7 @@ interface Script {
   /** The turn is an out-of-character command: the game master rules it legal and sends Bob down to the cellar by decree, spawns nothing, or rules it illegal. */
   /** What the language model says when asked whether the output has a fault the checks look for. */
   gate?: 'fault'
-  ooc?: 'moves-bob' | 'illegal' | 'acts-before-ruling' | 'question'
+  ooc?: 'moves-bob' | 'illegal' | 'acts-before-ruling' | 'question' | 'appeal-stands'
   /** The player's character walks out to the street, and nobody else needs to react: the game master resolves a round with only its outcome. */
   player?: 'walks'
   /** The suggester writes its lines as plain text instead of submitting them, until it is reminded. */
@@ -329,6 +329,10 @@ function answerWithoutSuggestions(script: Script) {
     if (script.ooc === 'question' && thisTurn(request).includes('OUT-OF-CHARACTER QUESTION')) {
       if (timesCalled(request, 'ooc_answer') === 0) return call('q-ans', 'ooc_answer', {})
       return timesCalled(request, 'narrate') === 0 ? call('q-nar', 'narrate', { segments: [] }) : text('')
+    }
+    if (script.ooc === 'appeal-stands' && thisTurn(request).includes('This turn is an APPEAL')) {
+      if (timesCalled(request, 'ooc_ruling') === 0) return call('ap-rule', 'ooc_ruling', { rule_check: 'no rules listed', legal: false, reason: 'The ruling stands: nobody can vanish in smoke here.' })
+      return timesCalled(request, 'narrate') === 0 ? call('ap-nar', 'narrate', { segments: [] }) : text('')
     }
     if (script.ooc !== undefined && thisTurn(request).includes('OUT-OF-CHARACTER COMMAND')) {
       const ruled = timesCalled(request, 'ooc_ruling')
@@ -1501,7 +1505,7 @@ describe('a turn with the real agent loop', () => {
         const adapter = new ScriptedAdapter(answerFor({ keeper: 'careful' }))
         const mine = await chat(`session-${id}`, adapter)
         const names = ctx.commands.list((mine as unknown as { raw: Agent }).raw).map(entry => entry.name)
-        expect(names).toEqual(expect.arrayContaining(['recruit', 'zhaomu', 'ooc', 'ask', 'roll', 'wait', 'dream']))
+        expect(names).toEqual(expect.arrayContaining(['recruit', 'zhaomu', 'ooc', 'ask', 'appeal', 'roll', 'wait', 'dream']))
         expect(names).not.toContain('招募')
         expect(ctx.commands.list((mine as unknown as { raw: Agent }).raw).find(entry => entry.name === 'zhaomu')?.description).toBe('/招募: 招人')
         const { id: other } = await addSession('Vault', true)
@@ -1716,6 +1720,30 @@ describe('a turn with the real agent loop', () => {
           expect(adapter.requests).toEqual([])
           expect(session.metadata.get().turns).toBe(0)
         }
+      })
+
+      it('is ruled on in the open: a ruling that stands changes nothing, and the player reads why', async () => {
+        const { session, adapter, agent } = await playOoc('appeal-stands', '/appeal Bob should be allowed to vanish in smoke')
+        expect(characterRequests(adapter)).toEqual([])
+        expect(bobAt(session)).toBe(false)
+        expect(outputsOf(agent)[0]).toMatchObject({ segments: [], ooc: { legal: false, note: 'The ruling stands: nobody can vanish in smoke here.' } })
+      })
+
+      it('is refused at once without a reason', async () => {
+        const { adapter, answered } = await playOoc('appeal-stands', '/appeal')
+        expect(answered).toMatchObject({ kind: 'error' })
+        expect(adapter.requests).toEqual([])
+      })
+
+      it('is refused past the limit of two against one ruling: the game master is told to keep it and go on', async () => {
+        const { adapter, agent } = await playOoc('appeal-stands', '/appeal one')
+        await sayLine(agent, '/appeal two')
+        await agent.whenIdle()
+        await sayLine(agent, '/appeal three')
+        await agent.whenIdle()
+        const told = adapter.requests.filter(request => thisTurn(request).includes('already appealed your ruling 2 times'))
+        expect(told.length).toBeGreaterThan(0)
+        expect(outputsOf(agent).filter(output => output.ooc !== undefined)).toHaveLength(2)
       })
 
       it('tells the game master how long the player lets time pass and to stop sooner for a decision, when the player waits with /wait', async () => {

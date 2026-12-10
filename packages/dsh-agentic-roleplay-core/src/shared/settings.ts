@@ -326,6 +326,12 @@ export interface ChatSettings {
     /** At most this many pictures in the whole story made without being asked; 0 is no limit. */
     perStory: number
   }
+  aside: {
+    /** Whether the player may step out of the story and talk with a character about it; nothing said there enters the story or is kept. */
+    enabled: boolean
+    /** What the character may speak from: `story` is what the player's character could know, `full` is the character's own knowledge, secrets included. */
+    awareness: 'story' | 'full'
+  }
   music: {
     /** Whether the story has background music: none, played from the pieces the world and the story already have, or also made when the mood calls for one. */
     mode: 'off' | 'library' | 'generate'
@@ -432,6 +438,7 @@ export const SETTINGS_SPEC = {
   pins: { own: text(MAX_OWN_PINS, '') },
   preview: { enabled: flag(true) },
   suggestions: { count: integer(0, 5, 3) },
+  aside: { enabled: flag(false), awareness: choice(['story', 'full'], 'story') },
   music: { mode: choice(['off', 'library', 'generate'], 'off'), when: choice(MUSIC_WHEN, 'auto'), perStory: integer(0, 200, 12), seconds: integer(MUSIC_SECONDS.min, MUSIC_SECONDS.max, 60), minTurns: integer(1, 50, 3), timeoutSeconds: integer(30, 1800, 150), lyrics: flag(false), normalize: flag(true) },
   images: { mode: choice(['off', 'manual', 'important', 'every-turn'], 'manual'), references: choice(['text-only', 'prefer-reference', 'require-reference'], 'prefer-reference'), reuse: flag(true), highRes: flag(false), perDay: integer(0, 1000, 0), interpret: flag(true), interpreterModel: text(200, ''), captioner: text(200, ''), style: text(ART_TEXT_MAX.style, ''), setting: text(ART_TEXT_MAX.setting, ''), negative: text(ART_TEXT_MAX.negative, ''), quality: text(ART_TEXT_MAX.quality, ''), portraitSize: text(9, ART_DIRECTION_DEFAULTS.portraitSize), wideSize: text(9, ART_DIRECTION_DEFAULTS.wideSize), squareSize: text(9, ART_DIRECTION_DEFAULTS.squareSize), steps: integer(0, MAX_STEPS, 0), promptStyle: choice(PROMPT_STYLES, 'natural'), promptTokens: integer(0, MAX_PROMPT_TOKENS, 0), workflow: text(64, ''), workflowParams: record(), perStory: integer(0, 100000, 0) },
   dice: { visibility: choice(['hidden', 'card'], 'card') },

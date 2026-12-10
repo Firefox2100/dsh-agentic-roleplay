@@ -14,7 +14,7 @@ import { ImportCardError } from '../../../src/host/import/card.ts'
 import { ImportNotFoundError } from '../../../src/host/import/store.ts'
 import type { ImportPreview } from '../../../src/shared/import-card.ts'
 import { InvalidEditProblems } from '../../../src/shared/world-state.ts'
-import { AgentUnavailableError, ReflectionRefusedError, SessionArchivedError, InvalidStartError, InvalidWorldError, SessionNotFoundError, WorldNotFoundError } from '../../../src/host/sessions/errors.ts'
+import { AgentUnavailableError, AsideFailedError, AsideRefusedError, ReflectionRefusedError, SessionArchivedError, InvalidStartError, InvalidWorldError, SessionNotFoundError, WorldNotFoundError } from '../../../src/host/sessions/errors.ts'
 import { CheckpointBusyError } from '../../../src/host/worlds/checkpoint-service.ts'
 import { CheckpointError, CheckpointNotFoundError } from '../../../src/host/worlds/checkpoints.ts'
 import { InvalidJournalError } from '../../../src/host/reference/journal.ts'
@@ -415,7 +415,10 @@ beforeEach(async () => {
         if (archiveError !== undefined) throw archiveError
         return { characters: [{ key: id, name: 'Clara', aliases: [], role: 'npc', tier: 'principal', kind: 'person', control: 'agent', summary: '', personality: '', background: '', appearance: '', speech: { style: '', examples: [] }, state: { publicState: '', innerState: '', activity: '' }, goals: [] }], places: [], things: [], factions: [], relations: [], plots: [] }
       },
-      doctor: (id, title, language) => { if (archiveError !== undefined) return Promise.reject(archiveError); archived.push(`doctor ${id} ${title} ${language}`); return Promise.resolve({ chatSessionId: `doctor-${id}` }) },
+      asideStatus: (id) => { if (archiveError !== undefined) throw archiveError; return { enabled: true, awareness: 'story', characters: [{ key: 'clara', name: id }] } },
+      aside: (id, request) => { if (archiveError !== undefined) return Promise.reject(archiveError); archived.push(`aside ${id} ${request.character} ${request.say} ${request.history.length}`); return Promise.resolve('hello') },
+      doctors: (id) => { if (archiveError !== undefined) throw archiveError; return [{ generation: 1, chatSessionId: `doctor-${id}`, title: 'Doctor', createdAt: '', current: true }] },
+      doctor: (id, title, language, fresh) => { if (archiveError !== undefined) return Promise.reject(archiveError); archived.push(`doctor ${id} ${title} ${language}${fresh ? ' fresh' : ''}`); return Promise.resolve({ chatSessionId: `doctor-${id}` }) },
       recallPreview: (id, request) => { if (archiveError !== undefined) return Promise.reject(archiveError); archived.push(`recall ${id} ${request.situation} ${request.character ?? ''}`); return Promise.resolve({ turn: 1, situation: request.situation, byMeaning: false, limit: 6, characters: [] }) },
       plan: (id) => { if (archiveError !== undefined) return Promise.reject(archiveError); archived.push(`plan ${id}`); return Promise.resolve() },
       reflect: (id) => { if (archiveError !== undefined) return Promise.reject(archiveError); archived.push(`reflect ${id}`); return Promise.resolve() },
@@ -1608,9 +1611,35 @@ describe('roleplay API', () => {
       expect(opened.status).toBe(200)
       expect(await opened.json()).toEqual({ chatSessionId: 'doctor-abc' })
       expect(archived).toEqual(['doctor abc Doctor zh'])
+      archived.length = 0
+      await post('abc', { title: 'Doctor', fresh: true })
+      expect(archived).toEqual(['doctor abc Doctor en fresh'])
+      const listed = await fetch(`${origin}/sessions/doctors?id=abc`)
+      expect(await listed.json()).toEqual({ chats: [{ generation: 1, chatSessionId: 'doctor-abc', title: 'Doctor', createdAt: '', current: true }] })
       expect((await post('abc', {})).status).toBe(400)
       archiveError = new SessionNotFoundError('no session "x"')
+      expect((await fetch(`${origin}/sessions/doctors?id=x`)).status).toBe(404)
       expect((await post('x', { title: 'Doctor' })).status).toBe(404)
+      archiveError = undefined
+    })
+  })
+
+  describe('talking with a character outside the story', () => {
+    it('is a POST that answers with the reply; a bad body is 400, a refusal 422, no reply 502, an unknown session 404', async () => {
+      const post = (id: string, body: unknown) => fetch(`${origin}/sessions/aside?id=${id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      archived.length = 0
+      const said = await post('abc', { character: 'clara', say: 'hi', history: [{ from: 'player', text: 'a' }, { from: 'character', text: 'b' }] })
+      expect(await said.json()).toEqual({ reply: 'hello' })
+      expect(archived).toEqual(['aside abc clara hi 2'])
+      expect(await (await fetch(`${origin}/sessions/aside?id=abc`)).json()).toEqual({ enabled: true, awareness: 'story', characters: [{ key: 'clara', name: 'abc' }] })
+      expect((await post('abc', { say: 'hi' })).status).toBe(400)
+      expect((await post('abc', { character: 'c', say: 'hi', history: [{ from: 'nobody', text: 'a' }] })).status).toBe(400)
+      archiveError = new AsideRefusedError('off')
+      expect((await post('abc', { character: 'c', say: 'hi' })).status).toBe(422)
+      archiveError = new AsideFailedError('the character did not answer')
+      expect((await post('abc', { character: 'c', say: 'hi' })).status).toBe(502)
+      archiveError = new SessionNotFoundError('no session "x"')
+      expect((await post('x', { character: 'c', say: 'hi' })).status).toBe(404)
       archiveError = undefined
     })
   })

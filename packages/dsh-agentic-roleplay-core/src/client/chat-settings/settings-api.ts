@@ -1,3 +1,4 @@
+import type { DoctorChat } from '../../shared/doctor-chat.ts'
 import type { RunDetail } from '../../shared/activity.ts'
 import type { DecisionsPayload } from '../../shared/decisions.ts'
 import type { InterfaceStatus, InterfaceSync } from '../../shared/interface-pack.ts'
@@ -60,11 +61,18 @@ export async function startPlan(id: string, signal: AbortSignal): Promise<void> 
 }
 
 /** Opens the session doctor chat of the story, made when it is first asked for. */
-export async function openDoctor(id: string, title: string, language: string, signal: AbortSignal): Promise<string> {
-  const response = await fetch(`${API_PREFIX}/sessions/doctor?id=${encodeURIComponent(id)}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, language }), signal })
+export async function openDoctor(id: string, title: string, language: string, signal: AbortSignal, fresh = false): Promise<string> {
+  const response = await fetch(`${API_PREFIX}/sessions/doctor?id=${encodeURIComponent(id)}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title, language, fresh }), signal })
   const body = await response.json().catch(() => undefined) as { message?: unknown; chatSessionId?: unknown } | undefined
   if (!response.ok || typeof body?.chatSessionId !== 'string') throw new Error(typeof body?.message === 'string' ? body.message : `${response.status} ${response.statusText}`.trim())
   return body.chatSessionId
+}
+
+/** The doctor's conversations of the story, oldest first. */
+export async function loadDoctors(id: string, signal: AbortSignal): Promise<DoctorChat[]> {
+  const response = await fetch(`${API_PREFIX}/sessions/doctors?id=${encodeURIComponent(id)}`, { credentials: 'same-origin', signal })
+  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`.trim())
+  return (await response.json() as { chats: DoctorChat[] }).chats
 }
 
 /** What a helper run was told and did; nothing when the run was not kept or has been dropped. */

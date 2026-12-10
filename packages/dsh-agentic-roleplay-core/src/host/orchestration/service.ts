@@ -7,6 +7,7 @@ import type { ImageJobs } from '../images/jobs.ts'
 import type { MusicJobs } from '../music/jobs.ts'
 import { MasterRecovery } from './recovery.ts'
 import type { ModelResidency } from '../residency/residency.ts'
+import type { AsideRequest, AsideStatus } from '../../shared/aside.ts'
 import type { RecallPreview, RecallPreviewRequest } from '../../shared/recall-preview.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -50,6 +51,15 @@ export class RoleplayOrchestration extends Service {
   playing: (chat: string) => boolean = () => false
   /** What the chat's turn is waiting for besides the game master's own writing; there while the orchestration is. */
   progressOf: (chat: string) => TurnProgress | undefined = () => undefined
+
+  /** Removes a finished helper's stored session; set by the host plugin, which knows DSH's store. The orchestration runs from the preset, in a module instance of its own, so it reaches the host through here. */
+  discardChild: (child: string, cwd: string | undefined, session: unknown) => Promise<unknown> = () => Promise.resolve()
+
+  /** One reply of a character to the player outside the story; nothing is recorded; there while the orchestration is. */
+  aside: (chat: string, request: AsideRequest, signal: AbortSignal) => Promise<string> = () => Promise.reject(new Error('the orchestration is not running'))
+
+  /** Whether talking with characters outside the story is on, and with whom; nothing for a chat that is not a story. */
+  asideStatus: (chat: string) => AsideStatus | undefined = () => undefined
 
   /** One look at a story that goes on while its player is away (the characters' days, and perhaps a message); there while the orchestration is. */
   autonomy: (chat: string, signal: AbortSignal) => Promise<{ outcome: string; moved: number; message?: string }> = () => Promise.resolve({ outcome: 'off', moved: 0 })

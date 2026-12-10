@@ -2,11 +2,11 @@ import type { Boundaries, CharacterRequest, TurnStore } from './boundaries.ts'
 import { knownRelationships } from './turn-rules.ts'
 import type { TurnOwner } from './turn-engine.ts'
 
-/** What the player's character is given to answer a question with: the same as a character is given to act, with the question as the moment. */
-export async function questionRequest(boundaries: Boundaries, store: TurnStore, owner: TurnOwner, question: string, signal: AbortSignal): Promise<CharacterRequest> {
+/** What the player's character (or, with `speaker`, that character) is given to answer a question with: the same as a character is given to act, with the question as the moment. */
+export async function questionRequest(boundaries: Boundaries, store: TurnStore, owner: TurnOwner, question: string, signal: AbortSignal, speaker?: string): Promise<CharacterRequest> {
   const cast = store.cast()
-  const member = cast.find(candidate => candidate.character.control === 'player')
-  if (member === undefined) throw new Error('there is no player\'s character to answer for')
+  const member = speaker === undefined ? cast.find(candidate => candidate.character.control === 'player') : cast.find(candidate => candidate.key === speaker)
+  if (member === undefined) throw new Error(speaker === undefined ? 'there is no player\'s character to answer for' : `there is no character "${speaker}" in this story`)
   const queryVector = await store.queryVector(question, signal)
   const memories = await boundaries.recaller.recall({ member, situation: question, turn: owner.turn, policy: store.settings().memory, ...(queryVector === undefined ? {} : { queryVector }) }, store.story, signal)
   const place = member.place === undefined ? undefined : store.place(member.place.location.id)

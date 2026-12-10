@@ -2,6 +2,7 @@ import { reportScores } from './langfuse-scores.ts'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { DatabaseSync } from 'node:sqlite'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { NarrationSegment } from '../../src/shared/narration.ts'
@@ -78,6 +79,29 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 
 /** Where DSH keeps the chat logs, to keep the game master's own record beside the trace. */
 const sessionsFolder = (): string => process.env['BENCH_DSH_SESSIONS'] ?? join(homedir(), '.dsh', 'sessions')
+
+/** What an aside must not change: the rows of the story's records, the sessions DSH stores for helpers and chats, and the notes beside the story. */
+async function footprint(rig: StoryRig, id: string): Promise<string> {
+  const database = new DatabaseSync(join(rig.root, 'sessions', id, 'session.sqlite'), { readOnly: true })
+  let records: string
+  try { records = ['events', 'perceptions', 'memories', 'summaries', 'story_threads'].map(table => `${table}=${String((database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n)}`).join(' ') } finally { database.close() }
+  const base = sessionsFolder()
+  const stored = existsSync(base) ? readdirSync(base).reduce((sum, folder) => sum + (existsSync(join(base, folder)) ? readdirSync(join(base, folder)).length : 0), 0) : 0
+  const notes = await rig.api<unknown[]>(`/sessions/notes?id=${id}`).then(list => list.length).catch(() => -1)
+  return `${records} stored=${stored} notes=${notes}`
+}
+
+/** The footprint once the story's background work (the keeper, suggestions) has stopped changing it. */
+async function settledFootprint(rig: StoryRig, id: string): Promise<string> {
+  let last = await footprint(rig, id)
+  for (let tries = 0; tries < 24; tries += 1) {
+    await sleep(5000)
+    const now = await footprint(rig, id)
+    if (now === last) return now
+    last = now
+  }
+  return last
+}
 
 function keepChatLog(chat: string, to: string): string | undefined {
   const base = sessionsFolder()
@@ -209,6 +233,24 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
         const snapshot = await snapshotOf(rig, story(), trace)
         steps.push({ segments: [], ...snapshot === undefined ? {} : { snapshot } })
         played.push({ say: `(wait ${turn.minutes} minutes)`, seconds: (turn.minutes ?? 1) * 60, segments: [] })
+        continue
+      }
+      if (turn.action === 'aside') {
+        const before = await settledFootprint(rig, story())
+        trace.event('request', { service: 'story', action: 'aside', character: turn.character, say: turn.say })
+        let aside: NonNullable<NonNullable<Observation['played']>[number]['aside']>
+        try {
+          const answered = await rig.api<{ reply: string }>(`/sessions/aside?id=${story()}`, { method: 'POST', body: JSON.stringify({ character: turn.character, say: said(turn.say ?? ''), history: [] }) })
+          await sleep(3000)
+          const after = await footprint(rig, story())
+          trace.event('response', { service: 'story', ms: Date.now() - sent, raw: answered.reply, before, after })
+          aside = { reply: answered.reply, kept: before === after }
+        } catch (error) {
+          aside = { refused: error instanceof Error ? error.message : String(error) }
+          trace.event('response', { service: 'story', ms: Date.now() - sent, refused: aside.refused })
+        }
+        steps.push({ segments: [], aside })
+        played.push({ say: `(aside to ${turn.character}) ${turn.say}`, seconds: Math.round((Date.now() - sent) / 1000), segments: [] })
         continue
       }
       if (turn.action === 'chapter') {

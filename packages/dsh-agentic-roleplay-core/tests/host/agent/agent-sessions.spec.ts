@@ -128,6 +128,18 @@ describe('AgentSessions', () => {
     ])
   })
 
+  it('loads the agent of a chat that exists but is not live, by giving the chat its own title again, and leaves a live one alone', async () => {
+    const { calls, services } = fakes(['session-abc'])
+    let live = false
+    services.live = () => live
+    const agent = new AgentSessions(() => services, () => '/data/roleplay')
+    await agent.load('abc', 'Night one')
+    expect(calls.filter(call => call[0] === 'rename')).toEqual([['rename', { sessionId: 'session-abc', title: 'Night one' }]])
+    live = true
+    await agent.load('abc', 'Night one')
+    expect(calls.filter(call => call[0] === 'rename')).toHaveLength(1)
+  })
+
   it('stores the opening of a new chat before the chat is created, so the chat starts from it', async () => {
     const { calls, services } = fakes()
     await new AgentSessions(() => services, () => '/data/roleplay').ensure('abc', 'Night one', [{ type: 'narration', text: 'The lanterns sway.' }])

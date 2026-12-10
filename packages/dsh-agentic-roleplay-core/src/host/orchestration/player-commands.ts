@@ -8,11 +8,30 @@ import type { CommandCall, CommandOutcome, CommandSpec } from '../commands/regis
 
 /** What the player's message of a turn asks for, beyond being the player's move. */
 export type PlayerCommand =
-  | { kind: 'ooc'; request: string; question: boolean }
+  | { kind: 'ooc'; request: string; question: boolean; appeal?: true }
   | { kind: 'dream'; who: string }
   | { kind: 'roll'; expression: string; reason: string }
   | { kind: 'wait'; minutes: number; reason: string }
   | { kind: 'world'; word: string }
+
+/** The most appeals one ruling of the game master may be put to: past it the player is asked to go on with the story. */
+export const MAX_APPEALS = 2
+
+/** How many appeals each chat has made against its latest ordinary turn: an ordinary turn starts the count again. Kept in memory: a restart only gives a few more. */
+export class AppealTally {
+  private readonly byChat = new Map<string, { against: number; count: number }>()
+
+  /** An ordinary turn began: what it rules is the thing an appeal now contests. */
+  ordinary(chat: string, turn: number): void { this.byChat.set(chat, { against: turn, count: 0 }) }
+
+  /** Counts an appeal, and says whether it may be made. */
+  appeal(chat: string): boolean {
+    const tally = this.byChat.get(chat) ?? { against: 0, count: 0 }
+    if (tally.count >= MAX_APPEALS) return false
+    this.byChat.set(chat, { ...tally, count: tally.count + 1 })
+    return true
+  }
+}
 
 /** The most commands waiting for their turn to start: a command is taken the moment its message begins a turn, so this is only a bound. */
 const MAX_WAITING = 200
@@ -50,7 +69,7 @@ function play(intents: PlayerIntents, agent: Agent, name: string, rawInput: stri
   return { kind: 'success' }
 }
 
-/** The commands every roleplay chat has: out-of-character commands and questions, dice, time and dreams; with pictures, a picture of the last turn. */
+/** The commands every roleplay chat has: out-of-character commands and questions, appeals, dice, time and dreams; with pictures, a picture of the last turn. */
 export function playerCommands(intents: PlayerIntents, picture?: (chat: string) => Promise<void>): CommandSpec[] {
   const ooc = (name: 'ooc' | 'ask', description: string): CommandSpec => ({
     name, description, hint: name === 'ooc' ? '<what to change in the story>' : '<what to ask>', recordInput: false,
@@ -63,6 +82,14 @@ export function playerCommands(intents: PlayerIntents, picture?: (chat: string) 
   return [
     ooc('ooc', 'Give the story an out-of-character instruction, outside what your character does'),
     ooc('ask', 'Ask the story a question out of character; nothing in the story changes'),
+    {
+      name: 'appeal', description: 'Appeal the game master\'s last ruling: it must uphold it with the rule behind it, clarify it, or correct it, in the open', hint: '<why you disagree>', recordInput: false,
+      handler: ({ agent, rawInput }) => {
+        const request = rawInput.trim()
+        if (request === '') return { kind: 'error', text: 'Say why you disagree: /appeal <why the ruling is wrong>' }
+        return play(intents, agent, 'appeal', rawInput, { kind: 'ooc', request, question: false, appeal: true })
+      },
+    },
     {
       name: 'roll', description: 'Roll dice as yourself: the result is told to the game master as a fact', hint: '<dice, for example 2d6+1> [why]', recordInput: false,
       handler: ({ agent, rawInput }) => {

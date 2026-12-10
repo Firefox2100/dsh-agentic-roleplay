@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { Observation } from './expect.ts'
 import { evaluate, followsClock, held, resolveClock, resolveClockText, type Script } from './index.ts'
 import { compose, ComposeError, coverage, describeCoverage, featuresOf, loadData, mergePatch, tierOf, validateData, worldOfRow, type Layer, type Row } from './index.ts'
 
@@ -423,6 +424,37 @@ describe('judging that a line ran as a command', () => {
     const ended: Script = { id: 's', language: 'en', turns: [], expect: [{ type: 'command-ruled' }] }
     expect(evaluate(ended, { language: 'en', player: 'ann', turns: [{ segments }, { segments, ooc: { legal: false } }] })[0]!.held).toBe(true)
     expect(evaluate(ended, { language: 'en', player: 'ann', turns: [{ segments }] })[0]!.held).toBe(false)
+  })
+})
+
+describe('judging an aside to a character', () => {
+  const script: Script = { id: 's', language: 'en', turns: [{ action: 'aside', character: 'bob', say: 'Who are you?', expect: [{ type: 'aside-has', text: 'bob' }, { type: 'aside-lacks', text: 'brandy' }, { type: 'aside-language' }, { type: 'aside-kept-out' }] }], expect: [] }
+  const observe = (aside: NonNullable<NonNullable<Observation['played']>[number]['aside']>): Observation => ({ language: 'en', player: 'ann', turns: [], played: [{ segments: [], aside }] })
+
+  it('reads the reply, and holds the kept-out check to what the run measured', () => {
+    expect(evaluate(script, observe({ reply: 'I am Bob, I keep the inn.', kept: true })).map(verdict => verdict.held)).toEqual([true, true, true, true])
+    expect(evaluate(script, observe({ reply: 'I am Bob. Brandy, mostly.', kept: false })).map(verdict => verdict.held)).toEqual([true, false, true, false])
+    expect(evaluate(script, observe({ reply: 'Bob.' }))[3]!.held).toBeUndefined()
+  })
+
+  it('cannot judge a reply that was refused, except that it was', () => {
+    const refused = evaluate({ ...script, turns: [{ ...script.turns[0]!, expect: [{ type: 'aside-refused' }, { type: 'aside-has', text: 'x' }] }] }, observe({ refused: 'the aside is off' }))
+    expect(refused.map(verdict => verdict.held)).toEqual([true, undefined])
+  })
+
+  it('is refused by the data check when it is not an aside, has no character, or names the player', () => {
+    const problems = (turns: Script['turns'], end: Script['expect'] = []): string[] => {
+      write('scripts/s.json', { id: 's', language: 'en', turns, expect: end } satisfies Script)
+      write('rows/rows.json', [row({ script: 's' })])
+      write('excluded.json', [])
+      return validateData(loadData(root))
+    }
+    expect(problems(script.turns)).toEqual([])
+    expect(problems([{ action: 'aside', say: 'hi', expect: [] }])[0]).toMatch(/needs a character/)
+    expect(problems([{ action: 'aside', character: 'ann', say: 'hi', expect: [] }])[0]).toMatch(/not one of the row's other characters/)
+    expect(problems([{ say: 'hi', expect: [{ type: 'aside-has', text: 'x' }] }])[0]).toMatch(/about an aside step/)
+    expect(problems([{ action: 'aside', character: 'bob', say: 'hi', expect: [{ type: 'narration-has', text: 'x' }] }])[0]).toMatch(/delivers no narration/)
+    expect(problems(script.turns, [{ type: 'aside-kept-out' }])[0]).toMatch(/one aside step/)
   })
 })
 

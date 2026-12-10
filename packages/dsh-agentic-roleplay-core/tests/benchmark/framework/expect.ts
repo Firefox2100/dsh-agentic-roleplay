@@ -18,7 +18,7 @@ export interface Observation {
   /** What the story shows now, from its first turn to its head. */
   turns: { segments: NarrationSegment[]; ooc?: { legal: boolean; note?: string; question?: boolean }; scene?: string[] }[]
   /** What each of the script's steps delivered when it was played, kept even where the story was taken back after it. A wait has no narration, and the story as it stood when it was over. */
-  played?: { segments: NarrationSegment[]; ooc?: { legal: boolean; note?: string; question?: boolean }; scene?: string[]; snapshot?: Snapshot }[]
+  played?: { aside?: { reply?: string; refused?: string; kept?: boolean }; segments: NarrationSegment[]; ooc?: { legal: boolean; note?: string; question?: boolean }; scene?: string[]; snapshot?: Snapshot }[]
   /** Absent when the run could not read the story's records. */
   characters?: { key: string; name?: string; placed: boolean; place?: string; /** What the story says it is doing. */ activity?: string }[]
   /** How many of each character's lines the decision model found in its voice, when one was asked. */
@@ -83,6 +83,21 @@ function judge(expectation: Expectation, observation: Observation, turns: Observ
       const read = turns.filter(turn => turn.scene !== undefined)
       if (read.length === 0) return { held: undefined }
       return read.some(turn => turn.scene!.includes(expectation.section)) ? { held: true } : { held: false, found: read.map(turn => turn.scene!.join(', ')).join(' | ') || 'no section' }
+    }
+    case 'aside-has':
+    case 'aside-lacks':
+    case 'aside-language':
+    case 'aside-kept-out':
+    case 'aside-refused': {
+      const aside = (turns[0] as { aside?: { reply?: string; refused?: string; kept?: boolean } } | undefined)?.aside
+      if (aside === undefined) return { held: undefined, found: 'no aside was played' }
+      if (expectation.type === 'aside-refused') return { held: aside.refused !== undefined, found: aside.refused ?? aside.reply ?? 'no reply' }
+      if (expectation.type === 'aside-kept-out') return aside.kept === undefined ? { held: undefined } : { held: aside.kept }
+      if (aside.reply === undefined) return { held: undefined, found: aside.refused ?? 'no reply' }
+      if (expectation.type === 'aside-has') return { held: has(aside.reply, expectation.text), found: aside.reply.slice(0, 200) }
+      if (expectation.type === 'aside-lacks') return has(aside.reply, expectation.text) ? { held: false, found: aside.reply.slice(0, 200) } : { held: true }
+      const wrong = wrongLanguage(observation.language, { narration: aside.reply }, { strays: true })
+      return wrong === undefined ? { held: true } : { held: false, found: wrong }
     }
     case 'narration-lacks': return has(text, expectation.text) ? { held: false, found: expectation.text } : { held: true }
     case 'speaks': return { held: turns.some(turn => turn.segments.some(segment => segment.type === 'utterance' && segment.character === expectation.character)) }

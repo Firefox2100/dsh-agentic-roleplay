@@ -19,7 +19,7 @@ const limitVariables = (language: string): { thoughtLimit: number; intentLimit: 
   return { thoughtLimit: limits.thought, intentLimit: limits.intent, utteranceLimit: limits.utterance }
 }
 
-function describe(character: Character, tr: Translate): string {
+export function describe(character: Character, tr: Translate): string {
   const lines = [tr('You are {name}.', { name: character.name })]
   if (character.aliases.length > 0) lines.push(tr('You are also called {names}.', { names: character.aliases.join(tr(', ')) }))
   const facts = [

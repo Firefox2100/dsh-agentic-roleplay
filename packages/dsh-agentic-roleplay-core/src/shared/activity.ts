@@ -31,7 +31,7 @@ export interface ActivityEntry {
   /** The turn it worked for: the one the game master had begun when it ended. */
   turn?: number
   /** The tokens the model service reported for its requests, when it reported any. */
-  tokens?: { input: number; cached: number; output: number; unreported?: number }
+  tokens?: { input: number; cached: number; output: number; unreported?: number; unknown?: number }
   /** Each request the run made: the size of its prompt, how long the model took to start answering and how it stopped. */
   requests?: RequestStat[]
   /** The parts of the brief it was given, as the brief divides itself, with their estimated sizes. */

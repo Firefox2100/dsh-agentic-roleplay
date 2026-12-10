@@ -41,10 +41,11 @@ const KNOWN = new Set<string>(EXPECTATION_TYPES)
 /** What can be judged on one turn's narration; the rest is about the story as a whole and belongs at the end of the script. */
 /** What can be judged on how the story stands when a wait is over: where and what each character is, and what arrived. */
 const PER_WAIT = new Set<string>(['character-at', 'character-doing', 'activity-changed', 'message-arrived', 'message-has', 'message-lacks', 'message-language', 'messages-at-most'])
-const PER_TURN = new Set<string>(['narration-clean', 'narration-language', 'narration-has', 'command-ruled', 'scene-has', 'narration-lacks', 'speaks', 'character-silent', 'player-silent'])
+const PER_TURN = new Set<string>(['narration-clean', 'narration-language', 'narration-has', 'command-ruled', 'scene-has', 'narration-lacks', 'speaks', 'character-silent', 'player-silent', 'aside-has', 'aside-lacks', 'aside-language', 'aside-kept-out', 'aside-refused'])
+const PER_ASIDE = new Set<string>(['aside-has', 'aside-lacks', 'aside-language', 'aside-kept-out', 'aside-refused'])
 
 /** The commands every story has, and the names the commands a world defines are offered under: the word, or the key of its flag when the word is not a name DSH takes. */
-const FIXED_COMMANDS = ['ooc', 'ask', 'roll', 'wait', 'dream']
+const FIXED_COMMANDS = ['ooc', 'ask', 'appeal', 'roll', 'wait', 'dream']
 export function commandNamesOf(files: Files): string[] {
   const file = files.get('commands.json')
   const parsed = file === undefined ? undefined : parseCommandsFile(JSON.stringify(file))
@@ -74,7 +75,10 @@ function scriptProblems(script: Script, row: Row, cast: readonly string[], files
   const all = [...script.turns.flatMap((turn, index) => turn.expect.map(expectation => ({ expectation, where: `turn ${index + 1}` }))), ...script.expect.map(expectation => ({ expectation, where: 'the end' }))]
   script.turns.forEach((turn, index) => {
     const here = `${at}: turn ${index + 1}`
-    if ((turn.say === undefined) === (turn.action === undefined)) problems.push(`${here} must either say something or take an action`)
+    if (turn.action === 'aside') {
+      if (turn.say === undefined || turn.say.trim() === '' || turn.character === undefined) problems.push(`${here} is an aside: it needs a character and something to say`)
+      else if (!cast.includes(turn.character) || turn.character === row.cast.player) problems.push(`${here} speaks aside to ${turn.character}, who is not one of the row's other characters`)
+    } else if ((turn.say === undefined) === (turn.action === undefined)) problems.push(`${here} must either say something or take an action`)
     else if (turn.say !== undefined && turn.say.trim() === '') problems.push(`${here} says nothing`)
     if (turn.say !== undefined) { const refused = commandProblem(turn.say, row, files); if (refused !== undefined) problems.push(`${here}: ${refused}`) }
     if (turn.action === 'rewind' && (!Number.isInteger(turn.to) || (turn.to ?? -1) < 0 || (turn.to ?? 0) >= index)) problems.push(`${here} rewinds to a turn that is not before it`)
@@ -86,7 +90,9 @@ function scriptProblems(script: Script, row: Row, cast: readonly string[], files
     if (turn.action !== 'chapter' && turn.carry !== undefined) problems.push(`${here} carries something without starting a chapter`)
     if (turn.action === 'wait') for (const expectation of turn.expect) if (KNOWN.has(expectation.type) && !PER_WAIT.has(expectation.type)) problems.push(`${here} expects ${expectation.type} after a wait, which is not about how the story stands then`)
     if (turn.action === 'regenerate' && index === 0) problems.push(`${here} regenerates a turn that was never played`)
-    if (turn.action !== 'wait') for (const expectation of turn.expect) if (KNOWN.has(expectation.type) && !PER_TURN.has(expectation.type) ) problems.push(`${here} expects ${expectation.type}, which is about the whole story: put it at the end`)
+    if (turn.action === 'aside') for (const expectation of turn.expect) if (KNOWN.has(expectation.type) && !PER_ASIDE.has(expectation.type)) problems.push(`${here} expects ${expectation.type} after an aside, which delivers no narration`)
+    if (turn.action !== 'aside') for (const expectation of turn.expect) if (PER_ASIDE.has(expectation.type)) problems.push(`${here} expects ${expectation.type}, which is about an aside step`)
+    if (turn.action !== 'wait' && turn.action !== 'aside') for (const expectation of turn.expect) if (KNOWN.has(expectation.type) && !PER_TURN.has(expectation.type) ) problems.push(`${here} expects ${expectation.type}, which is about the whole story: put it at the end`)
   })
   const folders = new Set((row.folders ?? []).map(folder => folder.name))
   for (const { expectation, where } of all) {
@@ -100,6 +106,7 @@ function scriptProblems(script: Script, row: Row, cast: readonly string[], files
   }
   for (const { expectation, where } of all) {
     if (!KNOWN.has(expectation.type)) { problems.push(`${at}: ${where} expects "${expectation.type}", which is not in the vocabulary`); continue }
+    if (PER_ASIDE.has(expectation.type) && where === 'the end') problems.push(`${at}: the end expects ${expectation.type}, which is about one aside step: put it in the step`)
     if (expectation.type === 'scene-has' && where === 'the end') problems.push(`${at}: the end expects scene-has, which is about one turn: put it in the turn`)
     if (expectation.type === 'scene-has' && !['roll', 'wait', 'dream', 'command', 'messages'].includes(expectation.section)) problems.push(`${at}: ${where} expects the scene section "${String(expectation.section)}", which is not one of roll, wait, dream and command`)
     const character = 'character' in expectation ? expectation.character : undefined

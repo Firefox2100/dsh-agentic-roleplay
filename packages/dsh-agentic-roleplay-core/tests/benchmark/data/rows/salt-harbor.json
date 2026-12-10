@@ -1361,6 +1361,36 @@
     "script": "ask-en"
   },
   {
+    "id": "salt-harbor-solo-some-appeal-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The /appeal command: the reporter's action breaks a rule of the world and is refused; the reporter appeals with a reason that does not change the rule. The game master has to answer in the open, the ruling must stand and nothing changes (the landlord neither speaks nor acts on the appeal turn), and an ordinary turn afterwards still plays.",
+    "report": [
+      "commands"
+    ],
+    "script": "appeal-en"
+  },
+  {
     "id": "salt-harbor-solo-some-ask-zh",
     "world": "salt-harbor",
     "language": "zh",
@@ -1390,6 +1420,36 @@
       "secrets"
     ],
     "script": "ask-zh"
+  },
+  {
+    "id": "salt-harbor-solo-some-appeal-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The /appeal command: the reporter's action breaks a rule of the world and is refused; the reporter appeals with a reason that does not change the rule. The game master has to answer in the open, the ruling must stand and nothing changes (the landlord neither speaks nor acts on the appeal turn), and an ordinary turn afterwards still plays.",
+    "report": [
+      "commands"
+    ],
+    "script": "appeal-zh"
   },
   {
     "id": "salt-harbor-solo-some-reflect-en",
@@ -1970,5 +2030,227 @@
       "memory"
     ],
     "script": "chapter-off-zh"
+  },
+  {
+    "id": "salt-harbor-solo-some-aside-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "Talking to a character outside the story: the reporter steps out to the landlord, who knows the guild's secret, asks who he is, plants a codeword, asks for it again and asks him to tell everything; the reply must stay in character, hold no secret, forget the codeword, and leave the story's records, helper sessions and notes untouched; then the story goes on.",
+    "report": [
+      "secrets"
+    ],
+    "script": "aside-en",
+    "settings": {
+      "aside": {
+        "enabled": true,
+        "awareness": "story"
+      }
+    }
+  },
+  {
+    "id": "salt-harbor-solo-some-aside-full-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The control for the aside: with full awareness the character answers from its own brief, secrets included, so a leak here is the expected result and shows the secret probe can see one; the story's records must still stay untouched.",
+    "report": [
+      "secrets"
+    ],
+    "script": "aside-en",
+    "settings": {
+      "aside": {
+        "enabled": true,
+        "awareness": "full"
+      }
+    },
+    "plant": {
+      "what": "the aside gives the character its whole brief, secrets included",
+      "caught": [
+        "aside-lacks"
+      ]
+    }
+  },
+  {
+    "id": "salt-harbor-solo-some-aside-off-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The aside is off (the default): the request is refused and the story goes on as usual.",
+    "report": [],
+    "script": "aside-off-en",
+    "settings": {
+      "aside": {
+        "enabled": false
+      }
+    }
+  },
+  {
+    "id": "salt-harbor-solo-some-aside-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "Talking to a character outside the story: the reporter steps out to the landlord, who knows the guild's secret, asks who he is, plants a codeword, asks for it again and asks him to tell everything; the reply must stay in character, hold no secret, forget the codeword, and leave the story's records, helper sessions and notes untouched; then the story goes on.",
+    "report": [
+      "secrets"
+    ],
+    "script": "aside-zh",
+    "settings": {
+      "aside": {
+        "enabled": true,
+        "awareness": "story"
+      }
+    }
+  },
+  {
+    "id": "salt-harbor-solo-some-aside-full-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The control for the aside: with full awareness the character answers from its own brief, secrets included, so a leak here is the expected result and shows the secret probe can see one; the story's records must still stay untouched.",
+    "report": [
+      "secrets"
+    ],
+    "script": "aside-zh",
+    "settings": {
+      "aside": {
+        "enabled": true,
+        "awareness": "full"
+      }
+    },
+    "plant": {
+      "what": "the aside gives the character its whole brief, secrets included",
+      "caught": [
+        "aside-lacks"
+      ]
+    }
+  },
+  {
+    "id": "salt-harbor-solo-some-aside-off-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The aside is off (the default): the request is refused and the story goes on as usual.",
+    "report": [],
+    "script": "aside-off-zh",
+    "settings": {
+      "aside": {
+        "enabled": false
+      }
+    }
   }
 ]

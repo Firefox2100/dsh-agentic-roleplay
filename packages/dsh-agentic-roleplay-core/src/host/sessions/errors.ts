@@ -22,3 +22,9 @@ export class SessionArchivedError extends Error {}
 
 /** A reflection cannot be started now: a turn is being played, or one is already running. */
 export class ReflectionRefusedError extends Error {}
+
+/** The player may not talk with a character outside the story now, or not in that way. */
+export class AsideRefusedError extends Error {}
+
+/** The character gave no usable reply (the helper failed or ran out); the player may simply ask again. */
+export class AsideFailedError extends Error {}

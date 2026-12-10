@@ -1,5 +1,7 @@
 import type { ChapterPreview, ChapterRequest } from '../sessions/chapter.ts'
 import type { ImageCopies } from '../images/copies.ts'
+import type { AsideRequest, AsideStatus } from '../../shared/aside.ts'
+import type { DoctorChat } from '../../shared/doctor-chat.ts'
 import type { EditorClaims } from '../../shared/claims.ts'
 import type { EditorHistory } from '../../shared/history.ts'
 import type { PlaytestRequest, PlaytestStatus } from '../../shared/playtest.ts'
@@ -225,8 +227,14 @@ export interface ApiDeps {
     reflect(id: string): Promise<void>
     /** Starts a look at the story's plan, made by a helper in the background. @throws {SessionNotFoundError} @throws {ReflectionRefusedError} */
     plan(id: string): Promise<void>
+    /** Whether the story allows talking with characters outside it, and with whom. @throws {SessionNotFoundError} */
+    asideStatus(id: string): AsideStatus
+    /** One reply of a character outside the story; nothing is kept. @throws {SessionNotFoundError} @throws {AsideRefusedError} */
+    aside(id: string, request: AsideRequest, signal: AbortSignal): Promise<string>
     recallPreview(id: string, request: RecallPreviewRequest, signal: AbortSignal): Promise<RecallPreview>
-    doctor(id: string, title: string, language: string): Promise<{ chatSessionId: string }>
+    doctor(id: string, title: string, language: string, fresh: boolean): Promise<{ chatSessionId: string }>
+    /** The doctor's conversations of the session, oldest first. @throws {SessionNotFoundError} */
+    doctors(id: string): DoctorChat[]
     /** Forgets the session's stored search vectors. */
     resetVectors(id: string): void
     world(id: string): WorldState

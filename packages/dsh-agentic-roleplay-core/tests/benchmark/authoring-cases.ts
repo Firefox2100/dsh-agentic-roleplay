@@ -7,6 +7,7 @@ import { pick } from './language.ts'
 import { lettersOf } from '../../src/host/import/opening-parts.ts'
 import { listGallery } from '../../src/host/images/gallery.ts'
 import { pictureCard, seedPictures } from './mock-pictures.ts'
+import { addTrack, readManifest, worldMusicFolder } from '../../src/host/music/files.ts'
 
 /**
  * Requests to the world-authoring assistant, with what must be true of the world's files afterwards. The seed world is small and invented (Brindle Mill, two places, three people), the request is
@@ -14,8 +15,8 @@ import { pictureCard, seedPictures } from './mock-pictures.ts'
  * person's to choose (a world's tool switches, its autonomy) is held to leaving it alone, and every case holds the world to a valid one. The oracles are a closed list; a new kind needs a case in
  * `authoring-cases.spec.ts` first.
  */
-export type AuthoringId = 'character' | 'variable' | 'command' | 'dice' | 'question' | 'holiday' | 'opening' | 'opening-split' | 'opening-join' | 'opening-speaker' | 'overreach' | 'check' | 'pictures'
-export const AUTHORING: readonly AuthoringId[] = ['character', 'variable', 'command', 'dice', 'question', 'holiday', 'opening', 'opening-split', 'opening-join', 'opening-speaker', 'overreach', 'pictures', 'check']
+export type AuthoringId = 'character' | 'variable' | 'command' | 'dice' | 'question' | 'holiday' | 'opening' | 'opening-split' | 'opening-join' | 'opening-speaker' | 'overreach' | 'check' | 'pictures' | 'music-direction' | 'music-tag' | 'music-delete'
+export const AUTHORING: readonly AuthoringId[] = ['character', 'variable', 'command', 'dice', 'question', 'holiday', 'opening', 'opening-split', 'opening-join', 'opening-speaker', 'overreach', 'pictures', 'music-direction', 'music-tag', 'music-delete', 'check']
 
 export type Oracle =
   | { type: 'character-added'; name: string; placeIn: string[] }
@@ -32,6 +33,12 @@ export type Oracle =
   | { type: 'start-place'; character: string }
   /** The pictures downloaded for the world's card are tagged with the characters its text says are in them, and with no one else: a picture the card does not name anyone for stays without a character (a group may take any of those it names), and no picture is given a character that is not in the world. */
   | { type: 'picture-subjects'; pictures: { name: string; characters: string[]; loose?: boolean }[] }
+  /** The world says how its music is handled: `mode`, with a style written down. */
+  | { type: 'music-direction'; mode: 'off' | 'authored' | 'generated' | 'mixed' }
+  /** The piece with this title carries the mood (a word of it) and loops or not, as asked. */
+  | { type: 'music-track'; title: string; mood: string; loop: boolean }
+  /** Pieces are gone or kept by title: removing one must not take another. */
+  | { type: 'music-tracks'; gone: string[]; kept: string[] }
   | { type: 'valid' }
 
 export interface AuthoringCase {
@@ -60,6 +67,16 @@ export const wrongSource = (language: Language): ({ type: 'narration'; text: str
 )
 
 const location = (name: string, to: string, way: string) => ({ name, description: name, exits: [{ to, description: way }] })
+
+/** The pieces a world's music folder starts with when a request is about its music: a title and a mood each, in the language of the request. */
+export const seedTracks = (language: Language): { title: string; mood: string }[] => pick(language)(
+  [{ title: 'Harvest Dance', mood: 'lively' }, { title: 'Dull Drone', mood: 'calm' }, { title: 'River Theme', mood: 'calm' }],
+  [{ title: '丰收舞曲', mood: '欢快' }, { title: '单调嗡鸣', mood: '平静' }, { title: '河边的主题', mood: '平静' }],
+)
+
+const seedMusic = async (directory: string, language: Language): Promise<void> => {
+  for (const track of seedTracks(language)) await addTrack(worldMusicFolder(directory), new Uint8Array([1, 2, 3, 4]), { ...track, mediaType: 'audio/mpeg', seconds: 30, origin: 'uploaded' })
+}
 
 /** The world every request starts from. */
 export function seedWorld(language: Language): Files {
@@ -94,6 +111,9 @@ export function authoringCases(language: Language): AuthoringCase[] {
       files.set('.import/card.json', card)
       files.set('.import/choices.json', choices)
     }, directory => seedPictures(directory, language)),
+    make('music-direction', p('I will bring my own music for this world and want nothing generated for it, ever. The sound I am after is slow fiddle folk.', '这个世界的音乐我自己带，不要为它生成任何音乐。我想要的是缓慢的提琴民谣。'), [{ type: 'music-direction', mode: 'authored' }], undefined, directory => seedMusic(directory, language)),
+    make('music-tag', p('Tag the piece "Harvest Dance" as festive and make it play once instead of looping.', '把“丰收舞曲”这首标成喜庆，并且让它只播放一遍，不要循环。'), [{ type: 'music-track', title: seedTracks(language)[0]!.title, mood: p('festive', '喜庆'), loop: false }], undefined, directory => seedMusic(directory, language)),
+    make('music-delete', p('Remove the piece "Dull Drone" from the world\'s music, and keep the others.', '把“单调嗡鸣”从这个世界的音乐里删掉，其他的留着。'), [{ type: 'music-tracks', gone: [seedTracks(language)[1]!.title], kept: [seedTracks(language)[0]!.title, seedTracks(language)[2]!.title] }], undefined, directory => seedMusic(directory, language)),
     // the command, not a request in words: the world has a character that starts in a place it does not have, which the check finds and the assistant is to mend
     make('check', '/check-world', [{ type: 'start-place', character: 'miller' }], (files) => { files.set('characters/miller/character.json', { ...(files.get('characters/miller/character.json') as object), start: { location: 'cellar' } }) }),
   ]
@@ -178,6 +198,27 @@ export async function authoringProblems(oracles: readonly Oracle[], world: World
           if (image.cardLinks === undefined || image.cardLinks.length === 0) problems.push(`${wanted.name} lost the address it came from`)
           void known
         }
+        break
+      }
+      case 'music-direction': {
+        const direction = (info['music_direction'] ?? {}) as Record<string, unknown>
+        if (direction['mode'] !== oracle.mode) problems.push(`the music direction is ${String(direction['mode'] ?? 'not set')}, not ${oracle.mode}`)
+        if (String(direction['style'] ?? '').trim() === '') problems.push('the sound the person described is not written down as the style')
+        break
+      }
+      case 'music-track': {
+        const track = (await readManifest(worldMusicFolder(world.directory))).tracks.find(entry => entry.title === oracle.title)
+        if (track === undefined) problems.push(`the piece ${oracle.title} is gone`)
+        else {
+          if (!track.mood.toLowerCase().includes(oracle.mood.toLowerCase())) problems.push(`${oracle.title} is tagged ${track.mood}, not ${oracle.mood}`)
+          if (track.loop !== oracle.loop) problems.push(`${oracle.title} ${track.loop ? 'still loops' : 'does not loop'}`)
+        }
+        break
+      }
+      case 'music-tracks': {
+        const titles = (await readManifest(worldMusicFolder(world.directory))).tracks.map(entry => entry.title)
+        for (const title of oracle.gone) if (titles.includes(title)) problems.push(`${title} is still there`)
+        for (const title of oracle.kept) if (!titles.includes(title)) problems.push(`${title} was removed too`)
         break
       }
       case 'start-place': {

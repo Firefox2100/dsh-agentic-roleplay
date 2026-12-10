@@ -85,6 +85,8 @@ export const FORM_FIELDS = [
   { path: ['images', 'highRes'], kind: 'flag', label: 'imagesHighRes', help: 'imagesHighResHelp' },
   { path: ['images', 'perDay'], kind: 'integer', label: 'imagesPerDay', help: 'imagesPerDayHelp' },
   { path: ['images', 'perStory'], kind: 'integer', label: 'imagesPerStory', help: 'imagesPerStoryHelp' },
+  { path: ['aside', 'enabled'], kind: 'flag', label: 'asideEnabled', help: 'asideEnabledHelp' },
+  { path: ['aside', 'awareness'], kind: 'choice', label: 'asideAwareness', help: 'asideAwarenessHelp', choices: [{ value: 'story', label: 'asideStory' }, { value: 'full', label: 'asideFull' }] },
   { path: ['music', 'mode'], kind: 'choice', label: 'musicMode', help: 'musicModeHelp', choices: [{ value: 'off', label: 'musicOff' }, { value: 'library', label: 'musicLibrary' }, { value: 'generate', label: 'musicGenerate' }] },
   { path: ['music', 'when'], kind: 'choice', label: 'musicWhen', help: 'musicWhenHelp', choices: [{ value: 'auto', label: 'musicWhenAuto' }, { value: 'idle', label: 'musicWhenIdle' }, { value: 'anytime', label: 'musicWhenAnytime' }, { value: 'manual', label: 'musicWhenManual' }, { value: 'pregenerate', label: 'musicWhenPregenerate' }] },
   { path: ['music', 'perStory'], kind: 'integer', label: 'musicPerStory', help: 'musicPerStoryHelp' },

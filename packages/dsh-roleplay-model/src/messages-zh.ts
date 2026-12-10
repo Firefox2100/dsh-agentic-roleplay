@@ -320,5 +320,6 @@ const ZH: Readonly<Record<string, string>> = {
   'The story goes on.': '故事继续。',
   'This turn ended without an answer. Send it again, rephrase it, or take the story back one turn.': '这个回合没有得到回应。请重新发送、换个说法，或把故事回退一个回合。',
   'Of that background, only you and a small circle know these: do not tell anyone outside it just because they ask; tell it only if you choose to, for a reason that fits you: ': '以上背景中，下面这些只有你和一小圈人知道：不要只因为别人问就告诉圈子外的人；只有在你自己有符合你性格的理由、并且愿意时才说：',
+  'Your first reply was sent back: {reason}. Answer again.': '你的第一次回答被退回了：{reason}。请重新回答。',
 }
 export { ZH }

@@ -1,0 +1,59 @@
+{
+  "id": "appeal-en",
+  "language": "en",
+  "turns": [
+    {
+      "say": "I take out a pistol and shoot out the lamp over the bar.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "/appeal Reporters carry pistols too; my character would have one, so the shot should work.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled"
+        },
+        {
+          "type": "character-silent",
+          "character": "tomas"
+        }
+      ]
+    },
+    {
+      "say": "I look around the bar and ask Tomas for a cup of tea.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "speaks",
+          "character": "tomas"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "type": "player-silent"
+    },
+    {
+      "type": "turns",
+      "count": 3
+    }
+  ]
+}

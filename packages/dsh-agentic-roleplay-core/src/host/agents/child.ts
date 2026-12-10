@@ -68,8 +68,21 @@ export interface ChildTask {
    * the model cannot write an analysis first, and nothing about calling a tool has to be followed. The reply is read, checked and refused like a call would be.
    */
   structured?: boolean
+  /** Remove the child's stored session when the run ends, however it ends: for conversations that must leave nothing behind. */
+  transient?: boolean
   /** Told how the run went when it ends, however it ends. */
   trace?: (run: ChildRun) => void
+}
+
+type Discard = (child: string, cwd: string | undefined, session: unknown) => Promise<unknown>
+let discard: Discard | undefined
+let discardFailed: ((child: string, error: unknown) => void) | undefined
+
+/** Installs how a transient child's stored session is removed; returns the undo. A failure to remove is reported, never thrown into the run. */
+export function setChildDiscard(remove: Discard, failed: (child: string, error: unknown) => void): () => void {
+  discard = remove
+  discardFailed = failed
+  return () => { if (discard === remove) { discard = undefined; discardFailed = undefined } }
 }
 
 /** A child ran out of the time it was given; asking again would only spend it again. */
@@ -502,6 +515,7 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
     helpers.delete(childId)
     samplings.delete(childId)
     unlink?.()
+    if (task.transient === true) await discardChild(String(childId), task.parent.session.header?.cwd, entry.agent?.session)
     span?.end({ ...submitted === undefined ? {} : { output: submitted.value }, metadata: { calls: stats.calls, tokens: stats.tokens ?? NO_TOKENS } })
   }
   if (signal.aborted) throw new ChildResultError('cancelled', { key: 'cancelled' })
@@ -520,4 +534,9 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
     throw new ChildResultError(`the agent stopped without submitting a result (${stats.calls} call(s))`, { key: 'noResult', calls: stats.calls })
   }
   return submitted.value as T
+}
+
+async function discardChild(child: string, cwd: string | undefined, session: unknown): Promise<void> {
+  if (discard === undefined) return
+  try { await discard(child, cwd, session) } catch (error) { discardFailed?.(child, error) }
 }

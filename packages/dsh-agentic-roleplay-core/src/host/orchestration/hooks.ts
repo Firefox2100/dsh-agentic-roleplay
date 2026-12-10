@@ -14,7 +14,7 @@ import { estimateTokens } from '../diagnostics/estimate.ts'
 import type { TurnEngine, TurnOwner } from './turn-engine.ts'
 import { roleplaySessionOf } from './store.ts'
 import { characterRunner } from './character-runner.ts'
-import { PlayerIntents, playerCommands, worldCommands } from './player-commands.ts'
+import { AppealTally, MAX_APPEALS, PlayerIntents, playerCommands, worldCommands } from './player-commands.ts'
 import { registerAgentCommands, registerCommands } from '../commands/registry.ts'
 import type { RollReplay } from '../dice/replay.ts'
 import { describeInstant, rollPlain } from '@dsh-agentic-roleplay/state'
@@ -138,6 +138,7 @@ export function commandBringsPeopleIn(store: Pick<TurnStore, 'story'>, command: 
 export function installHooks(ctx: Context, deps: HookDeps): void {
   const { engine, boundaries, stores, timelines, previewTool } = deps
   const intents = deps.intents ?? new PlayerIntents()
+  const appeals = new AppealTally()
   registerCommands(ctx, playerCommands(intents, deps.picture))
 
   /** The tools of the game master as the chat's settings say: its optional ones, and none of other plugins' that it was not given. */
@@ -279,7 +280,9 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     const used = store.raiseCommand?.(intent?.kind === 'world' ? intent.word : undefined, payload.turn)
     const dream = intent?.kind === 'dream' ? intent : undefined
     const verdict = ooc === undefined ? boundaries().inputValidator.validate({ text, turn: payload.turn, cast }) : { ok: true as const }
-    if (ooc !== undefined && ooc.request !== '') engine.beginOoc(owner, ooc.request, ooc.question)
+    const appealRefused = ooc?.appeal === true && ooc.request !== '' && !appeals.appeal(owner.chat)
+    if (ooc === undefined) appeals.ordinary(owner.chat, payload.turn)
+    if (ooc !== undefined && ooc.request !== '' && !appealRefused) engine.beginOoc(owner, ooc.request, ooc.question)
     else if (ooc === undefined) { if (dream === undefined) engine.expectJudgement(owner); engine.noteInput(owner, text) }
     const queryVector = await store.queryVector(ooc?.request ?? text)
     store.clearNotes()
@@ -374,10 +377,13 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
         }
       }
     }
-    if (ooc !== undefined && ooc.request !== '') lines.push(store.text(ooc.question ? 'roleplay/ask-question' : 'roleplay/ooc-command', { request: ooc.request }))
+    if (appealRefused) {
+      engine.skip(owner)
+      lines.push(store.text('roleplay/appeal-limit', { limit: String(MAX_APPEALS) }))
+    } else if (ooc !== undefined && ooc.request !== '') lines.push(store.text(ooc.appeal === true ? 'roleplay/appeal' : ooc.question ? 'roleplay/ask-question' : 'roleplay/ooc-command', { request: ooc.request }))
     if (ooc !== undefined && ooc.request === '') {
       engine.skip(owner)
-      lines.push(store.text('roleplay/ooc-empty', { command: ooc.question ? '/ask' : '/ooc' }))
+      lines.push(store.text('roleplay/ooc-empty', { command: ooc.appeal === true ? '/appeal' : ooc.question ? '/ask' : '/ooc' }))
     }
     if (!verdict.ok) {
       engine.skip(owner)

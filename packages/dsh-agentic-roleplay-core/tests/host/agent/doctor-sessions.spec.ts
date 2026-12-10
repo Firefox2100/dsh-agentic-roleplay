@@ -1,6 +1,8 @@
 import { native } from '../../support/native.ts'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { DOCTOR_AGENT_PRESET, DOCTOR_PROJECT_TITLE, DoctorSessions } from '../../../src/host/agent/doctor-sessions.ts'
 import type { AgentServices } from '../../../src/host/agent/agent-sessions.ts'
 import type { PromptLibrary } from '../../../src/host/prompts/library.ts'
@@ -9,6 +11,10 @@ import { doctorChatSessionId, doctorSessionOf } from '../../../src/shared/doctor
 import { chatSessionId, roleplaySessionOf } from '../../../src/shared/chat.ts'
 
 const ID = '3f1c1d6e-6f6b-4f55-9d0f-0d6a1c2b3a4d'
+const roots: string[] = []
+/** A roleplay root whose session folder exists, as the doctor records its conversations there. */
+const root = (): string => { const made = mkdtempSync(join(tmpdir(), 'doctor-root-')); mkdirSync(join(made, 'sessions', ID), { recursive: true }); roots.push(made); return made }
+afterEach(() => { for (const made of roots.splice(0)) rmSync(made, { recursive: true, force: true }) })
 
 function fakes(known: string[] = []) {
   const calls: unknown[][] = []
@@ -44,11 +50,12 @@ describe('the chat of a session doctor', () => {
 
   it('is created in its own project with the story\'s name in its opening, and named once', async () => {
     const { calls, services } = fakes()
-    const chat = await new DoctorSessions(() => services, () => '/root', prompts).ensure({ id: ID, name: 'Night one' }, 'Doctor: Night one', 'zh')
+    const here = root()
+    const chat = await new DoctorSessions(() => services, () => here, prompts).ensure({ id: ID, name: 'Night one' }, 'Doctor: Night one', 'zh')
     expect(chat).toBe(`doctor-${ID}`)
     expect(calls).toEqual([
-      ['project', native('/root/sessions'), DOCTOR_PROJECT_TITLE],
-      ['store', `doctor-${ID}`, native('/root/sessions/canonical'), DOCTOR_AGENT_PRESET],
+      ['project', native(`${here}/sessions`), DOCTOR_PROJECT_TITLE],
+      ['store', `doctor-${ID}`, native(`${here}/sessions/canonical`), DOCTOR_AGENT_PRESET],
       ['session', { workspaceId: 'p', sessionId: `doctor-${ID}`, agentPreset: DOCTOR_AGENT_PRESET }],
       ['rename', { sessionId: `doctor-${ID}`, title: 'Doctor: Night one' }],
     ])
@@ -56,7 +63,7 @@ describe('the chat of a session doctor', () => {
 
   it('reopens a chat that exists without storing its opening again or renaming it', async () => {
     const { calls, services } = fakes([`doctor-${ID}`])
-    await new DoctorSessions(() => services, () => '/root', prompts).ensure({ id: ID, name: 'Night one' }, 'Doctor', 'en')
+    await new DoctorSessions(() => services, () => root(), prompts).ensure({ id: ID, name: 'Night one' }, 'Doctor', 'en')
     expect(calls.map(call => call[0])).toEqual(['project'])
   })
 })
@@ -78,5 +85,16 @@ describe('what the person approves', () => {
   it('leaves the record keeper\'s own edits and other tools alone', () => {
     expect(doctorApproval(exec(chatSessionId(ID), 'edit_records', {}))).toBeUndefined()
     expect(doctorApproval(exec(doctorChatSessionId(ID), 'read_records', {}))).toBeUndefined()
+  })
+
+  it('starts a new conversation on request, with its own id and a numbered title, and keeps the earlier one listed', async () => {
+    const { calls, services } = fakes()
+    const here = root()
+    const doctors = new DoctorSessions(() => services, () => here, prompts)
+    expect(await doctors.ensure({ id: ID, name: 'Night one' }, 'Doctor', 'en')).toBe(`doctor-${ID}`)
+    expect(await doctors.ensure({ id: ID, name: 'Night one' }, 'Doctor', 'en', true)).toBe(`doctor-${ID}@2`)
+    expect(await doctors.ensure({ id: ID, name: 'Night one' }, 'Doctor', 'en')).toBe(`doctor-${ID}@2`)
+    expect(doctors.list(ID).map(chat => [chat.generation, chat.title, chat.current])).toEqual([[1, 'Doctor', false], [2, 'Doctor 2', true]])
+    expect(calls.some(call => call[0] === 'session' && (call[1] as { sessionId: string }).sessionId === `doctor-${ID}@2`)).toBe(true)
   })
 })

@@ -4,7 +4,7 @@ import { TimelineError } from '../../timeline/service.ts'
 import { BranchError } from '../../timeline/branch.ts'
 import { InvalidSettingsError } from '../../sessions/settings.ts'
 import type { ChapterCarry } from '../../sessions/chapter.ts'
-import { AgentUnavailableError, ReflectionRefusedError, SessionArchivedError, InvalidStartError, InvalidWorldError, SessionNotFoundError, WorldNotFoundError } from '../../sessions/errors.ts'
+import { AgentUnavailableError, AsideFailedError, AsideRefusedError, ReflectionRefusedError, SessionArchivedError, InvalidStartError, InvalidWorldError, SessionNotFoundError, WorldNotFoundError } from '../../sessions/errors.ts'
 import { InvalidArchiveError } from '../../sessions/session-archive.ts'
 import { InvalidJournalError } from '../../reference/journal.ts'
 import { UnknownSectionError } from '../../reference/reference.ts'
@@ -379,11 +379,20 @@ export function sessionsRoutes({ imageCopies, sessions, externalTools, redundant
         }
       },
     },
+    '/sessions/doctors': {
+      GET: async (_req, res, url) => {
+        try { sendJson(res, 200, { chats: sessions.doctors(url.searchParams.get('id') ?? '') }) }
+        catch (error) {
+          if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message)
+          throw error
+        }
+      },
+    },
     '/sessions/doctor': {
       POST: async (req, res, url) => {
-        const body = await readJsonBody(req) as { title?: unknown; language?: unknown }
+        const body = await readJsonBody(req) as { title?: unknown; language?: unknown; fresh?: unknown }
         if (typeof body.title !== 'string' || body.title.trim() === '' || body.title.length > 300) return sendError(res, 400, 'the request needs a valid chat title')
-        try { sendJson(res, 200, await sessions.doctor(url.searchParams.get('id') ?? '', body.title.trim(), languageField(body.language) ?? 'en')) }
+        try { sendJson(res, 200, await sessions.doctor(url.searchParams.get('id') ?? '', body.title.trim(), languageField(body.language) ?? 'en', body.fresh === true)) }
         catch (error) {
           if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message)
           if (error instanceof AgentUnavailableError) return sendError(res, 503, error.message)
@@ -415,6 +424,33 @@ export function sessionsRoutes({ imageCopies, sessions, externalTools, redundant
         }
         res.statusCode = 202
         res.end()
+      },
+    },
+    '/sessions/aside': {
+      GET: async (_req, res, url) => {
+        try { sendJson(res, 200, sessions.asideStatus(url.searchParams.get('id') ?? '')) }
+        catch (error) {
+          if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message)
+          throw error
+        }
+      },
+      POST: async (req, res, url) => {
+        const body = await readJsonBody(req) as { character?: unknown; say?: unknown; history?: unknown }
+        if (typeof body.character !== 'string' || typeof body.say !== 'string') return sendError(res, 400, 'a character key and what to say are needed')
+        const history = body.history === undefined ? [] : body.history
+        if (!Array.isArray(history) || history.some(line => typeof line !== 'object' || line === null || !['player', 'character'].includes((line as { from?: unknown }).from as string) || typeof (line as { text?: unknown }).text !== 'string')) return sendError(res, 400, 'history must be a list of { from: player | character, text }')
+        const abort = new AbortController()
+        req.on('aborted', () => { abort.abort() })
+        res.on('close', () => { if (!res.writableEnded) abort.abort() })
+        try {
+          sendJson(res, 200, { reply: await sessions.aside(url.searchParams.get('id') ?? '', { character: body.character, say: body.say, history: history as { from: 'player' | 'character'; text: string }[] }, abort.signal) })
+        } catch (error) {
+          if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message)
+          if (error instanceof AgentUnavailableError) return sendError(res, 503, error.message)
+          if (error instanceof AsideRefusedError) return sendError(res, 422, error.message)
+          if (error instanceof AsideFailedError) return sendError(res, 502, error.message)
+          throw error
+        }
       },
     },
     '/sessions/recall': {

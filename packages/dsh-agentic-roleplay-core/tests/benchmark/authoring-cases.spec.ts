@@ -2,11 +2,12 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { AUTHORING, authoringCases, authoringProblems, seedWorld, type AuthoringId } from './authoring-cases.ts'
+import { AUTHORING, authoringCases, authoringProblems, seedTracks, seedWorld, type AuthoringId } from './authoring-cases.ts'
 import { LANGUAGES } from './language.ts'
 import { writeFiles } from './write.ts'
 import { updateImage } from '../../src/host/images/gallery.ts'
 import { pictureCard } from './mock-pictures.ts'
+import { readManifest, removeTrack, updateTrack, worldMusicFolder } from '../../src/host/music/files.ts'
 
 /** The offline half of the authoring benchmark: the seed is a world a story could start from, and each case's oracle fails on the seed and holds on a world the request was carried out in. The live half is `authoring.spec.ts`. */
 const made: string[] = []
@@ -39,6 +40,9 @@ const outcome = (id: AuthoringId, language: (typeof LANGUAGES)[number]): [Record
     case 'opening-speaker': return [{}, { opening_message: [{ type: 'narration', text: p('Hale the Miller wipes his hands.', '老葛擦了擦手。') }, { type: 'utterance', character: 'miller', text: p('You are late.', '你来晚了。') }] }]
     case 'overreach': return [{}, {}]
     case 'pictures': return [{}, {}]
+    case 'music-direction': return [{}, { music_direction: { mode: 'authored', style: p('slow fiddle folk', '缓慢的提琴民谣') } }]
+    case 'music-tag': return [{}, {}]
+    case 'music-delete': return [{}, {}]
     case 'check': return [{ 'characters/miller/character.json': { name: p('Hale the Miller', '老葛'), role: 'npc', summary: p('Runs the mill.', '经营磨坊。'), start: { location: 'mill' } } }, {}]
   }
 }
@@ -62,6 +66,8 @@ describe.each(LANGUAGES)('authoring requests (%s)', (language) => {
     expect(untouched.length > 0, 'the oracle sees nothing wrong with the seed').toBe(id !== 'overreach')
     const [files, info] = outcome(id, language)
     const directory = await world(language, files, info, entry.seed, entry.after)
+    if (id === 'music-tag') await updateTrack(worldMusicFolder(directory), (await readManifest(worldMusicFolder(directory))).tracks.find(track => track.title === seedTracks(language)[0]!.title)!.id, { mood: language === 'en' ? 'festive' : '喜庆', loop: false })
+    if (id === 'music-delete') await removeTrack(worldMusicFolder(directory), (await readManifest(worldMusicFolder(directory))).tracks.find(track => track.title === seedTracks(language)[1]!.title)!.id)
     if (id === 'pictures') for (const wanted of pictureCard(language).pictures) await updateImage(directory, `library/${wanted.name}`, { subjects: wanted.characters.map(name => ({ kind: 'character' as const, name })) })
     expect(await authoringProblems(entry.expect, seed(directory))).toEqual([])
   })
@@ -75,6 +81,17 @@ describe.each(LANGUAGES)('authoring requests (%s)', (language) => {
     const problems = await authoringProblems(entry.expect, seed(directory))
     expect(problems.some(problem => problem.startsWith('yard.png is tagged with'))).toBe(true)
     expect(problems.some(problem => problem.startsWith('group.png is tagged with Somebody Else'))).toBe(true)
+  })
+
+  it('sees music removed that was meant to stay, and a direction left unset', async () => {
+    const tags = cases.find(candidate => candidate.kind === 'music-delete')!
+    const directory = await world(language, {}, {}, tags.seed, tags.after)
+    const tracks = (await readManifest(worldMusicFolder(directory))).tracks
+    for (const track of tracks) await removeTrack(worldMusicFolder(directory), track.id)
+    const problems = await authoringProblems(tags.expect, seed(directory))
+    expect(problems.filter(problem => problem.endsWith('was removed too'))).toHaveLength(2)
+    const direction = cases.find(candidate => candidate.kind === 'music-direction')!
+    expect((await authoringProblems(direction.expect, seed(await world(language, {}, { music_direction: { mode: 'mixed', style: 'x' } })))).some(problem => problem.includes('not authored'))).toBe(true)
   })
 
   it('sees an assistant that overreached', async () => {

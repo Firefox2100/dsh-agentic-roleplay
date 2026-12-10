@@ -1,4 +1,6 @@
+import { join } from 'node:path'
 import { doctorChatSessionId } from '../../shared/doctor-chat.ts'
+import { doctorChats, nextDoctorGeneration, recordDoctor } from './doctor-generations.ts'
 import type { PromptLibrary } from '../prompts/library.ts'
 import type { AgentServices } from './agent-sessions.ts'
 import { ensureAuthoringChat, type AuthoringKind } from './ensure-authoring-chat.ts'
@@ -16,9 +18,19 @@ export class DoctorSessions {
     private readonly prompts: PromptLibrary,
   ) {}
 
-  async ensure(session: { id: string; name: string }, title: string, language: string): Promise<string> {
-    return await ensureAuthoringChat(this.services(), this.roleplayRoot(), this.prompts, undefined, KIND, {
-      chatId: doctorChatSessionId(session.id), title, language, welcome: { session: session.name }, renameExisting: false,
+  /** The current conversation of the doctor, or, with `fresh`, a new one that leaves the earlier ones as they are. */
+  async ensure(session: { id: string; name: string }, title: string, language: string, fresh = false): Promise<string> {
+    const folder = join(this.roleplayRoot(), 'sessions', session.id)
+    const current = doctorChats(folder, session.id).find(chat => chat.current)!.generation
+    const generation = fresh ? nextDoctorGeneration(folder) : current
+    const chatId = await ensureAuthoringChat(this.services(), this.roleplayRoot(), this.prompts, undefined, KIND, {
+      chatId: doctorChatSessionId(session.id, generation), title: generation > 1 ? `${title} ${generation}` : title, language, welcome: { session: session.name }, renameExisting: false,
     })
+    recordDoctor(folder, generation, generation > 1 ? `${title} ${generation}` : title, new Date())
+    return chatId
+  }
+
+  list(sessionId: string): ReturnType<typeof doctorChats> {
+    return doctorChats(join(this.roleplayRoot(), 'sessions', sessionId), sessionId)
   }
 }

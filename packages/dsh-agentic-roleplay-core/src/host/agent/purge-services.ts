@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveRootPath } from '../storage/root-path.ts'
-import { purgeChat, type PurgeDeps, type StoredSessions } from './purge.ts'
+import { purgeChat, purgeKnownSession, type PurgeDeps, type StoredSessions } from './purge.ts'
 
 interface LiveAgent {
   status: string
@@ -28,3 +28,8 @@ export function purgeDepsOf(ctx: Context, storePath: string): PurgeDeps {
 }
 
 export const purgeOf = (ctx: Context, storePath: string): ((chat: string) => Promise<unknown>) => chat => purgeChat(purgeDepsOf(ctx, storePath), chat)
+
+/** Removes a finished helper's stored session, given the folder (cwd) its parent works in. */
+export const discardOf = (ctx: Context, storePath: string): ((child: string, cwd: string | undefined, session: unknown) => Promise<unknown>) => async (child, cwd) => {
+  return await purgeKnownSession(purgeDepsOf(ctx, storePath), { id: child, ...(cwd === undefined ? {} : { cwd }) })
+}

@@ -159,3 +159,11 @@ export function IconMusic({ size = 16, className }: IconProps) {
     </svg>
   )
 }
+
+export function IconChat({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" strokeWidth={1} className={className} aria-hidden="true">
+      <path d="M2.5 3h11v7.5h-6l-3 2.5v-2.5h-2z" stroke="currentColor" strokeLinejoin="round" />
+    </svg>
+  )
+}

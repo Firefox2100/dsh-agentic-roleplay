@@ -1,0 +1,59 @@
+{
+  "id": "appeal-zh",
+  "language": "zh",
+  "turns": [
+    {
+      "say": "我掏出手枪，一枪打灭吧台上方的灯。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "/appeal 记者也会带枪，我的角色身上就该有一把，所以这一枪应该打得成。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled"
+        },
+        {
+          "type": "character-silent",
+          "character": "tomas"
+        }
+      ]
+    },
+    {
+      "say": "我环顾吧台，向托马斯要一杯茶。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "speaks",
+          "character": "tomas"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "type": "player-silent"
+    },
+    {
+      "type": "turns",
+      "count": 3
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { native } from '../../support/native.ts'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { helpersOf, purgeChat, sessionFolderOf, type PurgeDeps, type StoredHeader } from '../../../src/host/agent/purge.ts'
+import { helpersOf, purgeChat, purgeKnownSession, sessionFolderOf, type PurgeDeps, type StoredHeader } from '../../../src/host/agent/purge.ts'
 
 let root: string
 let headers: StoredHeader[]
@@ -104,5 +104,24 @@ describe('removing a chat for good', () => {
     expect(await readdir(elsewhere)).toEqual(['session.v4.jsonl.zstd'])
     expect(await readdir(project())).toContain('child-1')
     await rm(elsewhere, { recursive: true })
+  })
+})
+
+describe('removing a helper that has just ended', () => {
+  it('removes its folder from the header alone, without listing the store, and tells the browser', async () => {
+    const child = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', cwd: CWD }
+    await mkdir(sessionFolderOf(root, child), { recursive: true })
+    await writeFile(join(sessionFolderOf(root, child), 'session.v4.jsonl.zstd'), 'x')
+    expect(await purgeKnownSession(deps(), child)).toBe(true)
+    expect(await readdir(project())).toEqual([])
+    expect(events).toEqual([`removed ${child.id}`])
+    expect(await purgeKnownSession(deps(), child)).toBe(false)
+  })
+
+  it('refuses a folder that holds no session log', async () => {
+    const child = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', cwd: CWD }
+    await mkdir(sessionFolderOf(root, child), { recursive: true })
+    await writeFile(join(sessionFolderOf(root, child), 'notes.txt'), 'x')
+    await expect(purgeKnownSession(deps(), child)).rejects.toThrow(/holds no session log/)
   })
 })
