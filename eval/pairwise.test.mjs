@@ -11,6 +11,13 @@ test('pairs the same turns of two runs and leaves out turns whose player lines d
   assert.equal(pairTurns(a, b).length, 0)
 })
 
+test('matches repeated rows by run number', () => {
+  const a = { results: [{ ...run('one').results[0], run: 1 }, { ...run('two').results[0], run: 2 }] }
+  const b = { results: [{ ...run('first').results[0], run: 1 }, { ...run('second').results[0], run: 2 }] }
+  const pairs = pairTurns(a, b)
+  assert.deepEqual(pairs.map(pair => [pair.a[0].text, pair.b[0].text]), [['one', 'first'], ['two', 'second']])
+})
+
 test('hides which run each text came from, and the key undoes the hiding', () => {
   const made = make(run('alpha'), run('beta'), { seed: 3 })
   assert.equal(made.key.length, 1)
@@ -43,4 +50,11 @@ test('a seed gives the same sheet again', () => {
   const two = make(run('alpha'), run('beta'), { seed: 5 }).key
   assert.deepEqual(one, two)
   assert.equal(typeof seeded(1)(), 'number')
+})
+
+test('can review only later turns or the turns after the first successful fold', () => {
+  const report = (fold) => ({ results: [{ row: 'r', compactions: fold === undefined ? [] : [{ turn: fold, succeeded: true }], turns: [1, 2, 3, 4].map(turn => ({ say: `Turn ${turn}`, segments: [{ type: 'narration', text: String(turn) }] })) }] })
+  assert.deepEqual(pairTurns(report(), report(), undefined, 3).map(item => item.turn), [3, 4])
+  assert.deepEqual(pairTurns(report(2), report(), undefined, 1, true).map(item => item.turn), [3, 4])
+  assert.deepEqual(pairTurns(report(), report(), undefined, 1, true), [])
 })

@@ -45,4 +45,11 @@ describe('what a story that uses nothing optional is told', () => {
     expect(asked('pass')).not.toContain('Before you submit')
     expect(asked('off')).not.toContain('Before you submit')
   })
+
+  it('names the assertion event so the keeper cannot mistake it for evidence', () => {
+    const evidence = CLAIMS_CASES.find(candidate => candidate.id === 'evidence-for')!
+    const { job, session } = jobOf(evidence, 'en', 'keeper')
+    expect(describePrompt(job, { ...DEFAULT_SETTINGS.memory, claims: 'keeper' })).toContain('id 1, odile: Pavel took the ledger from the study. [unresolved, proposed; asserted in event 1; linked: none]')
+    session.close()
+  })
 })

@@ -107,6 +107,8 @@ interface Script {
    * answering.
    */
   keeper?: 'careful' | 'hasty' | 'duplicating' | 'refused' | 'stuck'
+  /** The dedicated claims step links one event from the due rounds to an existing claim. */
+  claims?: 'link'
   /** Every character asks itself about the key before it decides. */
   characterLookup?: boolean
   /** Every character keeps looking into its memory this many times, whatever it is told, before it decides. */
@@ -310,6 +312,14 @@ function answerWithoutSuggestions(script: Script) {
       return call('r-submit', 'submit_result', { add: taken.length < 2 ? [] : [{ kind: 'belief', text: 'Bob keeps taking what is not his.', about: ['Bob'], importance: 3, perceptions: taken.slice(0, 2) }], revise: [], drop: [] })
     }
     if (systemOf(request).includes('strategist of an organisation')) return call('f-submit', 'submit_result', { summary: 'The Guild quietly buys the cellar lease.', public_state: 'Seen at the cellar door.', new_goal: { name: 'Hold the cellar', description: 'Keep others out of the cellar.', plan: ['post a guard'] } })
+    if (systemOf(request).includes('maintain the claims in one stretch')) {
+      const brief = briefOf(request)
+      const claim = /Claims already recorded:\n- (\d+),/.exec(brief)?.[1]
+      const event = /Events in this stretch:\n- id (\d+):/.exec(brief)?.[1]
+      return call('cl-submit', 'submit_result', {
+        claims: [], rivals: [], links: script.claims === 'link' && claim !== undefined && event !== undefined ? [{ claim, event: Number(event), as: 'supports' }] : [],
+      })
+    }
     if (systemOf(request).includes('record keeper of an interactive story')) return keeperAnswer(request, script)
     if (systemOf(request).includes('world author of an interactive story')) return authorAnswer(request, script)
     if (systemOf(request).includes('out-of-character question that a player asks')) return call('q-answerer', 'submit_result', { answer: 'Bob has not told Alice, so she does not know.' })
@@ -2144,6 +2154,7 @@ describe('a turn with the real agent loop', () => {
 
   describe('the record keeper', () => {
     const keeperRequests = (adapter: ScriptedAdapter) => adapter.requests.filter(request => systemOf(request).includes('record keeper of an interactive story'))
+    const claimsRequests = (adapter: ScriptedAdapter) => adapter.requests.filter(request => systemOf(request).includes('maintain the claims in one stretch'))
     const keeperCalls = (adapter: ScriptedAdapter): string[] => {
       const last = keeperRequests(adapter).at(-1)
       return last === undefined ? [] : [...JSON.stringify(last.messages).matchAll(/"type":"tool-call","id":"[^"]*","name":"(\w+)"/g)].map(match => match[1]!)
@@ -2180,6 +2191,26 @@ describe('a turn with the real agent loop', () => {
       expect(session.metadata.get().turns).toBe(1)
       expect(outputsOf(agent)).toHaveLength(1)
       expect(session.pendingCommits.list()).toEqual([])
+    })
+
+    it('gives the default claims step sole ownership of claims while the keeper still writes the round', async () => {
+      const { session, id } = await addSession('Vault')
+      const alice = session.characters.getBySourceId('alice')!
+      const assertion = session.events.add({ turn: 0, round: 1, text: 'Alice says the vault was opened from inside.', importance: 3, tags: [], involves: [alice.id] }, []).event.id
+      const claim = session.claims.add({ text: 'The vault was opened from inside.', byCharacterId: alice.id, assertedEventId: assertion, createdTurn: 0 })
+      const adapter = new ScriptedAdapter(answerFor({ keeper: 'careful', claims: 'link' }))
+      const agent = await chat(`session-${id}`, adapter)
+      agent.followup(say('I open the vault door.'))
+      await agent.whenIdle()
+
+      expect(claimsRequests(adapter)).toHaveLength(1)
+      expect(session.claims.get(claim.id)?.links).toHaveLength(1)
+      expect(keptEvents(session)).toHaveLength(1)
+      const keeper = keeperRequests(adapter)[0]!
+      expect(briefOf(keeper)).not.toContain('Claims so far')
+      const edit = keeper.tools?.find(tool => tool.name === 'edit_records')
+      expect(JSON.stringify(edit)).not.toContain('claim_links')
+      expect(JSON.stringify(edit)).not.toContain('"claims"')
     })
 
     it('has tools the game master and the characters do not have', async () => {

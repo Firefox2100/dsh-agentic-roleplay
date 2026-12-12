@@ -247,7 +247,7 @@ const IMPORTANCE: JsonSchemaNode = { type: 'integer', enum: [1, 2, 3, 4, 5], des
  * The JSON schema of the wire format, for a model's structured output or a tool's parameters.
  * With `characters`, a character can only be named by one of those keys.
  */
-export function recordsEditSchema(options: { characters?: readonly string[]; changes?: boolean; /** Offer the making of characters, places and ways: only for the agent whose work that is. */ authoring?: boolean; /** Offer the settling of a claim: only for the agent or person whose work that is. */ confirming?: boolean; /** Leave out the making of claims and of rival sets: another step writes them, and this agent only links evidence to the ones there are. */ claimsElsewhere?: boolean } = {}): ObjectJsonSchema {
+export function recordsEditSchema(options: { characters?: readonly string[]; changes?: boolean; /** Offer the making of characters, places and ways: only for the agent whose work that is. */ authoring?: boolean; /** Offer the settling of a claim: only for the agent or person whose work that is. */ confirming?: boolean; /** Leave out claim maintenance: another step owns it, or the story disabled it. */ claimsElsewhere?: boolean } = {}): ObjectJsonSchema {
   const character: JsonSchemaNode = options.characters === undefined || options.characters.length === 0
     ? { type: 'string', description: 'The key of a character.' }
     : { type: 'string', enum: [...options.characters], description: 'The key of a character.' }
@@ -908,6 +908,8 @@ export function recordsEditSchema(options: { characters?: readonly string[]; cha
       belief_retractions: { type: 'array', items: { type: 'integer' } },
     })
   }
-  if (options.claimsElsewhere === true) { delete properties['claims']; delete properties['claim_questions'] }
+  if (options.claimsElsewhere === true) {
+    for (const field of ['claims', 'claim_links', 'claim_unlinks', 'claim_retractions', 'claim_questions']) delete properties[field]
+  }
   return { type: 'object', properties, required: ['turn'], additionalProperties: false }
 }

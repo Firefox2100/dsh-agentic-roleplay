@@ -97,9 +97,9 @@ export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify:
     ...(records.variables.length === 0 ? ['- nothing'] : records.variables.slice(0, 30).map(entry => `- ${entry.about} (${entry.subject}): ${entry.variable} ${entry.described}${entry.baseline === null ? '' : ` (usually ${entry.baseline})`}`)),
     '',
     ...((job.store.pins?.() ?? []).length === 0 ? [] : ['## Fixed by the player (never contradict, change or retract)', ...job.store.pins!().map(pin => `- ${pin}`), '']),
-    '## Claims so far (ids for claim_links; their standing is the keeper\'s view, never settled)',
-    ...(records.claims.length === 0 ? ['- none'] : records.claims.slice(-CLAIMS_LISTED).map(claim => `- id ${claim.id}, ${claim.by ?? 'nobody in particular'}: ${claim.text} [${claim.verdict}${claim.status === 'proposed' ? ', proposed' : ''}; linked: ${claim.links.length === 0 ? 'none' : claim.links.map(link => `${link.as} ${link.event}`).join(', ')}]`)),
-    '',
+    ...(memory.claims === undefined || memory.claims === 'keeper'
+      ? ['## Claims so far (ids for claim_links; their standing is the keeper\'s view, never settled)', ...(records.claims.length === 0 ? ['- none'] : records.claims.slice(-CLAIMS_LISTED).map(claim => `- id ${claim.id}, ${claim.by ?? 'nobody in particular'}: ${claim.text} [${claim.verdict}${claim.status === 'proposed' ? ', proposed' : ''}; asserted in event ${claim.asserted_in ?? 'unknown'}; linked: ${claim.links.length === 0 ? 'none' : claim.links.map(link => `${link.as} ${link.event}`).join(', ')}]`)), '']
+      : []),
     '## Open story threads',
     ...(records.open_threads.length === 0 ? ['- none'] : records.open_threads.map(thread => `- id ${thread.id}: ${thread.text}`)),
     ...(memory.claims !== undefined && memory.claims !== 'keeper' ? [] : job.rounds.some(round => round.entries.some(entry => (entry.utterance ?? '') !== ''))
@@ -137,7 +137,7 @@ function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; c
               throw new InvalidEditError(outside.map(event => `an event has turn ${event.turn}, round ${event.round}, which is not one of the rounds given: ${job.rounds.map(label).join('; ')}`))
             }
             const edit = parseRecordsEdit(args)
-            if (memory.claims !== undefined && memory.claims !== 'keeper' && ((edit.claims ?? []).length > 0 || (edit.claimQuestions ?? []).length > 0)) throw new InvalidEditError(['claims and claim_questions are not yours to write: leave them out (claim_links, claim_unlinks and claim_retractions are)'])
+            if (memory.claims !== undefined && memory.claims !== 'keeper' && ((edit.claims ?? []).length > 0 || (edit.claimLinks ?? []).length > 0 || (edit.claimUnlinks ?? []).length > 0 || (edit.claimRetractions ?? []).length > 0 || (edit.claimQuestions ?? []).length > 0)) throw new InvalidEditError(['claim maintenance is not yours to write: leave out claims, claim_links, claim_unlinks, claim_retractions and claim_questions'])
             const wording = wrongLanguage(job.store.settings().prompts.language, {
               events: [...(edit.events ?? []).map(event => event.text), ...(edit.eventEdits ?? []).map(event => event.text)].join(' '),
               perceptions: [
@@ -202,11 +202,11 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
       const { memory } = job.store.settings()
       const progress = { edits: 0, unchecked: false }
       let warned = false
-      // The claims people make are found by a step of their own before the keeper, which then only links evidence to them; a step that fails leaves the records as they were.
+      // Claims and their evidence are handled by one constrained step before the keeper; its proposals are applied independently.
       let found = 0
       let passNote = ''
       if (memory.claims === 'pass') {
-        try { const pass = await runClaimsPass(job, parent, signal); found = pass.claims.length + pass.rivals; passNote = pass.left.length === 0 ? '' : ` (claims step left out: ${pass.left.join('; ')})` } catch (error) { if (signal.aborted) throw error; passNote = ` (claims step failed: ${error instanceof Error ? error.message : String(error)})` }
+        try { const pass = await runClaimsPass(job, parent, signal); found = pass.claims.length + pass.rivals + pass.links; passNote = pass.left.length === 0 ? '' : ` (claims step left out: ${pass.left.join('; ')})` } catch (error) { if (signal.aborted) throw error; passNote = ` (claims step failed: ${error instanceof Error ? error.message : String(error)})` }
       }
       const result = await runChild<{ complete: boolean; notes: string }>({
         parent, signal, reasoningEffort: job.store.settings().reasoning.children, sampling: childSampling(job.store.settings(), 'records', keeperEstimate(job.rounds.length, job.store.settings().prompts.language)), ...childModel(job.store.settings(), 'records'), trace: childTrace(job.store, 'records', 'record keeper'),

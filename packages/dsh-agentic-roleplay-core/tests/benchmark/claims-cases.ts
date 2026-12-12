@@ -50,8 +50,8 @@ const make = (made: Omit<ClaimsCase, 'situation' | 'entries' | 'prior'> & { en: 
 
 const ledgerEn = { events: [{ text: 'Odile said she thinks Pavel took the ledger from the study.', seen: ['odile', 'mara'] as Who[] }], claims: [{ text: 'Pavel took the ledger from the study.', by: 'odile' as Who, event: 1 }] }
 const ledgerZh = { events: [{ text: '周婉说她认为是吴峰从书房拿走了账本。', seen: ['odile', 'mara'] as Who[] }], claims: [{ text: '吴峰从书房拿走了账本。', by: 'odile' as Who, event: 1 }] }
-const gardenEn = { events: [{ text: 'Odile said the figure in the garden last night was Pavel.', seen: ['odile', 'mara'] as Who[] }], claims: [{ text: 'The figure in the garden last night was Pavel.', by: 'odile' as Who, event: 1 }] }
-const gardenZh = { events: [{ text: '周婉说昨晚花园里的人影是吴峰。', seen: ['odile', 'mara'] as Who[] }], claims: [{ text: '昨晚花园里的人影是吴峰。', by: 'odile' as Who, event: 1 }] }
+const gardenEn = { events: [{ text: 'Odile said the tracks by the garden gate were Pavel\'s.', seen: ['odile', 'mara'] as Who[] }], claims: [{ text: 'The tracks by the garden gate were Pavel\'s.', by: 'odile' as Who, event: 1 }] }
+const gardenZh = { events: [{ text: '周婉说花园门边的脚印是吴峰留下的。', seen: ['odile', 'mara'] as Who[] }], claims: [{ text: '花园门边的脚印是吴峰留下的。', by: 'odile' as Who, event: 1 }] }
 
 export const CLAIMS_CASES: ClaimsCase[] = [
   make({

@@ -10,6 +10,8 @@ import type { CommitEntry, CommitJob, RoundRecord } from './boundaries.ts'
 export const CLAIMS_SHOWN = 12
 /** The most new claims one run may add: a stretch of talk holds a few theories, not a dozen. */
 export const MAX_NEW_CLAIMS = 6
+/** The most bearings one stretch may add: enough for several facts against several theories, bounded against indiscriminate linking. */
+export const MAX_CLAIM_LINKS = 12
 const MAX_CLAIM_CHARS = 300
 
 export const CLAIMS_RESULT: ObjectJsonSchema = {
@@ -41,8 +43,23 @@ export const CLAIMS_RESULT: ObjectJsonSchema = {
         additionalProperties: false,
       },
     },
+    links: {
+      type: 'array',
+      description: 'Events in this stretch that make a recorded or new claim more or less likely. Empty when none bear on a claim.',
+      items: {
+        type: 'object',
+        properties: {
+          claim: { type: 'string', description: 'A recorded claim number, or n1, n2 for a new claim in this answer.' },
+          event: { type: 'integer', description: 'The id of an event in this stretch.' },
+          as: { type: 'string', enum: ['supports', 'confirms', 'undermines', 'contradicts'], description: 'How the event bears on the claim.' },
+          part: { type: 'string', description: 'The key of the part it bears on, only for a claim shown with parts.' },
+        },
+        required: ['claim', 'event', 'as'],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ['claims', 'rivals'],
+  required: ['claims', 'rivals', 'links'],
   additionalProperties: false,
 }
 
@@ -56,6 +73,7 @@ export interface SpokenLine {
 export interface ClaimsAnswer {
   claims?: { line: number; text: string }[]
   rivals?: { text: string; claims: string[] }[]
+  links?: { claim: string; event: number; as: 'supports' | 'confirms' | 'undermines' | 'contradicts'; part?: string }[]
 }
 
 /** What the characters said aloud in the rounds, numbered: all the step reads of the story. */
@@ -80,13 +98,18 @@ const unquoted = (text: string): string => {
 }
 
 export function claimsBrief(job: CommitJob, lines: readonly SpokenLine[]): string {
-  const so_far = job.store.story.records({ only: ['claims'] }).claims.slice(-CLAIMS_SHOWN)
+  const records = job.store.story.records({ only: ['claims'] })
+  const so_far = records.claims.slice(-CLAIMS_SHOWN)
+  const events = job.store.story.records({ rounds: job.rounds.map(round => ({ turn: round.turn, round: round.round })), only: ['events'] }).events
   return [
     'What was said:',
     ...lines.map(line => `${line.number}. ${line.entry.name}: "${unquoted(line.entry.utterance ?? '')}"`),
     '',
+    'Events in this stretch:',
+    ...(events.length === 0 ? ['- none'] : events.map(event => `- id ${event.id}: ${event.text}`)),
+    '',
     'Claims already recorded:',
-    ...(so_far.length === 0 ? ['- none'] : so_far.map(claim => `- ${claim.id}, ${claim.by ?? 'nobody in particular'}: ${claim.text}`)),
+    ...(so_far.length === 0 ? ['- none'] : so_far.map(claim => `- ${claim.id}, ${claim.by ?? 'nobody in particular'}: ${claim.text} [asserted in event ${claim.asserted_in ?? 'unknown'}${claim.parts.length === 0 ? '' : `; parts: ${claim.parts.map(part => part.key).join(', ')}`}]`)),
   ].join('\n')
 }
 
@@ -94,7 +117,7 @@ export function claimsBrief(job: CommitJob, lines: readonly SpokenLine[]): strin
  * Turns the step's answer into proposed claims: the speaker and the event the claim is made in come from the line it names, never from the model, and a claim the story refuses (the same words by the
  * same person, say) is left out alone. Rival sets are made last, from the recorded claims and the new ones. Returns what was written and what was left out, with the reason.
  */
-export function applyClaims(job: CommitJob, lines: readonly SpokenLine[], answer: ClaimsAnswer): { claims: number[]; rivals: number; left: string[] } {
+export function applyClaims(job: CommitJob, lines: readonly SpokenLine[], answer: ClaimsAnswer): { claims: number[]; rivals: number; links: number; left: string[] } {
   const story = job.store.story
   const left: string[] = []
   const made: (number | undefined)[] = []
@@ -126,16 +149,31 @@ export function applyClaims(job: CommitJob, lines: readonly SpokenLine[], answer
       left.push(error instanceof InvalidEditError ? error.problems.join('; ') : error instanceof Error ? error.message : String(error))
     }
   }
-  return { claims: made.filter((id): id is number => id !== undefined), rivals, left }
+  let links = 0
+  const eventIds = new Set(story.records({ rounds: job.rounds.map(round => ({ turn: round.turn, round: round.round })), only: ['events'] }).events.map(event => event.id))
+  for (const link of (answer.links ?? []).slice(0, MAX_CLAIM_LINKS)) {
+    const fresh = /^n(\d+)$/i.exec(String(link.claim).trim())
+    const claim = fresh === null ? Number(String(link.claim).trim().replace(/^#/, '')) : made[Number(fresh[1]) - 1]
+    if (claim === undefined || !known.has(claim)) { left.push(`claim ${String(link.claim)} is not recorded`); continue }
+    if (!eventIds.has(link.event)) { left.push(`event ${String(link.event)} is not in these rounds`); continue }
+    try {
+      story.edit({ turn, claimLinks: [{ claim, event: link.event, as: link.as, ...(link.part === undefined ? {} : { part: link.part }) }] } satisfies RecordsEdit)
+      links += 1
+    } catch (error) {
+      left.push(error instanceof InvalidEditError ? error.problems.join('; ') : error instanceof Error ? error.message : String(error))
+    }
+  }
+  return { claims: made.filter((id): id is number => id !== undefined), rivals, links, left }
 }
 
 /**
- * The step that finds the claims people make, run after a round with spoken lines and before the keeper: it reads only what was said and the claims so far, and proposes what is new. It never settles a
- * claim and never links evidence; a failure leaves the records as they were.
+ * The step that maintains claims before the keeper: it finds what people said and links events that bear on claims. It never settles a claim; each proposal is applied alone, so one bad proposal does
+ * not discard the others.
  */
-export async function runClaimsPass(job: CommitJob, parent: Agent, signal: AbortSignal): Promise<{ claims: number[]; rivals: number; left: string[] }> {
+export async function runClaimsPass(job: CommitJob, parent: Agent, signal: AbortSignal): Promise<{ claims: number[]; rivals: number; links: number; left: string[] }> {
   const lines = spokenLines(job)
-  if (lines.length === 0) return { claims: [], rivals: 0, left: [] }
+  const claims = job.store.story.claims.list()
+  if (lines.length === 0 && claims.length === 0) return { claims: [], rivals: 0, links: 0, left: [] }
   const settings = job.store.settings()
   const language = settings.prompts.language
   const answer = await runChild<ClaimsAnswer>({

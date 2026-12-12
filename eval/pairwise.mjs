@@ -1,7 +1,7 @@
 // Blinded pairwise review of recorded turns, for a person to judge what a model cannot judge for itself: voice, plausible choice, subtext, agency, restraint.
 // `make` pairs the same turns of two result files (rows-*.json), hides which file each text came from, and writes a sheet to fill in; `score` reads the sheet and tallies wins per criterion.
 //
-//   node eval/pairwise.mjs make <rows-a.json> <rows-b.json> [--row id] [--out dir] [--seed n] [--mask-names]
+//   node eval/pairwise.mjs make <rows-a.json> <rows-b.json> [--row id] [--from-turn n] [--after-fold] [--out dir] [--seed n] [--mask-names]
 //   node eval/pairwise.mjs score <dir>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -29,14 +29,17 @@ const textOf = (segments, mask) => segments.map((segment) => {
 }).filter((line) => line !== '').join('\n')
 
 /** The turns of two runs, matched by row and position. A turn that either run lacks is left out. */
-export function pairTurns(a, b, only) {
+export function pairTurns(a, b, only, fromTurn = 1, afterFold = false) {
   const pairs = []
   for (const left of a.results) {
     if (only !== undefined && left.row !== only) continue
-    const right = b.results.find((candidate) => candidate.row === left.row)
+    const right = b.results.find((candidate) => candidate.row === left.row && (left.run === undefined || candidate.run === left.run))
     if (right === undefined) continue
+    const folds = [...(left.compactions ?? []), ...(right.compactions ?? [])].filter(entry => entry.succeeded && typeof entry.turn === 'number').map(entry => entry.turn)
+    const first = afterFold ? Math.max(fromTurn, (folds.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...folds) + 1)) : fromTurn
     const count = Math.min(left.turns.length, right.turns.length)
     for (let index = 0; index < count; index += 1) {
+      if (index + 1 < first) continue
       if (left.turns[index].say !== right.turns[index].say) continue
       pairs.push({ row: left.row, turn: index + 1, say: left.turns[index].say, a: left.turns[index].segments ?? [], b: right.turns[index].segments ?? [] })
     }
@@ -44,9 +47,9 @@ export function pairTurns(a, b, only) {
   return pairs
 }
 
-export function make(a, b, { only, seed = 1, mask = false } = {}) {
+export function make(a, b, { only, seed = 1, mask = false, fromTurn = 1, afterFold = false } = {}) {
   const random = seeded(seed)
-  const items = pairTurns(a, b, only).map((pair, index) => {
+  const items = pairTurns(a, b, only, fromTurn, afterFold).map((pair, index) => {
     const swap = random() < 0.5
     const first = swap ? pair.b : pair.a
     const second = swap ? pair.a : pair.b
@@ -87,7 +90,7 @@ function main(argv) {
     const [fileA, fileB] = rest
     if (fileA === undefined || fileB === undefined) throw new Error('give two result files')
     const out = resolve(flag('--out') ?? 'pairwise')
-    const made = make(JSON.parse(readFileSync(fileA, 'utf8')), JSON.parse(readFileSync(fileB, 'utf8')), { only: flag('--row'), seed: Number(flag('--seed') ?? 1), mask: rest.includes('--mask-names') })
+    const made = make(JSON.parse(readFileSync(fileA, 'utf8')), JSON.parse(readFileSync(fileB, 'utf8')), { only: flag('--row'), seed: Number(flag('--seed') ?? 1), mask: rest.includes('--mask-names'), fromTurn: Number(flag('--from-turn') ?? 1), afterFold: rest.includes('--after-fold') })
     mkdirSync(out, { recursive: true })
     writeFileSync(join(out, 'sheet.md'), made.sheet)
     writeFileSync(join(out, 'choices.json'), `${JSON.stringify(made.blank, null, 2)}\n`)
@@ -99,7 +102,7 @@ function main(argv) {
     const tally = score(items, JSON.parse(readFileSync(join(dir, 'choices.json'), 'utf8')))
     console.log(`first file (A): ${a}\nsecond file (B): ${b}`)
     for (const [id, counts] of Object.entries(tally)) console.log(`${id.padEnd(11)} A ${counts.a}  B ${counts.b}  tie ${counts.tie}  blank ${counts.blank}`)
-  } else throw new Error('usage: pairwise.mjs make <a> <b> [--row id] [--out dir] [--seed n] [--mask-names] | score <dir>')
+  } else throw new Error('usage: pairwise.mjs make <a> <b> [--row id] [--from-turn n] [--after-fold] [--out dir] [--seed n] [--mask-names] | score <dir>')
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === new URL(import.meta.url).pathname) main(process.argv.slice(2))

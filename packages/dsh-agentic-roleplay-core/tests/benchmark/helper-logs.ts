@@ -9,6 +9,31 @@ export interface LogRow {
   data?: Record<string, unknown>
 }
 
+export interface CompactionRun {
+  turn: number | null
+  succeeded: boolean
+  shadowedTokens?: number
+  error?: string
+}
+
+/** Completed and failed compaction attempts in a chat log, in the order they started. */
+export function compactionRuns(rows: readonly LogRow[]): CompactionRun[] {
+  const summaries = new Map(rows.filter(row => row.type === 'compaction/summary').map(row => [String(row.data?.['compactionId']), row.data]))
+  const ends = new Map(rows.filter(row => row.type === 'compaction/end').map(row => [String(row.data?.['compactionId']), row.data]))
+  return rows.filter(row => row.type === 'compaction/start').map(row => {
+    const id = String(row.data?.['compactionId'])
+    const summary = summaries.get(id)
+    const end = ends.get(id)
+    const error = typeof end?.['error'] === 'string' ? end['error'] : end === undefined ? 'the compaction did not finish' : undefined
+    return {
+      turn: typeof row.data?.['turn'] === 'number' ? row.data['turn'] : null,
+      succeeded: summary !== undefined && error === undefined,
+      ...typeof summary?.['shadowedTokenCount'] === 'number' ? { shadowedTokens: summary['shadowedTokenCount'] } : {},
+      ...error === undefined ? {} : { error },
+    }
+  })
+}
+
 /** What one helper (a character, the record keeper, the world author, a suggester ...) did, from its own session log: the whole story of one run, for finding why it failed. */
 export interface HelperRun {
   id: string
@@ -115,12 +140,12 @@ export function collectHelpers(chatRows: readonly LogRow[], sessionsBase: string
 }
 
 /** What the helpers of a run add up to, for the results file. */
-export function helperTotals(runs: readonly HelperRun[]): { count: number; failed: number; refusals: number; byRole: Record<string, { count: number; failed: number }> } {
+export function helperTotals(runs: readonly HelperRun[]): { count: number; failed: number; refusals: number; ms: number; byRole: Record<string, { count: number; failed: number }> } {
   const byRole: Record<string, { count: number; failed: number }> = {}
   for (const run of runs) {
     const entry = byRole[run.role] ??= { count: 0, failed: 0 }
     entry.count += 1
     if (run.problem !== undefined) entry.failed += 1
   }
-  return { count: runs.length, failed: runs.filter(run => run.problem !== undefined).length, refusals: runs.reduce((sum, run) => sum + run.refusals, 0), byRole }
+  return { count: runs.length, failed: runs.filter(run => run.problem !== undefined).length, refusals: runs.reduce((sum, run) => sum + run.refusals, 0), ms: runs.reduce((sum, run) => sum + run.ms, 0), byRole }
 }

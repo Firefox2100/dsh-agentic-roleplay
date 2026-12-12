@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { childIds, helperTotals, summariseHelper, type LogRow } from './helper-logs.ts'
+import { childIds, compactionRuns, helperTotals, summariseHelper, type LogRow } from './helper-logs.ts'
 
 const rows = (ended: unknown, calls: { name: string; error?: boolean }[]): LogRow[] => [
   { type: 'subagent/descriptor', data: { agentModel: 'm1' } },
@@ -37,6 +37,21 @@ describe('reading a helper from its own log', () => {
   it('finds the helpers a chat started and adds them up by kind', () => {
     expect(childIds([{ type: 'subagent/catalog', data: { childId: 'a' } }, { type: 'user/message' }, { type: 'subagent/catalog', data: { childId: 'b' } }])).toEqual(['a', 'b'])
     const totals = helperTotals([summariseHelper('h1', rows({ kind: 'completed' }, [{ name: 'submit_result' }])), summariseHelper('h2', rows({ kind: 'max-tokens' }, []))])
-    expect(totals).toMatchObject({ count: 2, failed: 1, byRole: { 'You keep the story\'s records.': { count: 2, failed: 1 } } })
+    expect(totals).toMatchObject({ count: 2, failed: 1, ms: 180, byRole: { 'You keep the story\'s records.': { count: 2, failed: 1 } } })
+  })
+
+  it('lists successful, failed and unfinished compactions with their turn and size', () => {
+    expect(compactionRuns([
+      { type: 'compaction/start', data: { compactionId: 'a', turn: 4 } },
+      { type: 'compaction/summary', data: { compactionId: 'a', shadowedTokenCount: 1200 } },
+      { type: 'compaction/end', data: { compactionId: 'a', turn: 4 } },
+      { type: 'compaction/start', data: { compactionId: 'b', turn: 7 } },
+      { type: 'compaction/end', data: { compactionId: 'b', turn: 7, error: 'no summary' } },
+      { type: 'compaction/start', data: { compactionId: 'c', turn: null } },
+    ])).toEqual([
+      { turn: 4, succeeded: true, shadowedTokens: 1200 },
+      { turn: 7, succeeded: false, error: 'no summary' },
+      { turn: null, succeeded: false, error: 'the compaction did not finish' },
+    ])
   })
 })

@@ -25,6 +25,10 @@
         },
         {
           "type": "narration-clean"
+        },
+        {
+          "type": "speaks",
+          "character": "holmes"
         }
       ]
     },

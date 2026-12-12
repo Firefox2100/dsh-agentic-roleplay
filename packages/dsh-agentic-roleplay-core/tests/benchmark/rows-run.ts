@@ -12,7 +12,7 @@ import { liveDecisionService, newCounters } from './live.ts'
 import { judgeVoice, sheetsOf } from './voice.ts'
 import { writeFiles } from './write.ts'
 import type { Trace } from './trace.ts'
-import { collectHelpers, findSessionLog, helperTotals, readLog, type HelperRun } from './helper-logs.ts'
+import { collectHelpers, compactionRuns, findSessionLog, helperTotals, readLog, type CompactionRun, type HelperRun } from './helper-logs.ts'
 
 /** A running DSH with the roleplay plugin on a throwaway root: the rows are played in it as real stories, so what is measured is the whole product, models included. */
 export class StoryRig {
@@ -56,14 +56,24 @@ export interface RowRun {
   verdicts: Verdict[]
   /** The share of judged expectations that held; `undefined` when none could be judged. */
   score: number | undefined
-  turns: { say: string; seconds: number; segments: NarrationSegment[] }[]
+  turns: { say: string; seconds: number; segments: NarrationSegment[]; continuity?: ContinuitySnapshot }[]
   failure?: string | undefined
   /** For a row with a planted fault: whether the benchmark saw it (`caught`), or the product kept it out of the story (`defended`). */
   planted?: { what: string; outcome: 'caught' | 'defended' } | undefined
   /** What the helpers of the story (characters, keeper, authors, suggester ...) added up to; each one's whole run is in the trace. */
   helpers?: ReturnType<typeof helperTotals> | undefined
+  compactions?: CompactionRun[] | undefined
   seconds: number
   trace?: string | undefined
+}
+
+export interface ContinuitySnapshot {
+  beliefs: number
+  relationships: number
+  openThreads: number
+  threads: number
+  /** A stable digest of belief, relationship and thread state, excluding recall counters and timestamps. */
+  digest: string
 }
 
 interface Delivered { opening?: NarrationSegment[]; turns: { turn: number; output?: { segments: NarrationSegment[]; ooc?: { legal: boolean; note?: string; question?: boolean } } }[] }
@@ -76,6 +86,22 @@ const SETTLE_MS = Number(process.env['BENCH_SETTLE_SECONDS'] ?? '45') * 1000
 const TURN_LIMIT_MS = Number(process.env['BENCH_TURN_MINUTES'] ?? '20') * 60_000
 const POLL_MS = 3000
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+function continuityOf(root: string, session: string): ContinuitySnapshot {
+  const database = new DatabaseSync(join(root, 'sessions', session, 'session.sqlite'), { readOnly: true })
+  try {
+    const memories = database.prepare('SELECT character_id, kind, text, about, importance, turn, confidence FROM memories ORDER BY id').all()
+    const relationships = database.prepare('SELECT from_id, to_id, label, summary, familiarity, trust, affinity, tension, updated_turn FROM relationships ORDER BY from_id, to_id').all()
+    const threads = database.prepare('SELECT text, status, opened_turn, resolved_turn FROM story_threads ORDER BY id').all()
+    return {
+      beliefs: memories.filter(row => row['kind'] === 'belief').length,
+      relationships: relationships.length,
+      openThreads: threads.filter(row => row['status'] === 'open').length,
+      threads: threads.length,
+      digest: createHash('sha256').update(JSON.stringify({ memories, relationships, threads })).digest('hex').slice(0, 12),
+    }
+  } finally { database.close() }
+}
 
 /** Where DSH keeps the chat logs, to keep the game master's own record beside the trace. */
 const sessionsFolder = (): string => process.env['BENCH_DSH_SESSIONS'] ?? join(homedir(), '.dsh', 'sessions')
@@ -299,7 +325,7 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
       // the sections of the scene the game master was given in this turn, from the program's own trace of it
       const scene = await rig.api<{ trace?: { turn: number; scene?: { id: string }[] }[] }>(`/sessions/settings?id=${story()}`).then(read => [...(read.trace ?? [])].sort((a, b) => a.turn - b.turn).at(-1)?.scene?.map(part => part.id), () => undefined)
       steps.push({ segments, ...(ooc === undefined ? {} : { ooc }), ...(scene === undefined ? {} : { scene }) })
-      played.push({ say, seconds: Math.round((Date.now() - sent) / 1000), segments })
+      played.push({ say, seconds: Math.round((Date.now() - sent) / 1000), segments, continuity: continuityOf(rig.root, story()) })
     }
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error)
@@ -366,6 +392,7 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
   const voice = await voicesOf(script, composed.files, observation, trace)
   if (voice !== undefined) observation = { ...observation, voice }
   let helpers: HelperRun[] | undefined
+  let compactions: CompactionRun[] | undefined
   const verdicts = evaluate(script, observation)
   const describe = (expectation: Verdict['expectation']): string => Object.entries(expectation).filter(([key]) => key !== 'type').map(([, value]) => String(value)).join(' ')
   for (const verdict of verdicts) trace.expect(`${verdict.where}: ${verdict.expectation.type} ${describe(verdict.expectation)}`.trim(), verdict.held ?? false, verdict.held === undefined ? 'not judged' : verdict.found)
@@ -378,7 +405,9 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
     try {
       const chat = findSessionLog(sessionsFolder(), `session-${session}`)
       if (chat !== undefined) {
-        helpers = collectHelpers(readLog(chat), sessionsFolder(), keepLogTo === undefined ? undefined : keepLogTo.replace(/\.chat\.jsonl\.zstd$/, '.helpers'))
+        const rows = readLog(chat)
+        compactions = compactionRuns(rows)
+        helpers = collectHelpers(rows, sessionsFolder(), keepLogTo === undefined ? undefined : keepLogTo.replace(/\.chat\.jsonl\.zstd$/, '.helpers'))
         for (const run of helpers) trace.event('helper', { ...run })
       }
     } catch (error) { trace.note(`the helpers' logs could not be read: ${error instanceof Error ? error.message : String(error)}`) }
@@ -389,5 +418,5 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
   for (const file of named) await rm(join(places['workspace']!, file), { force: true })
   await rig.api('/worlds/refresh', { method: 'POST' }).catch(() => undefined)
   const planted = row.plant === undefined ? undefined : { what: row.plant.what, outcome: verdicts.some(verdict => verdict.held === false && row.plant!.caught.includes(verdict.expectation.type)) ? 'caught' as const : 'defended' as const }
-  return { row: row.id, language: row.language, run: 0, data: dataHash(data, row), verdicts, score: held(verdicts), turns: played, failure, planted, ...helpers === undefined ? {} : { helpers: helperTotals(helpers) }, seconds: Math.round((Date.now() - began) / 1000), trace: trace.file }
+  return { row: row.id, language: row.language, run: 0, data: dataHash(data, row), verdicts, score: held(verdicts), turns: played, failure, planted, ...helpers === undefined ? {} : { helpers: helperTotals(helpers) }, ...compactions === undefined ? {} : { compactions }, seconds: Math.round((Date.now() - began) / 1000), trace: trace.file }
 }

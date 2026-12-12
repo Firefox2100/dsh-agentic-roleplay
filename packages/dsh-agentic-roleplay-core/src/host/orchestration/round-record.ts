@@ -4,6 +4,7 @@ import type { Outcome } from './protocol.ts'
 import type { Utterance } from './protocol.ts'
 import { sameWords } from './defaults.ts'
 import { decisions } from './turn-rules.ts'
+import { observeSurroundings } from './observation.ts'
 import type { TurnState } from './turn-state.ts'
 import type { ResolveReport, TurnOwner } from './turn-engine.ts'
 
@@ -58,6 +59,10 @@ export function recordRound(store: TurnStore, owner: TurnOwner, state: TurnState
   const effects = new Map<string, ItemEffect[]>()
   const done = store.commit(updates.map(entry => entry.update))
   updates.forEach(({ key }, index) => { effects.set(key, done[index] ?? []) })
+  for (const [key, check] of checked) {
+    const member = state.cast.find(candidate => candidate.key === key)
+    if (check.ok && check.plan.from !== check.move.to && member !== undefined) observeSurroundings(store.story, member.character.id, owner.turn)
+  }
   const tracked = new Map(updates.map(({ key }) => [key, store.changeVariables(owner.turn, decided.get(key)?.outcome.variableChanges ?? []).map(effect => ({ subject: effect.subjectName, name: effect.variable.name, from: describeValue(effect.variable, effect.from), to: describeValue(effect.variable, effect.to) }))]))
   const journey = [...checked].flatMap(([character, check]) => (check.ok && state.cast.find(candidate => candidate.key === character)?.character.control === 'player' ? [check.plan.travelSeconds ?? 0] : []))[0]
   const time = store.endRound(owner.turn, round, state.elapsed, journey)

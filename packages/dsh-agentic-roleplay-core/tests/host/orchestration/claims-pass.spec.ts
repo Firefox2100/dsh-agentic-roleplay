@@ -5,15 +5,15 @@ import { jobOf } from '../../benchmark/claims.ts'
 
 const made = (id: string) => CLAIMS_CASES.find(candidate => candidate.id === id)!
 
-describe('the step that finds the claims people make', () => {
-  it('reads only the lines said aloud, numbered, with the claims already recorded', () => {
+describe('the step that maintains claims', () => {
+  it('reads the lines, the events they belong to and the claims already recorded', () => {
     const { job, session } = jobOf(made('evidence-for'), 'en', 'pass')
     const lines = spokenLines(job)
     expect(lines.map(line => [line.number, line.entry.character])).toEqual([[1, 'pavel']])
     const brief = claimsBrief(job, lines)
     expect(brief).toContain('1. Pavel: "Yes, I took it from the study last night."')
-    expect(brief).toMatch(/- 1, odile: Pavel took the ledger from the study\./)
-    expect(brief).not.toContain('Mara saw Pavel carrying')
+    expect(brief).toContain('Mara saw Pavel carrying')
+    expect(brief).toMatch(/- 1, odile: Pavel took the ledger from the study\. \[asserted in event 1\]/)
     session.close()
   })
 
@@ -46,7 +46,22 @@ describe('the step that finds the claims people make', () => {
     session.close()
   })
 
+  it('keeps a valid evidence link when another proposal is the claim\'s own assertion', () => {
+    const { job, session, priorClaims, roundEvents } = jobOf(made('evidence-for'), 'en', 'pass')
+    const written = applyClaims(job, spokenLines(job), {
+      claims: [], rivals: [],
+      links: [
+        { claim: String(priorClaims[0]), event: roundEvents[0]!, as: 'supports' },
+        { claim: String(priorClaims[0]), event: 1, as: 'supports' },
+      ],
+    })
+    expect(written.links).toBe(1)
+    expect(written.left).toEqual(['event 1 is not in these rounds'])
+    expect(session.claims.get(priorClaims[0]!)?.links).toMatchObject([{ eventId: roundEvents[0], bearing: 'supports' }])
+    session.close()
+  })
+
   it('asks for lists that may be empty, so a stretch with no claim costs nothing', () => {
-    expect(CLAIMS_RESULT.required).toEqual(['claims', 'rivals'])
+    expect(CLAIMS_RESULT.required).toEqual(['claims', 'rivals', 'links'])
   })
 })

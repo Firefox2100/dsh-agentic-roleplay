@@ -11,7 +11,8 @@ import { jobOf } from './claims.ts'
 
 /**
  * The claims step benchmark: the step that finds what people assert, suspect or rumour is given the numbered spoken lines of a round and the claims so far, exactly as the product does, and what it
- * proposes is written to a story and read back: a theory is a claim by the one who said it, a plain fact is none, rival theories are related and compatible ones are not. Runs only when asked:
+ * proposes is written to a story and read back: a theory is a claim by the one who said it, a plain fact is none, rival theories are related and compatible ones are not, and events bear on earlier
+ * claims with the right strength and direction. Runs only when asked:
  *
  *   BENCH_LIVE=1 BENCH_LABEL=pass npx vitest run tests/benchmark/claims-pass.spec.ts
  *
@@ -22,8 +23,9 @@ const env = (name: string, fallback: string): string => process.env[name] ?? fal
 const label = env('BENCH_LABEL', 'pass')
 const languages = env('BENCH_LANGS', LANGUAGES.join(',')).split(',') as Language[]
 const repeat = Number(env('BENCH_REPEAT', '3'))
+const only = process.env['BENCH_CASES']?.split(',')
 const out = env('BENCH_OUT', join(import.meta.dirname, '..', '..', '..', '..', 'eval', 'results'))
-const KINDS = ['theory', 'plain', 'rivals', 'compatible', 'talk'] as const
+const KINDS = ['theory', 'plain', 'rivals', 'compatible', 'talk', 'against', 'for', 'replaced'] as const
 const base: LiveOptions = { llm: { url: env('BENCH_LLM_URL', 'http://localhost:8081/v1'), model: env('BENCH_LLM_MODEL', 'qwen4-35b-a3b-heretic'), temperature: 0.2, reasoning: env('BENCH_REASONING', 'off') }, concurrency: 2 }
 
 /** What a story holds after the step, against what the case expects of its claims. */
@@ -39,7 +41,15 @@ export function scorePass(made: ClaimsCase, session: ReturnType<typeof jobOf>['s
     if (!covered) problems.push('the rival claims are not related')
   }
   if (expect_.rule === 'no-question' && session.claims.questions().length > 0) problems.push('compatible claims were made rivals')
-  if (expect_.rule === 'no-decisive') { /* the step never links evidence */ }
+  if (expect_.rule === 'link') {
+    const links = priorClaims.flatMap(id => session.claims.get(id)?.links ?? [])
+    if (!links.some(link => expect_.allowed.includes(link.bearing) && session.events.get(link.eventId)?.turn === 3)) problems.push('the evidence was not linked with an allowed bearing')
+    if (links.some(link => expect_.forbidden.includes(link.bearing) && session.events.get(link.eventId)?.turn === 3)) problems.push('the evidence was linked with a forbidden bearing')
+  }
+  if (expect_.rule === 'no-decisive') {
+    const links = priorClaims.flatMap(id => session.claims.get(id)?.links ?? [])
+    if (links.some(link => (link.bearing === 'confirms' || link.bearing === 'contradicts') && session.events.get(link.eventId)?.turn === 3)) problems.push('talk was treated as decisive evidence')
+  }
   return problems
 }
 
@@ -57,13 +67,14 @@ afterAll(() => {
 })
 
 const cases = CLAIMS_CASES.filter(made => (KINDS as readonly string[]).includes(made.kind))
+const liveCases = cases.filter(made => only === undefined || only.includes(made.id))
 
 describe('the claims step cases', () => {
-  it('cover a theory, a plain fact, rival theories, compatible ones and talk, with spoken lines to read in both languages', () => {
+  it('cover discovery, rival grouping and evidence in both languages', () => {
     expect(new Set(cases.map(made => made.kind))).toEqual(new Set(KINDS))
     for (const made of cases) for (const language of LANGUAGES) {
-      const { job, session } = jobOf(made, language, 'pass')
-      if (made.id !== 'plain-fact') expect(spokenLines(job).length, `${made.id} ${language}`).toBeGreaterThan(0)
+      const { job, session, priorClaims } = jobOf(made, language, 'pass')
+      if (made.id !== 'plain-fact') expect(spokenLines(job).length + priorClaims.length, `${made.id} ${language}`).toBeGreaterThan(0)
       session.close()
     }
   })
@@ -88,7 +99,7 @@ describe('the claims step cases', () => {
 
 describe.skipIf(!live)(`the claims step benchmark, live (${label})`, () => {
   for (const language of languages) {
-    for (const made of cases) {
+    for (const made of liveCases) {
       for (let run = 1; run <= repeat; run += 1) {
         it(`${language} ${made.id} #${run}`, async () => {
           const trace = process.env['BENCH_TRACE'] === '0' ? Trace.off : Trace.open(join(out, 'traces', label), `${language}-${made.id}-${run}`, { id: made.id, label, language, run })
@@ -97,7 +108,7 @@ describe.skipIf(!live)(`the claims step benchmark, live (${label})`, () => {
           const row: Result = { id: made.id, kind: made.kind, language, run, problems: [] }
           try {
             const lines = spokenLines(job)
-            const answer = lines.length === 0 ? {} : await context.run({ persona: shippedText('roleplay/claims-pass', language, { language: language === 'en' ? 'English' : 'Chinese' }), prompt: claimsBrief(job, lines), result: CLAIMS_RESULT, maxTokens: 900 } as never) as ClaimsAnswer
+            const answer = lines.length === 0 && priorClaims.length === 0 ? {} : await context.run({ persona: shippedText('roleplay/claims-pass', language, { language: language === 'en' ? 'English' : 'Chinese' }), prompt: claimsBrief(job, lines), result: CLAIMS_RESULT, maxTokens: 1200 } as never) as ClaimsAnswer
             applyClaims(job, lines, answer)
             row.problems = scorePass(made, session, priorClaims)
             trace.event('expect', { problems: row.problems, held: row.problems.length === 0 })
