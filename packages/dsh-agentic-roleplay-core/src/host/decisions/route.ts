@@ -1,4 +1,4 @@
-import type { DecisionService, NoulAnswer } from '@dsh-ai-providers/core'
+import type { DecisionService, NoulAnswer, RequestPriority } from '@dsh-ai-providers/core'
 import type { DecisionMode, SiteReport } from '../../shared/decisions.ts'
 import { MAX_SAMPLES } from '../../shared/decisions.ts'
 
@@ -113,9 +113,9 @@ export async function routeVerdicts<Key>(route: Route<Key>, signal: AbortSignal)
 export const modeFor = (mode: DecisionMode, service: unknown): DecisionMode => (mode === 'hybrid' && service === undefined ? 'llm' : mode)
 
 /** Asks the decision model one yes-or-no question for each key about one state, in a single request; the answers are probabilities of yes. */
-export async function askYesNo(service: DecisionService, state: Record<string, unknown>, asks: readonly { key: string; instructions: string }[], signal: AbortSignal): Promise<Map<string, number>> {
+export async function askYesNo(service: DecisionService, state: Record<string, unknown>, asks: readonly { key: string; instructions: string }[], signal: AbortSignal, priority: RequestPriority = 'foreground'): Promise<Map<string, number>> {
   const questions = Object.fromEntries(asks.map(({ key, instructions }) => [key, { type: 'noul' as const, instructions }]))
-  const { answers } = await service.decide(state, questions, { priority: 'background', signal })
+  const { answers } = await service.decide(state, questions, { priority, signal })
   return new Map(asks.map(({ key }) => [key, (answers as Record<string, NoulAnswer>)[key]!.probability]))
 }
 

@@ -64,12 +64,13 @@ function refusal(story: TurnStore['story'], turn: number, trigger: Record<string
 }
 
 /**
- * What is wrong with a plan's answer: a trigger that changes records is always sent back; one the story would refuse is sent back once, with the reasons, and then left out
- * (the plan itself is worth more than a trigger the model cannot get right), so the check is made by a function that remembers.
+ * What is wrong with a plan's answer: forced player action and missing grounding are each sent back once; hard trigger effects are always refused; a trigger the story would refuse is sent back once.
+ * Problems left after that correction are omitted so that a usable plan survives one bad part.
  */
 export const planChecker = (story: TurnStore['story'], turn: number, most: number): ((answer: PlanAnswer) => string | undefined) => {
   let refused = false
   let forced = false
+  let ungrounded = false
   return (answer) => {
     const hard = softProblem(answer)
     if (hard !== undefined) return hard
@@ -78,12 +79,26 @@ export const planChecker = (story: TurnStore['story'], turn: number, most: numbe
       forced = true
       return `item ${driven.join(', ')} of the plan makes the player's character act, speak or feel as the story wants: the player decides that. Write it as what happens in the world, or as what follows if the player chooses something, or leave it out.`
     }
+    const badGround = invalidGround(story, answer)
+    if (badGround.length > 0 && !ungrounded) {
+      ungrounded = true
+      return `The plan cites records that do not exist: ${badGround.join('; ')}. Use only the thread and goal numbers and trigger keys in the brief, or leave those references out.`
+    }
     if (refused) return undefined
     const problems = (answer.triggers ?? []).slice(0, most).map(trigger => refusal(story, turn, trigger)).filter((problem): problem is string => problem !== undefined)
     if (problems.length === 0) return undefined
     refused = true
     return problems.join('\n')
   }
+}
+
+const invalidGround = (story: TurnStore['story'], answer: PlanAnswer): string[] => {
+  const triggers = new Set([...story.triggers.list().filter(trigger => trigger.origin === 'story').map(trigger => trigger.key), ...(answer.triggers ?? []).map(trigger => String(trigger.key ?? ''))])
+  return (answer.items ?? []).flatMap((item, index) => [
+    ...(item.trigger_keys ?? []).filter(key => !triggers.has(key)).map(key => `item ${index + 1}, trigger ${key}`),
+    ...(item.thread_ids ?? []).filter(id => story.threads.get(id) === undefined).map(id => `item ${index + 1}, thread ${id}`),
+    ...(item.goal_ids ?? []).filter(id => story.factionIntents.get(id) === undefined).map(id => `item ${index + 1}, goal ${id}`),
+  ])
 }
 
 export const softProblem = (answer: PlanAnswer): string | undefined => {
@@ -138,7 +153,7 @@ export function storyPlanner(deps: { agentOf: (chat: string) => Agent | undefine
       if (parent === undefined) throw new Error(`no agent for chat ${job.chat}`)
       const check = planChecker(store.story, job.turn, settings.plan.perPass)
       const answer = await runChild<PlanAnswer>({
-        parent, signal, turn: job.turn, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'authoring', estimateAnswer(LIMITS, settings.prompts.language)), ...childModel(settings, 'authoring'),
+        parent, signal, turn: job.turn, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'authoring', estimateAnswer(LIMITS, settings.prompts.language), 'background'), ...childModel(settings, 'authoring'),
         trace: childTrace(store, 'authoring', 'story plan'),
         persona: promptFor(parent, 'roleplay/planner', settings.prompts.language),
         prompt: planBrief(store, job, job.reason),
@@ -165,7 +180,9 @@ export function storyPlanner(deps: { agentOf: (chat: string) => Agent | undefine
         }
       }
       const known = new Set(story.triggers.list().filter(trigger => trigger.origin === 'story').map(trigger => trigger.key))
-      const items: PlanItem[] = (answer.items ?? []).slice(0, MAX_PLAN_ITEMS).filter(item => item.text.trim() !== '' && item.forces_player !== true).map(item => ({ text: item.text.trim().slice(0, MAX_PLAN_TEXT), overturnedBy: (item.overturned_by ?? '').trim().slice(0, MAX_PLAN_TEXT), triggers: (item.trigger_keys ?? []).filter(key => known.has(key)), threads: (item.thread_ids ?? []).filter(id => story.threads.get(id) !== undefined), goals: (item.goal_ids ?? []).filter(id => story.factionIntents.get(id) !== undefined) }))
+      const items: PlanItem[] = (answer.items ?? []).slice(0, MAX_PLAN_ITEMS)
+        .filter(item => item.text.trim() !== '' && item.forces_player !== true && invalidGround(story, { items: [item] }).length === 0)
+        .map(item => ({ text: item.text.trim().slice(0, MAX_PLAN_TEXT), overturnedBy: (item.overturned_by ?? '').trim().slice(0, MAX_PLAN_TEXT), triggers: (item.trigger_keys ?? []).filter(key => known.has(key)), threads: item.thread_ids ?? [], goals: item.goal_ids ?? [] }))
       writePlan(story, { turn: job.turn, items, note: (answer.note ?? '').trim().slice(0, MAX_PLAN_NOTE) })
       return { changed: true, made, failed, cancelled }
     },

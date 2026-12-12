@@ -83,9 +83,9 @@ export class SqliteRelationshipRepository implements RelationshipRepository {
     }))
   }
 
-  cite(fromId: CharacterId, toId: CharacterId, eventId: number): void {
+  cite(fromId: CharacterId, toId: CharacterId, turn: number, eventId: number): void {
     if (this.db.get('SELECT id FROM events WHERE id = ?', [eventId]) === undefined) throw new NotFoundError(`event ${eventId} does not exist`)
-    this.db.run('UPDATE relationship_log SET event_id = ? WHERE id = (SELECT MAX(id) FROM relationship_log WHERE from_id = ? AND to_id = ?)', [eventId, fromId, toId])
+    this.db.run('UPDATE relationship_log SET event_id = ? WHERE id = (SELECT MAX(id) FROM relationship_log WHERE from_id = ? AND to_id = ? AND turn = ?)', [eventId, fromId, toId, turn])
   }
 
   history(fromId: CharacterId, toId: CharacterId): RelationshipChange[] {
@@ -93,6 +93,11 @@ export class SqliteRelationshipRepository implements RelationshipRepository {
       id: row.id, fromId: row.from_id, toId: row.to_id, turn: row.turn, label: row.label, summary: row.summary,
       familiarity: row.familiarity, trust: row.trust, affinity: row.affinity, tension: row.tension, ...(row.event_id === null ? {} : { eventId: row.event_id }),
     }))
+  }
+
+  historyPairs(): { fromId: CharacterId; toId: CharacterId }[] {
+    return this.db.all<{ from_id: number; to_id: number }>('SELECT DISTINCT from_id, to_id FROM relationship_log ORDER BY from_id, to_id')
+      .map(row => ({ fromId: row.from_id, toId: row.to_id }))
   }
 
   get(fromId: CharacterId, toId: CharacterId): Relationship | undefined {

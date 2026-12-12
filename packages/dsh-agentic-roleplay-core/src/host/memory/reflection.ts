@@ -614,7 +614,7 @@ export function memoryReflector(deps: { agentOf: (chat: string) => Agent | undef
             const askable = ids.filter(id => (shown.perceptions.get(id)?.event.turn ?? -1) >= belief.turn)
             const answers = askable.length === 0 ? new Map<string, number>() : await askYesNo(service,
               { held_by: referent(material.character), belief: belief.text, things: Object.fromEntries(askable.map(id => [`p${id}`, shown.perceptions.get(id)!.perception.content])) },
-              askable.map(id => ({ key: `p${id}`, instructions: store.text('roleplay/decide-reflection', { thing: `p${id}` }) })), signal)
+              askable.map(id => ({ key: `p${id}`, instructions: store.text('roleplay/decide-reflection', { thing: `p${id}` }) })), signal, 'background')
             return new Map(ids.map(id => [id, answers.get(`p${id}`) ?? 0]))
           }
           const routed = await routeVerdicts<number>({

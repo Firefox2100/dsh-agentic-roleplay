@@ -350,7 +350,13 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
     if ((link.event === undefined) === (link.eventNew === undefined)) problems.push(`${where}: name the event by "event" or "event_new", not both or neither`)
     else eventRefOk(link.event, link.eventNew, where)
   })
-  list(edit.relationships).forEach((relation, index) => eventRefOk(relation.event, relation.eventNew, `relationships[${index}]`))
+  const relationshipPairs = new Set<string>()
+  list(edit.relationships).forEach((relation, index) => {
+    eventRefOk(relation.event, relation.eventNew, `relationships[${index}]`)
+    const pair = `${relation.from}\u0000${relation.to}`
+    if (relationshipPairs.has(pair)) problems.push(`relationships[${index}]: the relationship from "${relation.from}" to "${relation.to}" is already changed in this edit`)
+    relationshipPairs.add(pair)
+  })
   list(edit.knowledge).forEach((entry, index) => eventRefOk(entry.event, entry.eventNew, `knowledge[${index}]`))
 
   list(edit.variableChanges).forEach((change, index) => {
@@ -413,7 +419,7 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
         ...(fields.affinity === undefined ? {} : { affinity: fields.affinity }), ...(fields.tension === undefined ? {} : { tension: fields.tension }),
       }
       target.relationships.upsert(byKey.get(from)!.id, byKey.get(to)!.id, patch, edit.turn, relation.event)
-      if (relation.eventNew !== undefined) afterEvents.push(() => target.relationships.cite(byKey.get(from)!.id, byKey.get(to)!.id, result.eventIds[relation.eventNew!]!))
+      if (relation.eventNew !== undefined) afterEvents.push(() => target.relationships.cite(byKey.get(from)!.id, byKey.get(to)!.id, edit.turn, result.eventIds[relation.eventNew!]!))
       result.writes += 1
     }
     for (const retraction of list(edit.relationshipRetractions)) {

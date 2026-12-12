@@ -40,6 +40,10 @@ export class AfterTurnJobs {
   private readonly tracking = new Set<string>()
   private readonly erranding = new Set<string>()
   private readonly planning = new Set<string>()
+  private readonly reflectionRuns = new Map<string, { turn: number; cancel: AbortController }>()
+  private readonly pendingReflections = new Map<string, { owner: { chat: string; turn: number }; reason: Exclude<ReflectionReason, 'manual'>; cancel: AbortSignal }>()
+  private readonly planRuns = new Map<string, { turn: number; cancel: AbortController }>()
+  private readonly pendingPlans = new Map<string, { owner: { chat: string; turn: number }; reason: Exclude<PlanReason, 'manual'>; cancel: AbortSignal }>()
 
   constructor(private readonly deps: AfterTurnDeps) {}
 
@@ -91,22 +95,40 @@ export class AfterTurnJobs {
 
   private reflectionDue(owner: { chat: string; turn: number }): Exclude<ReflectionReason, 'manual'> | undefined {
     const store = this.deps.stores(owner.chat)
-    return store === undefined || this.reflecting.has(owner.chat) ? undefined : dueReflection(store, owner.turn)
+    return store === undefined ? undefined : dueReflection(store, owner.turn)
   }
 
   /** The characters sort what they have taken in into what they believe. The one failure that matters to the player, a pass they asked for, is kept for the settings tab. */
   private reflect(owner: { chat: string; turn: number }, reason: ReflectionReason, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined) return
+    const active = this.reflectionRuns.get(owner.chat)
+    if (active !== undefined) {
+      if (reason !== 'manual' && owner.turn > active.turn) {
+        this.pendingReflections.set(owner.chat, { owner, reason, cancel })
+        active.cancel.abort()
+      }
+      return
+    }
+    const controller = new AbortController()
+    this.reflectionRuns.set(owner.chat, { turn: owner.turn, cancel: controller })
+    const signal = AbortSignal.any([cancel, controller.signal])
     this.reflecting.add(owner.chat)
-    this.deps.track(owner.chat, this.deps.boundaries().reflector.reflect({ chat: owner.chat, turn: owner.turn, store, reason }, cancel)
+    this.deps.track(owner.chat, this.deps.boundaries().reflector.reflect({ chat: owner.chat, turn: owner.turn, store, reason }, signal)
       .then((report) => { if (report.characters.length > 0) this.deps.written(owner.chat) })
       .catch((error: unknown) => {
-        if (cancel.aborted) return
+        if (signal.aborted) return
         recordFailure(store.story, messageOf(error))
         this.deps.problem(`what the characters believe was not sorted: ${messageOf(error)}`, owner.chat)
       })
-      .finally(() => { this.reflecting.delete(owner.chat) }), true)
+      .finally(() => {
+        if (this.reflectionRuns.get(owner.chat)?.cancel !== controller) return
+        this.reflectionRuns.delete(owner.chat)
+        this.reflecting.delete(owner.chat)
+        const pending = this.pendingReflections.get(owner.chat)
+        this.pendingReflections.delete(owner.chat)
+        if (pending !== undefined && !pending.cancel.aborted) this.reflect(pending.owner, pending.reason, pending.cancel)
+      }), true)
   }
 
   /** Fit what was made up into the rest of the world, when enough of it is waiting or some has waited long; with `idle` (the player is away and no turn will come to age it) whatever waits. */
@@ -147,7 +169,7 @@ export class AfterTurnJobs {
         const need = AUTHORING_NEEDS.find(candidate => candidate === request.need)
         if (need === undefined) { this.deps.problem(`a trigger asked the world author for "${request.need}", which is not a reason to make something up`, owner.chat); continue }
         try {
-          await this.deps.boundaries().author.create({ chat: owner.chat, turn: owner.turn, need, what: request.text, store }, cancel)
+          await this.deps.boundaries().author.create({ chat: owner.chat, turn: owner.turn, need, what: request.text, store, priority: 'background' }, cancel)
           this.deps.written(owner.chat)
         } catch (error) {
           if (!cancel.aborted) this.deps.problem(`the world author could not make what a trigger asked for: ${messageOf(error)}`, owner.chat)
@@ -159,7 +181,7 @@ export class AfterTurnJobs {
   /** The story's plan is looked at when the records say it needs it (or every few turns), in the background: it only ever sets beats and cues. */
   private plan(owner: { chat: string; turn: number }, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
-    if (store === undefined || this.planning.has(owner.chat)) return
+    if (store === undefined) return
     const { plan } = store.settings()
     if (!plan.auto) return
     const reason = planDue(store.story, owner.turn, plan)
@@ -177,14 +199,32 @@ export class AfterTurnJobs {
   private look(owner: { chat: string; turn: number }, reason: PlanReason, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined) return
+    const active = this.planRuns.get(owner.chat)
+    if (active !== undefined) {
+      if (reason !== 'manual' && owner.turn > active.turn) {
+        this.pendingPlans.set(owner.chat, { owner, reason, cancel })
+        active.cancel.abort()
+      }
+      return
+    }
+    const controller = new AbortController()
+    this.planRuns.set(owner.chat, { turn: owner.turn, cancel: controller })
+    const signal = AbortSignal.any([cancel, controller.signal])
     this.planning.add(owner.chat)
-    this.deps.track(owner.chat, this.deps.boundaries().planKeeper.keep({ chat: owner.chat, turn: owner.turn, store, reason: PLAN_REASONS[reason] }, cancel)
+    this.deps.track(owner.chat, this.deps.boundaries().planKeeper.keep({ chat: owner.chat, turn: owner.turn, store, reason: PLAN_REASONS[reason] }, signal)
       .then((report) => {
         for (const failure of report.failed) this.deps.problem(`a trigger the plan asked for was not made: ${failure}`, owner.chat)
         if (report.changed || report.made.length > 0 || report.cancelled.length > 0) this.deps.written(owner.chat)
       })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the story's plan was not looked at: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.planning.delete(owner.chat) }), true)
+      .catch((error: unknown) => { if (!signal.aborted) this.deps.problem(`the story's plan was not looked at: ${messageOf(error)}`, owner.chat) })
+      .finally(() => {
+        if (this.planRuns.get(owner.chat)?.cancel !== controller) return
+        this.planRuns.delete(owner.chat)
+        this.planning.delete(owner.chat)
+        const pending = this.pendingPlans.get(owner.chat)
+        this.pendingPlans.delete(owner.chat)
+        if (pending !== undefined && !pending.cancel.aborted) this.look(pending.owner, pending.reason, pending.cancel)
+      }), true)
   }
 
   /** The statements that triggers wait on are judged; a trigger fires from the verdict at the next look. */

@@ -17,6 +17,18 @@ export interface AskDeps {
   problem: (message: string, chat?: string) => void
 }
 
+async function mapConcurrent<T, R>(values: readonly T[], concurrency: number, work: (value: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(values.length)
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, async () => {
+    while (next < values.length) {
+      const index = next++
+      results[index] = await work(values[index]!)
+    }
+  }))
+  return results
+}
+
 /** Every character acts at the same time; one that fails or answers badly is reported, not fatal. */
 export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 | 2, keys: readonly string[], cast: readonly CastMember[], state: TurnState, run: RunCharacter, signal: AbortSignal, away = false): Promise<Attempt> {
   const { store, boundaries } = deps
@@ -25,7 +37,7 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
   // One vector of the moment serves every character; the search of what each remembers is its own.
   const queryVector = number === 1 && store !== undefined ? await store.queryVector(state.situation, signal) : undefined
   const time = store?.time(owner.turn)
-  const answers = await Promise.all(keys.map(async (key): Promise<CharacterReport | CharacterFailure> => {
+  const answers = await mapConcurrent(keys, store?.settings().characterConcurrency ?? 1, async (key): Promise<CharacterReport | CharacterFailure> => {
     const member = cast.find(candidate => candidate.key === key)
     if (member === undefined) return { character: key, name: key, reason: 'no such character' }
     const previous = number === 2 ? state.first?.reports.find(report => report.character === key) : undefined
@@ -88,7 +100,7 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
       deps.problem(`${member.character.name} could not act: ${reason}`, owner.chat)
       return { character: key, name: member.character.name, reason, technical: true }
     }
-  }))
+  })
   return {
     reports: answers.filter((answer): answer is CharacterReport => 'intent' in answer),
     failures: answers.filter((answer): answer is CharacterFailure => 'reason' in answer),

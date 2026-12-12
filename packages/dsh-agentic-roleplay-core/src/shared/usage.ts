@@ -3,7 +3,7 @@ export interface TokenCount {
   input: number
   cached: number
   output: number
-  /** The input of requests whose service gave no cache figure at all (LocalAI does not), so a cache that hit cannot be told from one that missed. Absent in records written before it was kept. */
+  /** The input of requests whose service gave no cache figure at all, so a cache that hit cannot be told from one that missed. Absent in records written before it was kept. */
   unreported?: number
   /** How many requests the service gave no usage for at all, so their tokens are missing from the sums rather than zero. Absent when every request reported. */
   unknown?: number

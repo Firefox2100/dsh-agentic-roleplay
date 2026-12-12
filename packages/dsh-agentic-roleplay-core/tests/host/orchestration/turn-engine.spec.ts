@@ -94,6 +94,28 @@ describe('activating the characters', () => {
     expect(requests.every(request => request.attempt === 1 && request.reaction === undefined && request.earlier === undefined)).toBe(true)
   })
 
+  it('bounds character work without changing the report order', async () => {
+    store.characterConcurrency = 2
+    let active = 0
+    let mostActive = 0
+    const releases: (() => void)[] = []
+    const run: RunCharacter = async request => {
+      active += 1
+      mostActive = Math.max(mostActive, active)
+      await new Promise<void>(resolve => { releases.push(resolve) })
+      active -= 1
+      return { intent: `${request.member.key} acts`, commitment: 'low' }
+    }
+    const pending = engine.activate(owner, { situation }, run, signal)
+    await vi.waitFor(() => { expect(releases).toHaveLength(2) })
+    releases.splice(0).forEach(resolve => { resolve() })
+    await vi.waitFor(() => { expect(releases).toHaveLength(2) })
+    releases.splice(0).forEach(resolve => { resolve() })
+    const attempt = await pending
+    expect(mostActive).toBe(2)
+    expect(attempt.reports.map(report => report.character)).toEqual(keys)
+  })
+
   it('says who is being asked while they are, and nothing once they have answered', async () => {
     let during: unknown
     const { run } = scriptedRunner({ bob: { intent: 'b', commitment: 'low' } })
@@ -1490,9 +1512,14 @@ describe('what the player could do next', () => {
 
   it('made too late for their turn are dropped: the next turn has started', async () => {
     let release!: (lines: string[]) => void
-    boundaries.suggester = { suggest: () => new Promise((done) => { release = done }) }
+    let cancelled = false
+    boundaries.suggester = { suggest: (_job, signal) => new Promise((done) => {
+      release = done
+      signal.addEventListener('abort', () => { cancelled = true; done([]) }, { once: true })
+    }) }
     await deliver()
     engine.skip({ chat: 'session-1', turn: 2 })
+    expect(cancelled).toBe(true)
     release(three)
     await settled()
     expect(store.notes()).toEqual([])

@@ -34,7 +34,7 @@ export function characterRunner(deps: { parent: Agent; boundaries: () => Boundar
     const folders = external.length === 0 ? undefined : await deps.store.folders?.().then(roots => foldersLine(roots, languageOf(settings.prompts.language)))
     const named = request.member.character.tier === 'background' && settings.models.background.trim() !== '' ? settings.models.background : settings.models.characters
     const said = request.away === true ? [] : [...new Set([...ownLines(deps.store, request.member.character), ...(deps.store.delivered?.(request.member.key) ?? [])])]
-    const result = await runChild({ parent: deps.parent, signal, sampling: childSampling(settings, 'characters', answerEstimate(settings.prompts.language, request.away === true)), ...childModel(settings, 'characters', named), trace: childTrace(deps.store, 'characters', request.member.character.name, recalledOf(request), named, request.away === true ? 'off stage' : undefined), reasoningEffort: deps.store.settings().reasoning.children, persona: brief.persona, prompt: folders === undefined ? brief.prompt : `${brief.prompt}\n\n${folders}`, tools, external, maxCalls: deps.store.settings().memory.lookupCalls + (external.length === 0 ? 0 : EXTERNAL_CALLS), result: request.away === true ? AWAY_ACTION_SCHEMA : CHARACTER_ACTION_SCHEMA, unenforced: ['thought'], beforeSubmit: submitGate(settings.prompts.language, background, said) })
+    const result = await runChild({ parent: deps.parent, signal, sampling: childSampling(settings, 'characters', answerEstimate(settings.prompts.language, request.away === true), request.away === true ? 'background' : 'foreground'), ...childModel(settings, 'characters', named), trace: childTrace(deps.store, 'characters', request.member.character.name, recalledOf(request), named, request.away === true ? 'off stage' : undefined), reasoningEffort: deps.store.settings().reasoning.children, persona: brief.persona, prompt: folders === undefined ? brief.prompt : `${brief.prompt}\n\n${folders}`, tools, external, maxCalls: deps.store.settings().memory.lookupCalls + (external.length === 0 ? 0 : EXTERNAL_CALLS), result: request.away === true ? AWAY_ACTION_SCHEMA : CHARACTER_ACTION_SCHEMA, unenforced: ['thought'], beforeSubmit: submitGate(settings.prompts.language, background, said) })
     return withoutRepeat(parseCharacterAction(result), said)
   }
 }
@@ -148,7 +148,7 @@ export function answerRunner(deps: { parent: Agent; boundaries: () => Boundaries
   return async (request, signal) => {
     const brief = deps.boundaries().characterContext.brief(request)
     const result = await runChild<{ answer: string }>({
-      parent: deps.parent, signal, sampling: childSampling(deps.store.settings(), 'records', estimateAnswer([MAX_OOC_ANSWER], deps.store.settings().prompts.language)), ...childModel(deps.store.settings(), 'records'), trace: childTrace(deps.store, 'records', 'answer to the player'), reasoningEffort: deps.store.settings().reasoning.children,
+      parent: deps.parent, signal, sampling: childSampling(deps.store.settings(), 'records', estimateAnswer([MAX_OOC_ANSWER], deps.store.settings().prompts.language), 'foreground'), ...childModel(deps.store.settings(), 'records'), trace: childTrace(deps.store, 'records', 'answer to the player'), reasoningEffort: deps.store.settings().reasoning.children,
       persona: request.text('roleplay/ask-answerer', { name: request.member.character.name }), prompt: brief.prompt, tools: [], maxCalls: 3, result: ANSWER_SCHEMA,
     })
     return result.answer

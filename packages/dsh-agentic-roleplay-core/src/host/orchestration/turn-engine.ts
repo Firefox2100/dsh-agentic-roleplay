@@ -124,6 +124,8 @@ export class TurnEngine {
   /** What a reflection the player asked for is cancelled with, as `stop` does for the turn. */
   private readonly reflectionCancels = new Map<string, AbortController>()
   private readonly planCancels = new Map<string, AbortController>()
+  /** Suggestion requests are replaceable: a new turn makes the previous turn's unfinished request useless. */
+  private readonly suggestionCancels = new Map<string, AbortController>()
   /** Chats whose characters away from the player are being asked about what fell due: one run at a time. */
   private readonly offstage = new Set<string>()
   /** Told when a round of characters begins; the function it returns is told how the round went. Used to trace rounds, never to decide anything. */
@@ -767,6 +769,7 @@ export class TurnEngine {
     this.states.get(chat)?.cancel.abort()
     this.reflectionCancels.get(chat)?.abort()
     this.planCancels.get(chat)?.abort()
+    this.suggestionCancels.get(chat)?.abort()
   }
 
   /** The same for every chat the engine has seen; used when the plugin unloads. */
@@ -794,6 +797,8 @@ export class TurnEngine {
     this.reflectionCancels.delete(chat)
     this.planCancels.get(chat)?.abort()
     this.planCancels.delete(chat)
+    this.suggestionCancels.get(chat)?.abort()
+    this.suggestionCancels.delete(chat)
     this.states.delete(chat)
     this.chains.delete(chat)
     this.delivered.delete(chat)
@@ -806,6 +811,8 @@ export class TurnEngine {
   private stateFor({ chat, turn }: TurnOwner): TurnState {
     const known = this.states.get(chat)
     if (known?.turn === turn) return known
+    this.suggestionCancels.get(chat)?.abort()
+    this.suggestionCancels.delete(chat)
     const fresh = this.blankState(chat, turn)
     this.states.set(chat, fresh)
     return fresh
@@ -944,7 +951,11 @@ export class TurnEngine {
     const store = this.stores(owner.chat)
     const count = store?.settings().suggestions.count ?? 0
     if (store === undefined || count === 0) return
-    this.track(owner.chat, this.boundaries().suggester.suggest({ chat: owner.chat, turn: owner.turn, store, count, output }, state.cancel.signal)
+    this.suggestionCancels.get(owner.chat)?.abort()
+    const controller = new AbortController()
+    this.suggestionCancels.set(owner.chat, controller)
+    const signal = AbortSignal.any([state.cancel.signal, controller.signal])
+    const job = this.boundaries().suggester.suggest({ chat: owner.chat, turn: owner.turn, store, count, output }, signal)
       .then((made) => {
         if (made.length === 0 || this.states.get(owner.chat) !== state) return
         const lines = tidySuggestions(made)
@@ -953,7 +964,7 @@ export class TurnEngine {
         store.putNote({ kind: 'suggestions', turn: owner.turn, lines })
       })
       .catch((error: unknown) => {
-        if (state.cancel.signal.aborted) return
+        if (signal.aborted) return
         this.problem(`suggestions for turn ${owner.turn} were not made: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
         if (this.states.get(owner.chat) !== state) return
         try {
@@ -962,7 +973,8 @@ export class TurnEngine {
         } catch (failed) {
           this.problem(`suggestions for turn ${owner.turn} could not be made from the story either: ${failed instanceof Error ? failed.message : String(failed)}`, owner.chat)
         }
-      }))
+      }).finally(() => { if (this.suggestionCancels.get(owner.chat) === controller) this.suggestionCancels.delete(owner.chat) })
+    this.track(owner.chat, job)
   }
 
   /** After the output is delivered: start writing what is due, without waiting for it. */

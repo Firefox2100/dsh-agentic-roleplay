@@ -65,6 +65,12 @@ Each run in the activity list shows its brief in parts (each paragraph that open
 
 An invalid external edit is logged and the last valid settings remain active. The complete defaults are listed in [Configuration reference](../reference/configuration).
 
+## Calibrating a deployment
+
+Open **Settings -> Role Play** and choose **Calibrate this deployment** to measure a configured language model with synthetic text. The quick run compares cold and cached requests at several context sizes, then tries several levels of character concurrency. The full run adds larger contexts and another concurrency level. No story text is sent, but the selected model will be busy until the run finishes or you stop it.
+
+The result suggests defaults for simultaneous character requests, the game master's working conversation size, and the fraction retained when older conversation is folded. Select the values you want and apply them together. They become profile defaults for new stories; existing stories keep their settings. The background-work result is advisory because a synthetic run does not reproduce a full foreground turn mixed with record keeping, suggestions, images and other queued work.
+
 ### Recall check
 
 Open **Recall check** from the right sidebar and describe a possible moment. Choose one character, or leave it on everyone with the player. The page shows the memories each character would receive, their clarity, and the factors behind their ranking. It also lists available background and counts of known people, places, things and routes.

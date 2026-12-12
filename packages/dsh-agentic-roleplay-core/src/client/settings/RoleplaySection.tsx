@@ -10,6 +10,7 @@ import { SyncSettings } from './SyncSettings.tsx'
 import { WorkflowPicker } from '../widgets/workflow-picker/WorkflowPicker.tsx'
 import { formLabels } from './locales.ts'
 import type { RoleplaySettingsFace } from './settings-controller.ts'
+import { CalibrationCard } from './CalibrationCard.tsx'
 
 export type RoleplaySectionProps =
   PropsRuntime<'settings.section'>
@@ -24,6 +25,7 @@ export function RoleplaySection(props: RoleplaySectionProps) {
       <h2>{t('title')}</h2>
       <p>{t('description')}</p>
       <SetupNotice t={t} />
+      <CalibrationCard text={props.calibrationText} current={state.performance} writable={state.writable} apply={props.applyPerformance} />
       <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
         <SettingsValueField
           id="roleplay-root-path"

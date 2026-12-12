@@ -57,11 +57,20 @@ describe('what opened a thread, what taught a character of a place, what changed
     expect(store.relationships.history(id('helen'), id('holmes'))).toHaveLength(3)
   })
 
+  it('does not attach a new event to an older relationship state when the cited edit changes nothing', () => {
+    store.edit({ turn: 1, relationships: [{ from: 'helen', to: 'holmes', label: 'friend', trust: 0.5 }] })
+    store.edit({ turn: 2, events: [{ ...happening('Holmes greets Helen.'), turn: 2 }], relationships: [{ from: 'helen', to: 'holmes', trust: 0.5, eventNew: 0 }] })
+    const history = store.relationships.history(id('helen'), id('holmes'))
+    expect(history).toMatchObject([{ turn: 1 }])
+    expect(history[0]).not.toHaveProperty('eventId')
+  })
+
   it('refuses an event that does not exist, or one named twice, and a thread position the edit does not have', () => {
     expect(problemsOf({ turn: 1, threadsOpened: ['A question.'], threadEvents: [{ threadNew: 0, role: 'opened', event: 99 }] })[0]).toContain('there is no event 99')
     expect(problemsOf({ turn: 1, events: [happening('x')], threadsOpened: ['A question.'], threadEvents: [{ threadNew: 3, role: 'opened', eventNew: 0 }] })[0]).toContain('no position 3')
     expect(problemsOf({ turn: 1, relationships: [{ from: 'helen', to: 'holmes', label: 'friend', event: 1, eventNew: 0 }] })[0]).toContain('not both')
     expect(problemsOf({ turn: 1, knowledge: [{ character: 'helen', kind: 'location', subject: 'study', eventNew: 4 }] })[0]).toContain('no position 4')
+    expect(problemsOf({ turn: 1, relationships: [{ from: 'helen', to: 'holmes', label: 'friend' }, { from: 'helen', to: 'holmes', trust: 0.5 }] }).some(problem => problem.includes('already changed in this edit'))).toBe(true)
     expect(store.threads.list()).toEqual([])
   })
 
@@ -83,7 +92,7 @@ describe('what a character used to believe', () => {
     store.edit({ turn: 3, beliefEdits: [{ id: id0, text: 'Holmes hides things, but can be trusted.' }] })
     store.edit({ turn: 5, beliefEdits: [{ id: id0, confidence: 'doubtful' }] })
     const past = store.memories.past(id('helen'))
-    expect(past.map(entry => [entry.text, entry.how, entry.formedTurn, entry.endedTurn, entry.memoryId])).toEqual([['Holmes can be trusted.', 'revised', 1, 3, id0], ['Holmes hides things, but can be trusted.', 'revised', 1, 5, id0]])
+    expect(past.map(entry => [entry.text, entry.how, entry.formedTurn, entry.endedTurn, entry.memoryId])).toEqual([['Holmes can be trusted.', 'revised', 1, 3, id0], ['Holmes hides things, but can be trusted.', 'revised', 3, 5, id0]])
     expect(store.memories.get(id0)?.text).toBe('Holmes hides things, but can be trusted.')
   })
 

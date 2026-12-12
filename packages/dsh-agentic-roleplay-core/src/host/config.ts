@@ -2,6 +2,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { DEFAULT_OFFLOAD, type OffloadConfig } from '../shared/offload.ts'
 import { DEFAULT_SYNC, type SyncConfig } from '../shared/sync.ts'
+import { DEFAULT_PERFORMANCE, type PerformanceDefaults } from '../shared/calibration.ts'
 
 /** Root used when the profile configures none. */
 export const DEFAULT_ROOT_PATH = '~/dsh-roleplay'
@@ -70,6 +71,8 @@ export interface Config {
   importConfidence: Volatile<number>
   /** Whether the world authoring chat asks before each change to the world: `ask` shows each change and waits, `auto` makes them at once (the files it replaces are kept in the world's `.trash`). */
   authoringApproval: Volatile<string>
+  /** Deployment-calibrated defaults copied into new stories; every story may override them. */
+  performanceDefaults: Volatile<PerformanceDefaults>
 }
 
 export const Config = z.object({
@@ -103,4 +106,9 @@ export const Config = z.object({
   importDecisions: z.union([z.const('llm'), z.const('decision')]).default('llm').volatile(),
   importConfidence: z.number().min(0).max(1).default(0.7).volatile(),
   authoringApproval: z.union([z.const('ask'), z.const('auto')]).default('ask').volatile(),
+  performanceDefaults: z.object({
+    characterConcurrency: z.number().min(1).max(30).default(DEFAULT_PERFORMANCE.characterConcurrency),
+    workingTokens: z.number().min(0).max(1_000_000).default(DEFAULT_PERFORMANCE.workingTokens),
+    retainRatio: z.number().min(0.1).max(0.9).default(DEFAULT_PERFORMANCE.retainRatio),
+  }).default({ ...DEFAULT_PERFORMANCE }).volatile(),
 })

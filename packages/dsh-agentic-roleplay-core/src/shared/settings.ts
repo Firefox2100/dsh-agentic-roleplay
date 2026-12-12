@@ -19,6 +19,8 @@ export interface ChatSettings {
   maxRounds: number
   /** The most characters asked to act in one round. */
   maxCharacters: number
+  /** The most character model requests run at once. Their decisions still share the same pre-round state. */
+  characterConcurrency: number
   memory: {
     /** Whether characters remember imperfectly: details fade with age and unimportance, and they may misperceive. Off for exact recall. */
     flaky: boolean
@@ -406,6 +408,7 @@ const text = (max: number, fallback: string): TextSpec => ({ kind: 'text', max, 
 export const SETTINGS_SPEC = {
   maxRounds: integer(1, 10, 3),
   maxCharacters: integer(1, 30, 4),
+  characterConcurrency: integer(1, 30, 1),
   memory: { flaky: flag(true), recall: integer(1, 30, 12), lookup: flag(true), lookupCalls: integer(1, 20, 5), verify: flag(true), backlogRounds: integer(1, 100, 6), claims: choice(['pass', 'keeper', 'off'], 'pass'), overRetrieve: integer(1, 10, 4), associate: integer(0, 10, 2), diversity: ratio(0, 1, 0.3), foldedFade: ratio(0.05, 1, 0.5) },
   context: {
     limitTokens: integer(0, 1_000_000, 0),

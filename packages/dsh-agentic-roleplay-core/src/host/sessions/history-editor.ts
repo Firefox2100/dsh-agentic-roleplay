@@ -32,7 +32,7 @@ export function readSessionHistory(deps: WorldStateDeps, id: string): EditorHist
       id: thread.id, text: thread.text, status: thread.status, openedTurn: thread.openedTurn, ...(thread.resolvedTurn === undefined ? {} : { resolvedTurn: thread.resolvedTurn }),
       ...(event(thread.openedEventId) === undefined ? {} : { opened: event(thread.openedEventId)! }), ...(event(thread.resolvedEventId) === undefined ? {} : { resolved: event(thread.resolvedEventId)! }), playerKnows: thread.playerKnows,
     })),
-    relationships: session.relationships.list().flatMap((relation) => {
+    relationships: session.relationships.historyPairs().flatMap((relation) => {
       const changes = session.relationships.history(relation.fromId, relation.toId)
       if (changes.length < 2 && !changes.some(change => change.eventId !== undefined)) return []
       return [{ from: name(relation.fromId), to: name(relation.toId), changes: changes.map(change => ({ turn: change.turn, label: change.label, trust: change.trust, affinity: change.affinity, tension: change.tension, ...(event(change.eventId) === undefined ? {} : { event: event(change.eventId)! }) })) }]

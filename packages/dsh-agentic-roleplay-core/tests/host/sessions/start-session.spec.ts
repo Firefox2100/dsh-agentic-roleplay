@@ -79,6 +79,14 @@ describe('starting with settings', () => {
     expect(readSettings(join(root, 'sessions', started.id))).toEqual({ ...DEFAULT_SETTINGS, clock: { ...DEFAULT_SETTINGS.clock, timeZone: 'UTC' } })
   })
 
+  it('copies deployment performance defaults into a new story, while explicit story settings win', async () => {
+    deps.settingsDefaults = () => ({ characterConcurrency: 2, context: { ...DEFAULT_SETTINGS.context, workingTokens: 128000, retainRatio: 0.4 } })
+    const inherited = await startSession(deps, playAsArthur)
+    expect(readSettings(join(root, 'sessions', inherited.id))).toMatchObject({ characterConcurrency: 2, context: { workingTokens: 128000, retainRatio: 0.4 } })
+    const overridden = await startSession(deps, { ...playAsArthur, settings: { characterConcurrency: 5, context: { retainRatio: 0.7 } } })
+    expect(readSettings(join(root, 'sessions', overridden.id))).toMatchObject({ characterConcurrency: 5, context: { workingTokens: 128000, retainRatio: 0.7 } })
+  })
+
   it('plays a world in the language its file declares unless the start chose another, and in English for a language without prompts of its own', async () => {
     await write(join(root, 'worlds', 'blackwater folder', 'world.json'), { id: 'blackwater', name: 'The Blackwater Observatory', language: 'ja-JP' })
     await (deps.worlds as WorldCatalog).list({ refresh: true })

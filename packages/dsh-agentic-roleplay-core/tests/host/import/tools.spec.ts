@@ -159,7 +159,7 @@ describe('the context of an import step', () => {
     const decided = contextOf(exec, { ...settings(), decisions: 'decision' }, () => '')
     const answers = await decided.decide!({ text: 'piece' }, [{ key: 'a', instructions: 'is it?' }])
     expect([...answers]).toEqual([['a', 0.9]])
-    expect(service.decide).toHaveBeenCalledWith({ text: 'piece' }, { a: { type: 'noul', instructions: 'is it?' } }, expect.objectContaining({ priority: 'background' }))
+    expect(service.decide).toHaveBeenCalledWith({ text: 'piece' }, { a: { type: 'noul', instructions: 'is it?' } }, expect.objectContaining({ priority: 'foreground' }))
   })
 
   it('fails the question, so that the survey says why, when none is loaded', async () => {

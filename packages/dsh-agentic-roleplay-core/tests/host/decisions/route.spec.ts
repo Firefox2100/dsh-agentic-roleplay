@@ -96,7 +96,9 @@ describe('asking a decision model yes-or-no questions', () => {
     const decide = vi.fn(async () => ({ answers: { s1: { type: 'noul', probability: 0.9 }, s2: { type: 'noul', probability: 0.1 } }, model: 'm' }))
     const asked = await askYesNo({ decide } as unknown as DecisionService, { events: ['e'] }, [{ key: 's1', instructions: 'one' }, { key: 's2', instructions: 'two' }], signal)
     expect([...asked]).toEqual([['s1', 0.9], ['s2', 0.1]])
-    expect(decide).toHaveBeenCalledWith({ events: ['e'] }, { s1: { type: 'noul', instructions: 'one' }, s2: { type: 'noul', instructions: 'two' } }, { priority: 'background', signal })
+    expect(decide).toHaveBeenCalledWith({ events: ['e'] }, { s1: { type: 'noul', instructions: 'one' }, s2: { type: 'noul', instructions: 'two' } }, { priority: 'foreground', signal })
+    await askYesNo({ decide } as unknown as DecisionService, {}, [{ key: 's1', instructions: 'one' }], signal, 'background')
+    expect(decide).toHaveBeenLastCalledWith({}, { s1: { type: 'noul', instructions: 'one' } }, { priority: 'background', signal })
   })
 })
 

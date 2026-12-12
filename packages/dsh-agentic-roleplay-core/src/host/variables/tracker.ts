@@ -120,7 +120,7 @@ export function variableTracker(deps: {
             const service = deps.decisions?.()
             if (service === undefined) throw new Error('no decision service is selected, or the selected one is not loaded')
             const state = { happened: job.deeds.join('\n').slice(0, DEEDS_CHARS), narration: job.narration.slice(0, NARRATION_CHARS), ...(job.input.trim() === '' ? {} : { player_wrote: job.input }) }
-            return await askYesNo(service, state, keys.map(key => ({ key, instructions: question(job.store, byKey.get(key)!, tr) })), signal)
+            return await askYesNo(service, state, keys.map(key => ({ key, instructions: question(job.store, byKey.get(key)!, tr) })), signal, 'background')
           },
           llm: async (keys) => {
             const asked = keys.map(key => byKey.get(key)!)

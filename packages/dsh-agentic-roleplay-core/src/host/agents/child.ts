@@ -138,9 +138,9 @@ export type ChildKind = 'characters' | 'suggestions' | 'authoring' | 'records'
  * What the settings of a chat say about how a kind of helper is asked: prose is free, the keepers of records exact. A helper whose answer has a declared size (its `estimate`, in tokens)
  * is let produce that with room to spare, no more than the chat's ceiling for its kind.
  */
-export function childSampling(settings: { sampling: Record<ChildKind, number> & Record<SharedSamplingKey, number> & { tools: 'auto' | 'required'; maxTokens: number; shortMaxTokens: number; headroom: number } }, kind: ChildKind, estimate?: number): ChildSampling {
+export function childSampling(settings: { sampling: Record<ChildKind, number> & Record<SharedSamplingKey, number> & { tools: 'auto' | 'required'; maxTokens: number; shortMaxTokens: number; headroom: number } }, kind: ChildKind, estimate?: number, priority?: ChildSampling['priority']): ChildSampling {
   const ceiling = kind === 'characters' || kind === 'suggestions' ? settings.sampling.shortMaxTokens : settings.sampling.maxTokens
-  return { temperature: settings.sampling[kind], ...(kind === 'characters' ? sharedSamplingOf(settings.sampling) : {}), toolChoice: settings.sampling.tools, maxTokens: estimate === undefined ? ceiling : Math.min(ceiling, outputBudget(estimate, settings.sampling.headroom)), priority: kind === 'characters' || kind === 'authoring' ? 'foreground' : 'background' }
+  return { temperature: settings.sampling[kind], ...(kind === 'characters' ? sharedSamplingOf(settings.sampling) : {}), toolChoice: settings.sampling.tools, maxTokens: estimate === undefined ? ceiling : Math.min(ceiling, outputBudget(estimate, settings.sampling.headroom)), priority: priority ?? (kind === 'characters' || kind === 'authoring' ? 'foreground' : 'background') }
 }
 
 const briefOf = (prompt: string): { brief?: BriefSection[] } => { const brief = briefSections(prompt); return brief.length > 1 ? { brief } : {} }

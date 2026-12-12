@@ -83,7 +83,7 @@ export async function repeatFindings(job: GateJob, deps: RepeatDeps, signal: Abo
         const parent = deps.agentOf(job.chat)
         if (parent === undefined) throw new Error(`no agent for chat ${job.chat}`)
         const answer = await runChild<{ reason: string; stale: number[] }>({
-          parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimateAnswer([REASON_CHARS, 0], settings.prompts.language)), ...childModel(settings, 'records'), trace: childTrace(job.store, 'records', 'repeats check'),
+          parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimateAnswer([REASON_CHARS, 0], settings.prompts.language), 'foreground'), ...childModel(settings, 'records'), trace: childTrace(job.store, 'records', 'repeats check'),
           persona: `${promptFor(parent, PROMPT, settings.prompts.language, { sentence: 'each numbered sentence' })}\n\nGive your reason in one short sentence first, then the numbers of the sentences that are stale filler.`,
           prompt: `The narration:\n${job.narration}\n\nThe sentences told in an earlier turn:\n${candidates.map((sentence, index) => `${index + 1}. ${sentence}\n   Earlier: ${shown(sentence).slice(-300)}`).join('\n')}`,
           result: REPEAT_RESULT,

@@ -46,6 +46,8 @@ export interface FakeStore extends TurnStore {
   completed: number
   /** What the chat's settings allow; change it to change the settings the engine reads. */
   maxRounds: number
+  /** The most character runs the fake settings allow at once. */
+  characterConcurrency: number
   /** The rounds whose records are not written yet. */
   queue: RoundRecord[]
   /** The session behind the store, to set up and read what the store does not offer. */
@@ -70,10 +72,11 @@ export function fakeStore(cast: CastMember[], maxRounds = 3): FakeStore {
     sleeping: new Map(),
     completed: 0,
     maxRounds,
+    characterConcurrency: 1,
     cast: () => cast,
     rules: () => store.ruled,
     text: (id, variables) => shippedText(id, 'en', variables),
-    settings: () => ({ ...DEFAULT_SETTINGS, maxRounds: store.maxRounds, suggestions: { count: 0 }, preview: { enabled: false } }),
+    settings: () => ({ ...DEFAULT_SETTINGS, maxRounds: store.maxRounds, characterConcurrency: store.characterConcurrency, suggestions: { count: 0 }, preview: { enabled: false } }),
     time: turn => readTime(session, store.settings().clock, turn, store.wall),
     beginTurn: turn => startTurn(session, store.settings().clock, turn, store.wall),
     endRound: (turn, round, stated, minimum) => passRound(session, store.settings().clock, turn, round, store.wall, stated, minimum),

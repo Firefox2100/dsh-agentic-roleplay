@@ -366,6 +366,8 @@ export interface CreateJob {
   what: string
   /** The player asked for it in a legal out-of-character command: a decree, not a judgement of the story's need. */
   decreed?: boolean
+  /** Whether the player is waiting for this creation. Triggered work after a delivered turn is background. */
+  priority?: 'foreground' | 'background'
   store: TurnStore
 }
 

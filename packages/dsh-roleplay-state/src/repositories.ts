@@ -400,10 +400,12 @@ export interface RelationshipRepository {
    * @throws {InvalidValueError} for a new profile without a label, towards itself, or with a value out of range.
    */
   upsert(fromId: CharacterId, toId: CharacterId, patch: RelationshipPatch, turn: number, eventId?: number): Relationship
-  /** Names the event that changed a profile, on its latest state. @throws {NotFoundError} */
-  cite(fromId: CharacterId, toId: CharacterId, eventId: number): void
+  /** Names the event that changed a profile in this turn. @throws {NotFoundError} */
+  cite(fromId: CharacterId, toId: CharacterId, turn: number, eventId: number): void
   /** Every state the profile was in, oldest first, each with the turn it began and the event that changed it when known. */
   history(fromId: CharacterId, toId: CharacterId): RelationshipChange[]
+  /** Every directed pair for which history exists, including profiles since retracted. */
+  historyPairs(): { fromId: CharacterId; toId: CharacterId }[]
   get(fromId: CharacterId, toId: CharacterId): Relationship | undefined
   /** How a character sees others. */
   from(characterId: CharacterId): Relationship[]

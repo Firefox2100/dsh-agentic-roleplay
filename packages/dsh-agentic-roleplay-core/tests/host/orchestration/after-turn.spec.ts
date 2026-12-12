@@ -1,5 +1,5 @@
 import { createSessionStore, type SessionStore } from '@dsh-agentic-roleplay/state'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AfterTurnJobs } from '../../../src/host/orchestration/after-turn.ts'
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
 import type { Boundaries, PlanJob, ReflectionJob, TurnStore } from '../../../src/host/orchestration/boundaries.ts'
@@ -113,5 +113,24 @@ describe('the story\'s plan', () => {
     await run({ auto: true }, 3, true)
     expect(problems).toEqual(['the story\'s plan was not looked at: no answer'])
     expect(written).toEqual([])
+  })
+
+  it('stops an obsolete automatic look and runs the latest turn instead', async () => {
+    const signals: AbortSignal[] = []
+    const releases: (() => void)[] = []
+    const store = { story: session, settings: () => ({ ...quiet, plan: { ...DEFAULT_SETTINGS.plan, auto: true, minTurns: 1 } }) } as unknown as TurnStore
+    const keeper = { keep: (job: PlanJob, signal: AbortSignal) => new Promise<typeof report>((resolve, reject) => {
+      kept.push(job); signals.push(signal); releases.push(() => { resolve(report) })
+      signal.addEventListener('abort', () => { reject(signal.reason) }, { once: true })
+    }) }
+    const jobsOf = new AfterTurnJobs({ boundaries: () => ({ planKeeper: keeper }) as unknown as Boundaries, stores: () => store, track: (_chat, job) => { jobs.push(job) }, problem: (message) => { problems.push(message) }, written: (chat) => { written.push(chat) } })
+    jobsOf.start({ chat: 'c', turn: 3 }, new AbortController().signal)
+    jobsOf.start({ chat: 'c', turn: 4 }, new AbortController().signal)
+    await vi.waitFor(() => { expect(kept.map(job => job.turn)).toEqual([3, 4]) })
+    expect(signals[0]?.aborted).toBe(true)
+    releases[1]!()
+    await Promise.allSettled(jobs)
+    expect(problems).toEqual([])
+    expect(written).toEqual(['c'])
   })
 })

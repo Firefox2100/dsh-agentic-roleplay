@@ -91,7 +91,7 @@ export function triggerJudge(deps: { agentOf: (chat: string) => Agent | undefine
         const service = deps.decisions?.()
         if (service === undefined) throw new Error('no decision service is selected, or the selected one is not loaded')
         const asked = await askYesNo(service, { recorded_events: scene.events.length === 0 ? ['none yet'] : scene.events, where_everyone_is: scene.cast.length === 0 ? ['nobody'] : scene.cast },
-          keys.map(key => ({ key: `s${key}`, instructions: store.text('roleplay/decide-trigger', { statement: statementOf(key) }) })), signal)
+          keys.map(key => ({ key: `s${key}`, instructions: store.text('roleplay/decide-trigger', { statement: statementOf(key) }) })), signal, 'background')
         return new Map(keys.map(key => [key, asked.get(`s${key}`)!]))
       }
 

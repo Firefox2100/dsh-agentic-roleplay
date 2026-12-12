@@ -89,7 +89,7 @@ const signal = new AbortController().signal
 
 describe('the planner', () => {
   it('writes the plan it is given, makes the beats it asks for and keeps only the triggers that exist', async () => {
-    answer = { items: [{ text: 'The guild closes the harbor.', overturned_by: 'the harbor master is won over', trigger_keys: ['dusk', 'nothing'] }], note: 'Let the closure be felt.', triggers: [trigger('dusk')] }
+    answer = { items: [{ text: 'The guild closes the harbor.', overturned_by: 'the harbor master is won over', trigger_keys: ['dusk'] }], note: 'Let the closure be felt.', triggers: [trigger('dusk')] }
     const report = await keeper().keep(job(), signal)
     expect(report).toEqual({ changed: true, made: ['dusk'], failed: [], cancelled: [] })
     expect(readPlan(session)).toEqual({ turn: 5, note: 'Let the closure be felt.', items: [{ text: 'The guild closes the harbor.', overturnedBy: 'the harbor master is won over', triggers: ['dusk'], threads: [], goals: [] }] })
@@ -121,6 +121,16 @@ describe('the planner', () => {
     expect(refusals[0]).toContain('item 1')
     expect(refusals[1]).toBeUndefined()
     expect(readPlan(session)!.items.map(item => item.text)).toEqual(['If the player\'s character goes out in the rain, a cold follows.'])
+  })
+
+  it('sends unknown grounding references back once and omits an item that still cites them', async () => {
+    answer = { items: [{ text: 'A false lead persists.', thread_ids: [999], goal_ids: [998], trigger_keys: ['missing'] }] }
+    await keeper().keep(job(), signal)
+    expect(refusals[0]).toContain('thread 999')
+    expect(refusals[0]).toContain('goal 998')
+    expect(refusals[0]).toContain('trigger missing')
+    expect(refusals[1]).toBeUndefined()
+    expect(readPlan(session)!.items).toEqual([])
   })
 
   it('makes no more triggers than one look may', async () => {

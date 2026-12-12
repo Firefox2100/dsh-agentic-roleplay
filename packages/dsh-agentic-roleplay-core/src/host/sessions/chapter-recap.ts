@@ -43,7 +43,7 @@ export async function recapChapter(deps: RecapDeps, id: string, signal: AbortSig
   const settings = readSettings(sessionFolder(directory, id))
   const result = await runChild<{ recap: string }>({
     parent, signal, reasoningEffort: settings.reasoning.children,
-    sampling: childSampling(settings, 'records', estimateAnswer([MAX_RECAP], settings.prompts.language)),
+    sampling: childSampling(settings, 'records', estimateAnswer([MAX_RECAP], settings.prompts.language), 'foreground'),
     persona: promptFor(parent, 'roleplay/chapter-recap', settings.prompts.language),
     prompt: made.lines.map(line => `- ${line}`).join('\n'),
     result: RESULT,

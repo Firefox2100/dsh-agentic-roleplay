@@ -52,6 +52,13 @@ export interface StartSessionDeps {
   now?: () => number
   /** Told once a story is made and its chat exists, so that background work for it (a world's starter music) can begin. */
   started?: (chat: string) => void
+  /** Deployment defaults copied into a new story before its own settings are applied. */
+  settingsDefaults?: () => Partial<ChatSettings>
+}
+
+function overlay(base: unknown, given: unknown): unknown {
+  if (typeof base !== 'object' || base === null || Array.isArray(base) || typeof given !== 'object' || given === null || Array.isArray(given)) return given
+  return Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(given)])].map(key => [key, key in given ? overlay((base as Record<string, unknown>)[key], (given as Record<string, unknown>)[key]) : (base as Record<string, unknown>)[key]]))
 }
 
 /**
@@ -104,9 +111,11 @@ export async function startSession(deps: StartSessionDeps, request: StartSession
   const name = request.name?.trim() || world.summary.name
   if (name.length > MAX_NAME_LENGTH) throw new InvalidStartError(`the name must be at most ${MAX_NAME_LENGTH} characters`)
 
-  let settings: ChatSettings = DEFAULT_SETTINGS
+  const performance = deps.settingsDefaults?.() ?? {}
+  const baseSettings = overlay(DEFAULT_SETTINGS, performance) as ChatSettings
+  let settings: ChatSettings = baseSettings
   if (request.settings !== undefined) {
-    const parsed = parseSettings(request.settings)
+    const parsed = parseSettings(overlay(baseSettings, request.settings))
     if (!parsed.ok) throw new InvalidStartError(`the settings are not acceptable: ${parsed.problems.join('; ')}`)
     settings = parsed.value
   }

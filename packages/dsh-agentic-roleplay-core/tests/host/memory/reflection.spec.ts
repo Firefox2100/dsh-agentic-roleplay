@@ -178,7 +178,7 @@ describe('what a proposal may rest on', () => {
     expect(problems(proposal)).toEqual([])
     session.edit(editOf(7, session.characters.getBySourceId('clara')!, proposal, named))
     const beliefs = session.memories.list(id('clara'))
-    expect(beliefs.map(entry => [entry.text, entry.importance, entry.turn])).toEqual(expect.arrayContaining([['The mayor lied once.', 4, 2], ['Arthur is hiding why he came.', 3, 7]]))
+    expect(beliefs.map(entry => [entry.text, entry.importance, entry.turn])).toEqual(expect.arrayContaining([['The mayor lied once.', 4, 7], ['Arthur is hiding why he came.', 3, 7]]))
     expect(beliefs).toHaveLength(2)
     expect(beliefs.find(entry => entry.text.startsWith('Arthur'))!.about).toEqual([id('arthur')])
     expect(session.memories.list(id('eleanor'))).toEqual([])

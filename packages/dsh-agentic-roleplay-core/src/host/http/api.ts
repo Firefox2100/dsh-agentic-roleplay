@@ -60,6 +60,8 @@ import { sessionsRoutes } from './routes/sessions.ts'
 import { sessionWorldRoutes } from './routes/sessionWorld.ts'
 import { workflowRoutes, type ChangePicture } from './routes/workflows.ts'
 import type { ImageWorkflows } from '../images/workflow-service.ts'
+import type { Calibrations } from '../calibration/calibration.ts'
+import { calibrationRoutes } from './routes/calibration.ts'
 
 /** The slice of DSH's connection service this API relies on for browser authentication. */
 export interface ApiConnection {
@@ -67,6 +69,7 @@ export interface ApiConnection {
 }
 
 export interface ApiDeps {
+  calibration: Calibrations
   /** The image workflow libraries and the choice of a world's or story's workflow. */
   imageWorkflows?: ImageWorkflows
   /** Changes a story's picture with a prompt, whole or in marked parts. */
@@ -317,6 +320,7 @@ export interface ApiDeps {
 export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   const { packs, presets, lorebooks, sync, locked, anyLocked, connection } = deps
   const routes: Routes = {
+    ...calibrationRoutes(deps),
     ...speechRoutes(deps),
     ...musicRoutes(deps),
     ...worldsRoutes(deps),

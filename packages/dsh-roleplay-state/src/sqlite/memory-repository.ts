@@ -61,9 +61,11 @@ export class SqliteMemoryRepository implements MemoryRepository {
   update(id: MemoryId, patch: CharacterMemoryPatch, turn?: number): CharacterMemory {
     return guard(() => {
       const current = this.require(id)
-      if ((patch.text !== undefined && patch.text !== current.text) || (patch.confidence !== undefined && patch.confidence !== current.confidence)) this.keep(current, 'revised', turn)
-      this.db.run('UPDATE memories SET text = ?, about = ?, importance = ?, confidence = ? WHERE id = ?', [
-        patch.text ?? current.text, toJson(patch.about ?? current.about), patch.importance ?? current.importance, patch.confidence ?? current.confidence, id,
+      const revised = (patch.text !== undefined && patch.text !== current.text) || (patch.confidence !== undefined && patch.confidence !== current.confidence)
+      if (revised) this.keep(current, 'revised', turn)
+      this.db.run('UPDATE memories SET text = ?, about = ?, importance = ?, confidence = ?, turn = ? WHERE id = ?', [
+        patch.text ?? current.text, toJson(patch.about ?? current.about), patch.importance ?? current.importance, patch.confidence ?? current.confidence,
+        revised && turn !== undefined ? turn : current.turn, id,
       ])
       const changed = this.require(id)
       this.index.put({ kind: 'memory', refId: id, characterId: changed.characterId, text: changed.text })

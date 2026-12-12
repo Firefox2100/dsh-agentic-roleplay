@@ -33,6 +33,7 @@ describe('childSampling', () => {
     expect(childSampling(DEFAULT_SETTINGS, 'suggestions')).toMatchObject({ maxTokens: 2000, priority: 'background' })
     expect(childSampling(DEFAULT_SETTINGS, 'records').maxTokens).toBe(8000)
     expect(childSampling(DEFAULT_SETTINGS, 'authoring').maxTokens).toBe(8000)
+    expect(childSampling(DEFAULT_SETTINGS, 'authoring', undefined, 'background').priority).toBe('background')
   })
 
   it('gives the characters, and only them, the controls beyond temperature that are not neutral', () => {

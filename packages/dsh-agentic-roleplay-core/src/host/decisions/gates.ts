@@ -96,7 +96,7 @@ export async function faultOf<Job extends { chat: string; turn: number; store: G
     llm: async () => {
       if (parent === undefined) throw new Error(`no agent for chat ${job.chat}`)
       const answer = await runChild<{ reason: string; fault: boolean }>({
-        parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimateAnswer([REASON_CHARS, 0], settings.prompts.language)), ...childModel(settings, 'records'), trace: childTrace(job.store, 'records', `${site} check`),
+        parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimateAnswer([REASON_CHARS, 0], settings.prompts.language), 'foreground'), ...childModel(settings, 'records'), trace: childTrace(job.store, 'records', `${site} check`),
         persona: `${promptFor(parent, gate.prompt, settings.prompts.language)}\n\n${ANSWER}`,
         prompt: gate.brief(job),
         result: RESULT,

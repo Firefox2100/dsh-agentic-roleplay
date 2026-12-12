@@ -20,7 +20,7 @@ export function childChronicler(parent: Agent, settings: ChatSettings): Chronicl
     async write({ task, material, words }, signal) {
       const estimate = tokensOf(words * (language.toLowerCase().startsWith('zh') ? 1 : 6), language) + FIELD_TOKENS
       const result = await runChild<{ summary: string }>({
-        parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimate), ...childModel(settings, 'records'),
+        parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimate, 'foreground'), ...childModel(settings, 'records'),
         persona: promptFor(parent, 'roleplay/chronicler', language),
         prompt: `${task}\n\nWrite at most ${words} words.\n\n${material}`,
         result: SUMMARY_SCHEMA,

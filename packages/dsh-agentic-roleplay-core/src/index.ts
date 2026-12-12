@@ -119,6 +119,8 @@ import { createSync } from './host/sync/wire.ts'
 import { speakParts, voicesOf } from './host/speech/service.ts'
 import { sharedSamplingOf, type SharedSamplingKey } from './shared/sampling.ts'
 import { ImageCopies } from './host/images/copies.ts'
+import { Calibrations } from './host/calibration/calibration.ts'
+import { DEFAULT_SETTINGS } from './shared/settings.ts'
 
 export { Config } from './host/config.ts'
 export type * from './host/orchestration/boundaries.ts'
@@ -127,7 +129,7 @@ export { RoleplayOrchestration } from './host/orchestration/service.ts'
 export const name = '@dsh-agentic-roleplay/core'
 
 /** Sessions are kept by the state plugin, which the bundle installs with this one. */
-export const inject = ['roleplayState']
+export const inject = ['roleplayState', 'llm']
 
 /** The slice of the AI providers plugin's registry that sets the controls of model requests. */
 interface RequestPolicies {
@@ -228,7 +230,10 @@ export function apply(ctx: Context, config: Config) {
     const live = ctx.get('agents')?.get(SessionId(chatSessionId))
     return { chatSessionId, turns: roleplayImport.turnsOf(chatSessionId), running: live !== undefined && live.status !== 'idle' }
   }
-  const deps = { worlds, state: ctx.roleplayState, agent, sessionsDir: () => join(root.path, 'sessions'), root: () => root.path, avatars: () => avatarsWorld(root.path), started: (chat: string) => { ctx.roleplayOrchestration.music?.startStarter(chat) } }
+  const deps = {
+    worlds, state: ctx.roleplayState, agent, sessionsDir: () => join(root.path, 'sessions'), root: () => root.path, avatars: () => avatarsWorld(root.path), started: (chat: string) => { ctx.roleplayOrchestration.music?.startStarter(chat) },
+    settingsDefaults: () => { const performance = config.performanceDefaults.get(); return { characterConcurrency: performance.characterConcurrency, context: { ...DEFAULT_SETTINGS.context, workingTokens: performance.workingTokens, retainRatio: performance.retainRatio } } },
+  }
   const archiveDeps: ArchiveDeps = { state: ctx.roleplayState, sessionsDir: deps.sessionsDir, worldsDir: () => join(root.path, 'worlds'), worldDirectory: async id => (await worlds.find(id))?.directory, maxBytes: () => config.importMaxUploadBytes.get() * 4 }
   const presetLibrary = new Presets({ root: () => root.path, worldDirectory: async worldId => (await worlds.find(worldId))?.directory, authoring: presetAuthoring, importMessage: narrationImportMessage, get maxUploadBytes() { return config.importMaxUploadBytes.get() }, staging, playing: id => orchestration.playing(chatSessionId(id)) })
   const lorebookLibrary = new Lorebooks({ root: () => root.path, authoring: lorebookAuthoring, importMessage: lorebookImportMessage, get maxUploadBytes() { return config.importMaxUploadBytes.get() }, staging, session: id => { const sessions = join(root.path, 'sessions'); if (!isSessionId(id) || !existsSync(sessionDatabase(sessions, id))) throw new SessionNotFoundError(`no session "${id}"`); return ctx.roleplayState.openSession(sessions, id) }, playing: id => orchestration.playing(chatSessionId(id)) })
@@ -279,6 +284,9 @@ export function apply(ctx: Context, config: Config) {
     turnTimeoutMs: () => 20 * 60_000,
   })
   ctx.effect(() => () => playtests.dispose(), 'roleplay: playtests')
+  const calibrations = new Calibrations(ctx.llm, () => join(root.path, '.calibration', 'latest.json'))
+  void calibrations.load()
+  ctx.effect(() => () => calibrations.dispose(), 'roleplay: deployment calibration')
   const imageCopies = new ImageCopies({
     directory: () => join(root.path, '.cache', 'images'),
     maxBytes: () => config.imageCacheBytes.get(),
@@ -298,6 +306,7 @@ export function apply(ctx: Context, config: Config) {
     canGenerate: () => (ctx as Context & { get(name: 'musicGeneration'): unknown }).get('musicGeneration') !== undefined,
   })
   registerApi(ctx, {
+    calibration: calibrations,
     music,
     imageCopies,
     imageWorkflows,

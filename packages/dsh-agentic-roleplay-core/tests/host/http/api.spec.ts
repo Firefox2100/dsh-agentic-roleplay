@@ -167,6 +167,7 @@ beforeEach(async () => {
 
   const worlds = new WorldCatalog(new Context(), { path: base } as RoleplayRoot)
   const handler = createApiHandler({
+    calibration: { models: async () => [], status: () => ({ state: 'idle' }), start: () => ({ state: 'idle' }), stop: async () => ({ state: 'idle' }) } as never,
     music: {} as never,
     catalogue: catalogue as never,
     speech: { voices: async () => [{ id: 'clara', name: 'Clara' }], speak: async () => ({ bytes: new Uint8Array([1, 2]), mediaType: 'audio/mpeg' }), synthesis: () => true, images: () => false, streaming: () => true },

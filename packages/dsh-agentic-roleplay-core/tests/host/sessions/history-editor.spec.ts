@@ -49,6 +49,20 @@ describe('where the records of a session came from, for the person who edits it'
     expect(history.learned).toEqual([{ character: 'Clara', subject: 'The hall', kind: 'location', turn: 3, from: 'Dora admits she locked it.' }])
   })
 
+  it('shows the retained history of a relationship after its current profile is retracted', () => {
+    const session = state().createSession(sessionsDir(), { name: 'Night', world: { id: 'w', name: 'W' } })
+    const person = (key: string, name: string) => session.characters.add({ sourceId: key, name, aliases: [], kind: 'person', tier: 'principal', role: 'npc', control: 'agent', summary: '', personality: '', background: '', appearance: '', speech: { style: '', examples: [] } })
+    const clara = person('clara', 'Clara')
+    const dora = person('dora', 'Dora')
+    session.relationships.upsert(clara.id, dora.id, { label: 'stranger' }, 1)
+    session.relationships.upsert(clara.id, dora.id, { label: 'ally', trust: 0.7 }, 3)
+    session.relationships.remove(clara.id, dora.id)
+    expect(readSessionHistory(deps(), session.metadata.get().id).relationships).toEqual([{ from: 'Clara', to: 'Dora', changes: [
+      { turn: 1, label: 'stranger', trust: 0, affinity: 0, tension: 0 },
+      { turn: 3, label: 'ally', trust: 0.7, affinity: 0, tension: 0 },
+    ] }])
+  })
+
   it('is empty for a story with no provenance and refuses a session that is not there', () => {
     const session = state().createSession(sessionsDir(), { name: 'Quiet', world: { id: 'w', name: 'W' } })
     expect(readSessionHistory(deps(), session.metadata.get().id)).toEqual({ threads: [], relationships: [], pastBeliefs: [], learned: [] })
