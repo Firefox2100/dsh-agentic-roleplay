@@ -74,6 +74,14 @@ describe('what opened a thread, what taught a character of a place, what changed
     expect(store.threads.list()).toEqual([])
   })
 
+  it('lets a thread link that names no event or no thread go, and takes the recorded thread when both are named', () => {
+    const opened = store.threads.open('An older question.', 1)
+    const result = store.edit({ turn: 2, threadsOpened: ['A new question.'], threadEvents: [{ threadNew: 0, role: 'opened' }, { role: 'resolved', eventNew: 0 }, { thread: opened.id, threadNew: 9, role: 'opened', eventNew: 0 }], events: [happening('x')] })
+    expect(result.writes).toBeGreaterThan(0)
+    expect(store.threads.get(opened.id)?.openedEventId).toBe(result.eventIds[0])
+    expect(store.threads.list().find(thread => thread.text === 'A new question.')?.openedEventId).toBeUndefined()
+  })
+
   it('reads the wire format of all three', () => {
     const edit = parseRecordsEdit({ turn: 1, thread_events: [{ thread_new: 0, role: 'opened', event_new: 0 }], relationships: [{ from: 'a', to: 'b', event: 3 }], knowledge: [{ character: 'a', kind: 'item', subject: 'k', event_new: 1 }] })
     expect(edit.threadEvents).toEqual([{ threadNew: 0, role: 'opened', eventNew: 0 }])

@@ -27,6 +27,11 @@ describe('the settings file', () => {
     expect(JSON.parse(await readFile(join(root, SETTINGS_FILE), 'utf8')).maxRounds).toBe(6)
   })
 
+  it('keeps older stories parallel by deriving a missing concurrency from their character limit', async () => {
+    await writeFile(join(root, SETTINGS_FILE), JSON.stringify({ maxCharacters: 7 }))
+    expect(readSettings(root)).toMatchObject({ maxCharacters: 7, characterConcurrency: 7 })
+  })
+
   it('refuses a value that is not acceptable, and writes nothing', async () => {
     expect(() => writeSettings(root, { maxRounds: 99 })).toThrow(InvalidSettingsError)
     expect(await readdir(root)).toEqual([])

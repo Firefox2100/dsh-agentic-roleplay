@@ -118,6 +118,7 @@ export async function startSession(deps: StartSessionDeps, request: StartSession
     const parsed = parseSettings(overlay(baseSettings, request.settings))
     if (!parsed.ok) throw new InvalidStartError(`the settings are not acceptable: ${parsed.problems.join('; ')}`)
     settings = parsed.value
+    if (typeof request.settings === 'object' && request.settings !== null && !Object.hasOwn(request.settings, 'characterConcurrency') && Object.hasOwn(request.settings, 'maxCharacters')) settings = { ...settings, characterConcurrency: settings.maxCharacters }
   }
   const givenClock = ((request.settings as { clock?: { mode?: unknown } } | undefined)?.clock)?.mode
   if (answers.clockMode !== undefined && givenClock === undefined) settings = { ...settings, clock: { ...settings.clock, mode: answers.clockMode } }

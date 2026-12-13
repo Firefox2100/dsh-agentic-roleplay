@@ -34,7 +34,7 @@ export interface ChatSettings {
     verify: boolean
     /** How many recorded rounds may wait for the memory keeper before it is run regardless of the game master. The game master normally decides when what happened is worth recording. */
     backlogRounds: number
-    /** Who writes the claims people make (theories, accusations, rumours): a step of its own after each round with spoken lines (`pass`), the record keeper along with the rest of the records (`keeper`), or nobody (`off`). */
+    /** Who maintains claims (theories, accusations, rumours): a separate step that also links later evidence (`pass`), the record keeper (`keeper`), or nobody (`off`). */
     claims: 'pass' | 'keeper' | 'off'
     /** How many times the number of memories a character is reminded of are retrieved before a reranker (when there is one) and the memory's own weight choose the best. */
     overRetrieve: number
@@ -408,7 +408,7 @@ const text = (max: number, fallback: string): TextSpec => ({ kind: 'text', max, 
 export const SETTINGS_SPEC = {
   maxRounds: integer(1, 10, 3),
   maxCharacters: integer(1, 30, 4),
-  characterConcurrency: integer(1, 30, 1),
+  characterConcurrency: integer(1, 30, 4),
   memory: { flaky: flag(true), recall: integer(1, 30, 12), lookup: flag(true), lookupCalls: integer(1, 20, 5), verify: flag(true), backlogRounds: integer(1, 100, 6), claims: choice(['pass', 'keeper', 'off'], 'pass'), overRetrieve: integer(1, 10, 4), associate: integer(0, 10, 2), diversity: ratio(0, 1, 0.3), foldedFade: ratio(0.05, 1, 0.5) },
   context: {
     limitTokens: integer(0, 1_000_000, 0),
@@ -556,6 +556,7 @@ function parseLevel(spec: Spec, input: unknown, path: string, problems: string[]
 export function parseSettings(value: unknown): SettingsParse {
   const problems: string[] = []
   const parsed = parseLevel(SETTINGS_SPEC, value, '', problems)
+  if (typeof value === 'object' && value !== null && !Array.isArray(value) && !Object.hasOwn(value, 'characterConcurrency')) parsed['characterConcurrency'] = parsed['maxCharacters']
   const zone = (parsed['clock'] as { timeZone?: unknown } | undefined)?.timeZone
   if (typeof zone === 'string' && zone !== '' && !isTimeZone(zone)) problems.push(`"clock.timeZone" is not a time zone this system knows: write it like Europe/London or UTC`)
   for (const [kind, name] of Object.entries((parsed['models'] ?? {}) as Record<string, unknown>)) {

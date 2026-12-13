@@ -97,9 +97,12 @@ const unquoted = (text: string): string => {
   return trimmed.slice(start, end)
 }
 
+/** A claim the events already show true or false takes no further evidence. */
+const settledByEvents = (claim: { verdict: string }): boolean => claim.verdict === 'true' || claim.verdict === 'false'
+
 export function claimsBrief(job: CommitJob, lines: readonly SpokenLine[]): string {
   const records = job.store.story.records({ only: ['claims'] })
-  const so_far = records.claims.slice(-CLAIMS_SHOWN)
+  const so_far = (lines.length === 0 ? records.claims.filter(claim => !settledByEvents(claim)) : records.claims).slice(-CLAIMS_SHOWN)
   const events = job.store.story.records({ rounds: job.rounds.map(round => ({ turn: round.turn, round: round.round })), only: ['events'] }).events
   return [
     'What was said:',
@@ -172,8 +175,8 @@ export function applyClaims(job: CommitJob, lines: readonly SpokenLine[], answer
  */
 export async function runClaimsPass(job: CommitJob, parent: Agent, signal: AbortSignal): Promise<{ claims: number[]; rivals: number; links: number; left: string[] }> {
   const lines = spokenLines(job)
-  const claims = job.store.story.claims.list()
-  if (lines.length === 0 && claims.length === 0) return { claims: [], rivals: 0, links: 0, left: [] }
+  // A stretch with no talk is asked about only while a claim could still be moved by what happened.
+  if (lines.length === 0 && !job.store.story.records({ only: ['claims'] }).claims.some(claim => !settledByEvents(claim))) return { claims: [], rivals: 0, links: 0, left: [] }
   const settings = job.store.settings()
   const language = settings.prompts.language
   const answer = await runChild<ClaimsAnswer>({

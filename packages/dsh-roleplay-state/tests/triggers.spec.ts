@@ -36,6 +36,11 @@ describe('reading a trigger', () => {
     ]))
   })
 
+  it('refuses a time bound that is only a time of day', () => {
+    const result = readTriggerDefinition({ ...good, when: { type: 'time', from: '21:30' } }, 't')
+    expect('problems' in result && result.problems).toEqual(['t.when.from: a local date and time, 1912-10-04T19:30 (a time of day alone belongs in window)'])
+  })
+
   it('refuses a condition that is too big, and an edit effect that is not an edit', () => {
     let deep: unknown = { type: 'event', tag: 'x' }
     for (let i = 0; i < 6; i++) deep = { type: 'not', condition: deep }
@@ -148,6 +153,17 @@ describe('firing', () => {
     define({ key: 'late', condition: { type: 'time', from: '1912-10-01T00:00' }, expires: '1912-10-04T00:00' })
     expect(run(1).fired).toEqual([])
     expect(store.triggers.getByKey('late')?.status).toBe('expired')
+  })
+})
+
+describe('a trigger that cannot be read', () => {
+  it('fails alone and leaves the others to be looked at', () => {
+    define({ key: 'broken', condition: { type: 'time', from: '21:30' } })
+    define({ key: 'fine', condition: { type: 'time', from: '1912-10-05T11:00' } })
+    const result = run(2)
+    expect(result.fired.map(fired => fired.trigger.key)).toEqual(['fine'])
+    expect(result.failed.map(failure => failure.trigger.key)).toEqual(['broken'])
+    expect(run(3).failed).toEqual([])
   })
 })
 

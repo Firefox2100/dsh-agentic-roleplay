@@ -65,6 +65,12 @@ dsh plugin --profile <profile> add @dsh-agentic-roleplay/core
 
 更新套件（若你安装的是核心包，则更新核心包）后应重启配置档案。无需先卸载任何东西：各行相同，已装 `all` 套件的配置档案照常工作；只安装过核心包并自己写了预设行的配置档案会保留自己的行，因为配置档案自己补丁中的行会取代同一 id 的内置行。升级 DSH 次版本前请查看项目说明，因为子智能体组合依赖少量与 DSH 版本相关的接口。
 
+### 升级到 0.17.1
+
+现有故事若还没有保存 `characterConcurrency`，会继续沿用以前的并行行为：并发数跟随 `maxCharacters`。校准只会修改今后新建故事采用的默认值，不会改动已经开始的故事。
+
+直接使用 `@dsh-agentic-roleplay/state` 的插件需要留意：`RelationshipRepository.cite` 现在要在事件 id 前传入关系变化发生的回合，即 `cite(fromId, toId, turn, eventId)`。这样，较晚补上的引用不会误挂到同一关系的较新变化上。另新增 `RelationshipRepository.historyPairs()`，可枚举所有关系历史，包括已经撤销的关系档案。
+
 ### 从 0.9.0 升级
 
 0.9.0 随套件安装了 DSH Voice Input 的组件。0.9.1 将它们移出套件，使其版本可以独立跟随 DSH。先停止该配置档案，再在现有安装上安装 0.9.1：

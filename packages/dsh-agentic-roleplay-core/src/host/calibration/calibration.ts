@@ -92,7 +92,7 @@ export class Calibrations {
     if (this.running !== undefined) throw new Error('a calibration is already running')
     const contexts = contextsOf(request.mode)
     const concurrencies = concurrenciesOf(request.mode)
-    const total = contexts.length * 2 + concurrencies.reduce((sum, count) => sum + count, 0)
+    const total = contexts.length * 3 + concurrencies.reduce((sum, count) => sum + count, 0)
     const status: Running['status'] = { state: 'running', completed: 0, total, step: 'checking the model', startedAt: new Date(this.now()).toISOString(), request }
     const run: Running = { status, abort: new AbortController(), done: Promise.resolve(), samples: [] }
     run.done = this.run(run, request, contexts, concurrencies).catch(error => { this.lastStatus = { state: 'failed', error: error instanceof Error ? error.message : String(error) } }).finally(() => { this.running = undefined })
@@ -115,7 +115,7 @@ export class Calibrations {
       const model = await this.llm.resolveModelInfo(request.provider, request.model, run.abort.signal)
       const availableContexts = model.context?.contextWindow === undefined ? contexts : contexts.filter(context => context + 256 <= model.context!.contextWindow)
       if (availableContexts.length === 0) throw new Error('the selected model has too little context for calibration')
-      run.status.total = availableContexts.length * 2 + concurrencies.reduce((sum, count) => sum + count, 0)
+      run.status.total = availableContexts.length * 3 + concurrencies.reduce((sum, count) => sum + count, 0)
       const warmSeed = `roleplay-calibration-${request.provider}-${request.model}`
       for (const context of availableContexts) {
         if (run.abort.signal.aborted) return
@@ -124,6 +124,10 @@ export class Calibrations {
         run.status.completed += 1
       }
       for (const context of availableContexts) {
+        if (run.abort.signal.aborted) return
+        run.status.step = `warming context: ${context} tokens`
+        await this.measure(request, context, 64, 'warm', 1, warmSeed, run.abort.signal)
+        run.status.completed += 1
         if (run.abort.signal.aborted) return
         run.status.step = `cached context: ${context} tokens`
         run.samples.push(await this.measure(request, context, 64, 'warm', 1, warmSeed, run.abort.signal))

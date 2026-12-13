@@ -767,6 +767,7 @@ export class TurnEngine {
   /** Stops what the turn of a chat has in flight: nothing it started is cancelled halfway through a write, but nothing new is asked of a model. */
   stop(chat: string): void {
     this.states.get(chat)?.cancel.abort()
+    this.afterTurn.stop(chat)
     this.reflectionCancels.get(chat)?.abort()
     this.planCancels.get(chat)?.abort()
     this.suggestionCancels.get(chat)?.abort()
@@ -793,6 +794,7 @@ export class TurnEngine {
 
   forget(chat: string): void {
     this.states.get(chat)?.cancel.abort()
+    this.afterTurn.stop(chat)
     this.reflectionCancels.get(chat)?.abort()
     this.reflectionCancels.delete(chat)
     this.planCancels.get(chat)?.abort()

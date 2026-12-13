@@ -78,8 +78,16 @@ export function runTriggers(target: RecordsTarget, options: TriggerRunOptions): 
   const limit = options.maxFires ?? DEFAULT_MAX_FIRES
   for (const trigger of target.triggers.list()) {
     if (trigger.status === 'failed' || trigger.status === 'expired' || (trigger.status === 'fired' && !trigger.repeat)) continue
-    if (trigger.expires !== undefined && options.now >= parseInstant(trigger.expires, options.zone)) { target.triggers.update(trigger.id, { status: 'expired' }); continue }
-    const result = conditionHolds(target, trigger.condition, options)
+    let result: boolean
+    try {
+      if (trigger.expires !== undefined && options.now >= parseInstant(trigger.expires, options.zone)) { target.triggers.update(trigger.id, { status: 'expired' }); continue }
+      result = conditionHolds(target, trigger.condition, options)
+    } catch (error) {
+      // one trigger that cannot be read must not keep every other trigger from being looked at
+      const problem = error instanceof Error ? error.message : String(error)
+      run.failed.push({ trigger: target.triggers.update(trigger.id, { status: 'failed', lastResult: false, problem }), problem })
+      continue
+    }
     const rose = result && !trigger.lastResult
     if (!rose) {
       if (result !== trigger.lastResult) target.triggers.update(trigger.id, { lastResult: result })

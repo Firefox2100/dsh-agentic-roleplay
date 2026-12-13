@@ -87,6 +87,13 @@ describe('starting with settings', () => {
     expect(readSettings(join(root, 'sessions', overridden.id))).toMatchObject({ characterConcurrency: 5, context: { workingTokens: 128000, retainRatio: 0.7 } })
   })
 
+  it('uses an explicitly changed character limit as concurrency unless the story sets concurrency too', async () => {
+    const matched = await startSession(deps, { ...playAsArthur, settings: { maxCharacters: 6 } })
+    expect(readSettings(join(root, 'sessions', matched.id))).toMatchObject({ maxCharacters: 6, characterConcurrency: 6 })
+    const bounded = await startSession(deps, { ...playAsArthur, settings: { maxCharacters: 6, characterConcurrency: 2 } })
+    expect(readSettings(join(root, 'sessions', bounded.id))).toMatchObject({ maxCharacters: 6, characterConcurrency: 2 })
+  })
+
   it('plays a world in the language its file declares unless the start chose another, and in English for a language without prompts of its own', async () => {
     await write(join(root, 'worlds', 'blackwater folder', 'world.json'), { id: 'blackwater', name: 'The Blackwater Observatory', language: 'ja-JP' })
     await (deps.worlds as WorldCatalog).list({ refresh: true })

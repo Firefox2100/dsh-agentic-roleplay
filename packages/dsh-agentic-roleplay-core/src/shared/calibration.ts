@@ -34,7 +34,7 @@ export interface PerformanceDefaults {
   retainRatio: number
 }
 
-export const DEFAULT_PERFORMANCE: PerformanceDefaults = { characterConcurrency: 1, workingTokens: 0, retainRatio: 0.5 }
+export const DEFAULT_PERFORMANCE: PerformanceDefaults = { characterConcurrency: 4, workingTokens: 0, retainRatio: 0.5 }
 
 export interface CalibrationRecommendation {
   values: PerformanceDefaults

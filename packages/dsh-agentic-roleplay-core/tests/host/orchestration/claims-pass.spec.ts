@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyClaims, claimsBrief, spokenLines, CLAIMS_RESULT } from '../../../src/host/orchestration/claims-pass.ts'
+import { applyClaims, claimsBrief, runClaimsPass, spokenLines, CLAIMS_RESULT } from '../../../src/host/orchestration/claims-pass.ts'
 import { CLAIMS_CASES } from '../../benchmark/claims-cases.ts'
 import { jobOf } from '../../benchmark/claims.ts'
 
@@ -63,5 +63,16 @@ describe('the step that maintains claims', () => {
 
   it('asks for lists that may be empty, so a stretch with no claim costs nothing', () => {
     expect(CLAIMS_RESULT.required).toEqual(['claims', 'rivals', 'links'])
+  })
+
+  it('asks about a stretch with no talk only while a claim is not yet settled by events', async () => {
+    const { job, session, priorClaims, roundEvents } = jobOf(made('evidence-for'), 'en', 'pass')
+    const silent = { ...job, rounds: job.rounds.map(round => ({ ...round, entries: round.entries.map(entry => ({ ...entry, spoken: false })) })) }
+    const unused = {} as never
+    await expect(runClaimsPass(silent, unused, new AbortController().signal)).rejects.toThrow()
+    applyClaims(job, spokenLines(job), { claims: [], rivals: [], links: [{ claim: String(priorClaims[0]), event: roundEvents[0]!, as: 'confirms' }] })
+    expect(claimsBrief(silent, [])).not.toMatch(/- 1, odile/)
+    await expect(runClaimsPass(silent, unused, new AbortController().signal)).resolves.toEqual({ claims: [], rivals: 0, links: 0, left: [] })
+    session.close()
   })
 })

@@ -47,6 +47,14 @@ export class AfterTurnJobs {
 
   constructor(private readonly deps: AfterTurnDeps) {}
 
+  /** Stops replaceable long-running work and drops anything queued behind it. */
+  stop(chat: string): void {
+    this.pendingReflections.delete(chat)
+    this.pendingPlans.delete(chat)
+    this.reflectionRuns.get(chat)?.cancel.abort()
+    this.planRuns.get(chat)?.cancel.abort()
+  }
+
   start(owner: { chat: string; turn: number }, cancel: AbortSignal, facts?: { input: string; deeds: string[]; narration: string }): void {
     if (facts !== undefined) this.trackVariables(owner, cancel, facts)
     if (facts !== undefined) this.keepErrands(owner, cancel, facts)
@@ -106,7 +114,6 @@ export class AfterTurnJobs {
     if (active !== undefined) {
       if (reason !== 'manual' && owner.turn > active.turn) {
         this.pendingReflections.set(owner.chat, { owner, reason, cancel })
-        active.cancel.abort()
       }
       return
     }
@@ -203,7 +210,6 @@ export class AfterTurnJobs {
     if (active !== undefined) {
       if (reason !== 'manual' && owner.turn > active.turn) {
         this.pendingPlans.set(owner.chat, { owner, reason, cancel })
-        active.cancel.abort()
       }
       return
     }

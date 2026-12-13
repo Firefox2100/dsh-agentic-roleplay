@@ -39,6 +39,7 @@ function parseCondition(value: unknown, path: string, problems: string[], count:
       if (value['on'] !== undefined && on?.length !== (value['on'] as unknown[] | undefined)?.length) problems.push(`${path}.on: a list of days (months, dates, seasons, holidays)`)
       if (on !== undefined) problems.push(...dayTokenProblems(on, `${path}.on`, 'any'))
       if (from === undefined && to === undefined && window === undefined && days === undefined && on === undefined) { problems.push(`${path}: a time condition needs from, to, window, days or on`); return undefined }
+      for (const [name, bound] of [['from', from], ['to', to]] as const) if (bound !== undefined && localTimeProblem(bound)) problems.push(`${path}.${name}: a local date and time, 1912-10-04T19:30 (a time of day alone belongs in window)`)
       if (window !== undefined && (parseTimeOfDay(window.from) === undefined || parseTimeOfDay(window.to) === undefined || window.from === window.to)) problems.push(`${path}.window: from and to are different times of day, HH:MM`)
       for (const day of days ?? []) if (!(WEEKDAY_NAMES as readonly string[]).includes(day)) problems.push(`${path}.days: "${day}" is not mon to sun`)
       if (value['days'] !== undefined && days?.length !== (value['days'] as unknown[] | undefined)?.length) problems.push(`${path}.days: a list of mon to sun`)

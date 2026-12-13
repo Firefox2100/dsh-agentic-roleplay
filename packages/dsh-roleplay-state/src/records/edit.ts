@@ -344,11 +344,10 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
   list(edit.threadEvents).forEach((link, index) => {
     const where = `thread_events[${index}]`
     if (link.role !== 'opened' && link.role !== 'resolved') problems.push(`${where}: role must be opened or resolved`)
-    if ((link.thread === undefined) === (link.threadNew === undefined)) problems.push(`${where}: name the thread by "thread" (an id) or "thread_new" (a position among the threads opened in this edit), not both or neither`)
-    else if (link.thread !== undefined && target.threads.get(link.thread) === undefined) problems.push(`${where}: there is no thread ${link.thread}`)
-    else if (link.threadNew !== undefined && !(Number.isInteger(link.threadNew) && link.threadNew >= 0 && link.threadNew < threadsMade)) problems.push(`${where}: this edit opens ${threadsMade} threads, so there is no position ${link.threadNew}`)
-    if ((link.event === undefined) === (link.eventNew === undefined)) problems.push(`${where}: name the event by "event" or "event_new", not both or neither`)
-    else eventRefOk(link.event, link.eventNew, where)
+    // both given: the recorded thread is the one meant, the position is a slip
+    if (link.thread !== undefined && target.threads.get(link.thread) === undefined) problems.push(`${where}: there is no thread ${link.thread}`)
+    else if (link.thread === undefined && link.threadNew !== undefined && !(Number.isInteger(link.threadNew) && link.threadNew >= 0 && link.threadNew < threadsMade)) problems.push(`${where}: this edit opens ${threadsMade} threads, so there is no position ${link.threadNew}`)
+    eventRefOk(link.event, link.eventNew, where)
   })
   const relationshipPairs = new Set<string>()
   list(edit.relationships).forEach((relation, index) => {
@@ -588,7 +587,9 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
     for (const text of list(edit.threadsOpenedKnown)) { openedThreads.push(target.threads.open(text.trim(), edit.turn, true).id); result.writes += 1 }
     for (const id of list(edit.threadsKnown)) { target.threads.tell(id); result.writes += 1 }
     for (const id of list(edit.threadsResolved)) { target.threads.resolve(id, edit.turn); result.writes += 1 }
+    // a link that names no thread or no event has nothing to cite: the thread itself is written by threads_opened and threads_resolved
     for (const link of list(edit.threadEvents)) {
+      if ((link.thread === undefined && link.threadNew === undefined) || (link.event === undefined && link.eventNew === undefined)) continue
       target.threads.cite(link.thread ?? openedThreads[link.threadNew!]!, link.role, eventAt(link.event, link.eventNew)!)
       result.writes += 1
     }

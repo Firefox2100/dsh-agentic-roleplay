@@ -67,6 +67,12 @@ Treat this folder as your roleplay library. Backing it up preserves authored wor
 
 Update the bundle (or the core package, if that is what you installed) and restart the profile. Nothing needs to be removed first: the rows are the same, and a profile that already has the `all` bundle keeps working. A profile that installed core alone and wrote its own preset rows keeps them, because a row in the profile's own patch replaces the shipped row of the same id. Before a DSH minor-version upgrade, check the project release notes: the child-agent implementation uses a small set of version-sensitive DSH composition APIs.
 
+### Moving to 0.17.1
+
+Existing stories that do not yet store `characterConcurrency` keep the earlier parallel behaviour: their concurrency follows `maxCharacters`. Calibration changes the defaults copied into future stories, not stories already under way.
+
+For plugins using `@dsh-agentic-roleplay/state` directly, `RelationshipRepository.cite` now takes the relationship change's turn before the event id: `cite(fromId, toId, turn, eventId)`. This prevents a late citation from attaching to a newer change of the same relationship. `RelationshipRepository.historyPairs()` is also available for enumerating relationship histories, including retracted profiles.
+
 ### Moving from 0.9.0
 
 Version 0.9.0 included DSH's Voice Input components. Version 0.9.1 removes them from this bundle so they can follow DSH's release independently. With the profile stopped, install 0.9.1 over the existing package:

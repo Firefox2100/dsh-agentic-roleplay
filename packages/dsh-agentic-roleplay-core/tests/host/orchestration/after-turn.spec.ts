@@ -71,6 +71,30 @@ describe('a reflection the player asked for', () => {
     await Promise.all(jobs)
     expect(problems).toHaveLength(1)
   })
+
+  it('finishes one automatic pass and then runs only the latest turn due', async () => {
+    const signals: AbortSignal[] = []
+    const releases: (() => void)[] = []
+    const requested: ReflectionJob[] = []
+    const reflector = { reflect: (job: ReflectionJob, signal: AbortSignal) => new Promise<{ characters: { name: string; added: number; revised: number; dropped: number }[] }>((resolve, reject) => {
+      requested.push(job); signals.push(signal); releases.push(() => { resolve({ characters: [{ name: 'Clara', added: 1, revised: 0, dropped: 0 }] }) })
+      signal.addEventListener('abort', () => { reject(signal.reason) }, { once: true })
+    }) }
+    const store = { story: session } as unknown as TurnStore
+    const jobsOf = new AfterTurnJobs({ boundaries: () => ({ reflector }) as unknown as Boundaries, stores: () => store, track: (_chat, job) => { jobs.push(job) }, problem: (message) => { problems.push(message) }, written: (chat) => { written.push(chat) } })
+    const automatic = jobsOf as unknown as { reflect(owner: { chat: string; turn: number }, reason: 'turns', cancel: AbortSignal): void }
+    automatic.reflect({ chat: 'c', turn: 3 }, 'turns', new AbortController().signal)
+    automatic.reflect({ chat: 'c', turn: 4 }, 'turns', new AbortController().signal)
+    automatic.reflect({ chat: 'c', turn: 5 }, 'turns', new AbortController().signal)
+    expect(requested.map(job => job.turn)).toEqual([3])
+    expect(signals[0]?.aborted).toBe(false)
+    releases[0]!()
+    await vi.waitFor(() => { expect(requested.map(job => job.turn)).toEqual([3, 5]) })
+    releases[1]!()
+    await Promise.allSettled(jobs)
+    expect(problems).toEqual([])
+    expect(written).toEqual(['c', 'c'])
+  })
 })
 
 describe('the story\'s plan', () => {
@@ -115,7 +139,7 @@ describe('the story\'s plan', () => {
     expect(written).toEqual([])
   })
 
-  it('stops an obsolete automatic look and runs the latest turn instead', async () => {
+  it('finishes one automatic look and then runs only the latest turn due', async () => {
     const signals: AbortSignal[] = []
     const releases: (() => void)[] = []
     const store = { story: session, settings: () => ({ ...quiet, plan: { ...DEFAULT_SETTINGS.plan, auto: true, minTurns: 1 } }) } as unknown as TurnStore
@@ -126,11 +150,14 @@ describe('the story\'s plan', () => {
     const jobsOf = new AfterTurnJobs({ boundaries: () => ({ planKeeper: keeper }) as unknown as Boundaries, stores: () => store, track: (_chat, job) => { jobs.push(job) }, problem: (message) => { problems.push(message) }, written: (chat) => { written.push(chat) } })
     jobsOf.start({ chat: 'c', turn: 3 }, new AbortController().signal)
     jobsOf.start({ chat: 'c', turn: 4 }, new AbortController().signal)
-    await vi.waitFor(() => { expect(kept.map(job => job.turn)).toEqual([3, 4]) })
-    expect(signals[0]?.aborted).toBe(true)
+    jobsOf.start({ chat: 'c', turn: 5 }, new AbortController().signal)
+    expect(kept.map(job => job.turn)).toEqual([3])
+    expect(signals[0]?.aborted).toBe(false)
+    releases[0]!()
+    await vi.waitFor(() => { expect(kept.map(job => job.turn)).toEqual([3, 5]) })
     releases[1]!()
     await Promise.allSettled(jobs)
     expect(problems).toEqual([])
-    expect(written).toEqual(['c'])
+    expect(written).toEqual(['c', 'c'])
   })
 })
