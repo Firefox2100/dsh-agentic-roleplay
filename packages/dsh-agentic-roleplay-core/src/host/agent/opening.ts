@@ -1,6 +1,7 @@
 import { createMessage, createSystemMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SessionId, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session-store'
+import type { SessionDataService } from '@deepseek-ai/dsh-session-data'
 import { detachedSession } from './detached.ts'
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import { encodeOutput, type NarrationSegment, type TurnOutput } from '../../shared/narration.ts'
@@ -85,8 +86,8 @@ export function appendEmptyTurn(session: Session, turn: number): void {
 /**
  * The log of a chat that opens with a story: a finished first turn. The player's message starts the second turn. Nothing is asked of a model.
  */
-export function openingEvents(segments: readonly NarrationSegment[], turn = 1): readonly SessionEvent[] {
-  const session = detachedSession('opening')
+export function openingEvents(segments: readonly NarrationSegment[], turn = 1, dataService?: SessionDataService): readonly SessionEvent[] {
+  const session = detachedSession('opening', dataService)
   // A stored chat is only resumed when its turns run from 1 without a gap, so a story that continues another has empty turns up to its opening.
   for (let earlier = 1; earlier < turn; earlier += 1) appendEmptyTurn(session, earlier)
   appendNarratedTurn(session, turn, { segments: [...segments], repaired: false })
@@ -94,8 +95,8 @@ export function openingEvents(segments: readonly NarrationSegment[], turn = 1): 
 }
 
 /** A visible first turn makes a newly created authoring chat a full conversation immediately. */
-export function authoringOpeningEvents(welcome: string, source: { provider: string; model: string } = AUTHORING_OPENING_SOURCE): readonly SessionEvent[] {
-  const session = detachedSession('authoring-opening')
+export function authoringOpeningEvents(welcome: string, source: { provider: string; model: string } = AUTHORING_OPENING_SOURCE, dataService?: SessionDataService): readonly SessionEvent[] {
+  const session = detachedSession('authoring-opening', dataService)
   setApprovalPolicy(session, 'ask')
   const turn = 1
   const step = 1
@@ -126,7 +127,8 @@ export async function storeOpening(
   persistence: SessionPersistenceLike,
   chat: { id: string; cwd: string; agentPreset: string },
   segments: readonly NarrationSegment[],
-  events: readonly SessionEvent[] = openingEvents(segments),
+  dataService?: SessionDataService,
+  events: readonly SessionEvent[] = openingEvents(segments, 1, dataService),
 ): Promise<void> {
   await storeInitialEvents(persistence, chat, events)
 }
@@ -136,8 +138,9 @@ export async function storeAuthoringOpening(
   chat: { id: string; cwd: string; agentPreset: string },
   welcome: string,
   source?: { provider: string; model: string },
+  dataService?: SessionDataService,
 ): Promise<void> {
-  await storeInitialEvents(persistence, chat, authoringOpeningEvents(welcome, source))
+  await storeInitialEvents(persistence, chat, authoringOpeningEvents(welcome, source, dataService))
 }
 
 export async function storeInitialEvents(

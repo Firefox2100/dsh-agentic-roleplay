@@ -41,7 +41,7 @@ declare module '@deepseek-ai/dsh-llm' {
 async function picturesSent(ctx: Context, messages: readonly { source: { kind: string }; content: readonly { type: string }[] }[]): Promise<{ data: Uint8Array; name: string }[]> {
   const blocks = messages.filter(message => message.source.kind === 'user').flatMap(message => message.content.filter((block): block is ImageBlock => block.type === 'image'))
   if (blocks.length === 0) return []
-  const store = (ctx as Context & { get(name: 'attachments'): { readImage(ref: ImageBlock['attachment']): Promise<{ data: Uint8Array }> } | undefined }).get('attachments')
+  const store = ctx.get('attachments')
   if (store === undefined) return []
   return await Promise.all(blocks.map(async (block, index) => ({ data: (await store.readImage(block.attachment)).data, name: `sent-${index + 1}.${block.attachment.mediaType.split('/')[1] ?? 'png'}` })))
 }
@@ -130,10 +130,15 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
       return current !== undefined && toolEnabled(current.tools, 'gameMaster', tool.name) && (!NEEDS_CHECKS.has(tool.name) || (stores(agent.session.id)?.story.dice.checks().length ?? 0) > 0)
     })
   }
-  /** Renews what the game master of a chat is offered from the chat's settings, which can change between any two steps. */
+  /**
+   * Renews what the game master of a chat is offered from the chat's settings. DSH fixes the tools of a step
+   * before `agent/pre-step` runs, so a renewal there is used from the next step on; the first request is
+   * covered by the renewal at `agent/created`.
+   */
   const renewOffer = (agent: Agent | undefined): void => {
     if (agent === undefined || ownerOf(agent, 0) === undefined) return
-    void offered.update(agent)
+    const renewed = offered.update(agent)
+    if (renewed !== undefined) void renewed.catch((error: unknown) => { ctx.logger.warn(`roleplay: the tools of ${agent.id} could not be renewed: ${error instanceof Error ? error.message : String(error)}`) })
   }
   for (const agent of ctx.agents.list()) renewOffer(agent)
 

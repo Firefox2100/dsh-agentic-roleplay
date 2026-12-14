@@ -11,11 +11,11 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 |---|---|---|
 | 插件与服务 | Cordis 的 `Context`、`Service`、`ctx.inject`、`ctx.effect`、`ctx.provide` | 各处 |
 | 配置 | Schemastery `Config`、volatile 字段、`loader/volatile-update` | `index.ts`、`host/config.ts` |
-| 浏览器 HTTP API | `ctx.webServer.register`、`ctx.connection.requestRejection` | `host/http/` |
+| 浏览器 HTTP API | `ctx.webServer.register({ kind, path, handler, auth })`；`auth` 返回 `'anonymous'`/`'required'`/`'deny'`，它就是访问栅栏（DSH 不再提供连接级的拒绝 hook） | `host/http/` |
 | 配置档案选中的套件层（重复 layer 警告） | `DSH_PROFILE_DIR`（环境事实）与配置档案自己的 `package.json`，只读；DSH 没有提供查询所选套件列表的服务 | `host/setup/rows.ts` |
 | 会话对应的对话 | `ctx.sessionController.create/rename`、`ctx.workspaceRegistry.create/archiveSession`、`ctx.sessionPersistence` | `host/agent/` |
 | 智能体预设 | `@deepseek-ai/dsh-agent-preset` 行及其 `plugins` | 套件的 `cordis.patch.yml` |
-| 游戏主持人工具 | `ctx.tools.register(defineTool(...), { when })` | `host/orchestration/tools.ts`、`@dsh-agentic-roleplay/state` |
+| 游戏主持人工具 | `ctx.tools.register(defineTool(...))`；按智能体可见性用 `agent.ctx.tools.include`/`restrict`，游戏主持人变化的工具集合用 `AgentToolRegistry.set(agent, names)` —— 这个类从 `@deepseek-ai/dsh-tools/pipeline` 子路径导入，因为包根只把它导出为类型 | `host/tools/`、`host/orchestration/tools.ts`、`@dsh-agentic-roleplay/state` |
 | 系统提示词 | `ctx.systemPrompt.section` | `orchestration.ts` |
 | 系统提示词 | `ctx.systemPrompt.suppressRuntimeContext`、`ctx.systemPrompt.context` | `helper.ts` |
 | 系统提示词（按作用域） | 在预设自己的作用域里注册同名的 `ctx.systemPrompt.section`/`context` 会遮蔽 profile 的那一条（空文本不贡献内容），各预设因此把 Web bundle 的引导文字挡在故事提示词之外 | `host/prompts/dev-context.ts` |
@@ -28,7 +28,8 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 | 消息来源 | 合并到 `MessageSourceMap` 的 `roleplay` | `hooks.ts` |
 | 查找智能体 | `ctx.agents.get` | `orchestration.ts` |
 | 上下文折叠 | `BasicCompactionEngine` 的 `summarize()` 与 `compactRegion()`，以及 `ctx.tokenMeter.measure(session)`、`session.surface.nodes`、`session.snapshotEvents()`、`session.header.origin` | `host/compaction/` |
-| 会话事件 | 读取 `turn/start`、`user/message`、`tool/result`；通过 `Session.create` 与 `ctx.sessionPersistence` 写开场回合 | `compaction/range.ts`、`agent/opening.ts` |
+| 会话事件 | 读取 `turn/start`、`user/message`、`tool/result`；通过 `ctx.sessionPersistence` 写开场回合 | `compaction/range.ts`、`agent/opening.ts` |
+| 单独的会话（读取开场） | `Session.fromData` + `ArraySessionData`（`@deepseek-ai/dsh-session-data`），绑定到 `ctx.sessionData`；DSH 通过这个服务读会话状态，而不是从数组里读 | `host/agent/detached.ts`、`host/agent/agent-sessions.ts` |
 | 媒体 | 在智能体自己的 context 上：`ctx.llm.resolveModelInfo`（这条路由能不能读图）与 `ctx.llm.stream`（生成说明文字）；`ctx.attachments` 及其 `AttachmentStore.saveImage` 把图片放到模型能看到的位置 | `host/images/interpreter.ts`、`host/images/worth.ts` |
 
 预设的插件包括 persona、本项目的两个插件和 `compaction` 组。`BasicCompactionEngine` 是 `@deepseek-ai/dsh-compaction-basic` 的默认导出，只覆盖其文档列出的钩子。
@@ -60,7 +61,7 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 - **专属工具。** spawn 出来的子智能体会继承所有全局工具（故事读取工具、DSH 的 working directory），所以 `setup` 先调用 `agent.ctx.tools.restrict({ allow })`（`allow` 只含任务放行的外部工具），再把子智能体的工具注册到 `agent.ctx` 上，`restrict` 不会影响这些。`submit_result` 工具、调用预算、重复调用保护和提醒也是同样注册的。
 - **代价。** 每次运行都会在旁白主持人的日志里增加一条 `subagent/catalog` 事件（几百字节，回合结束后也可能出现，所以已结束回合的最后一个事件不一定是 `turn/end`）。DSH 同一父智能体最多同时容纳 `maxActiveSubagents` 个子智能体（默认 8），多的会被拒绝，因此 bundle 补丁把它提高到 32，以容纳一轮角色加上记录员、作者和建议。
 - **经过测试的版本、使用范围的依赖。** 软件包声明 DSH `>=0.3.0-rc.1 <0.3.1`（`engines.dsh` 与 peer 依赖），而 `devDependencies` 与 workspace override 里的 DSH 子包使用同一范围，而不是某一个准确版本，这样升级 DSH 时它们会跟着走，而不是被落在后面。`scripts/dsh-compat.mjs` 是这些值唯一来源，同时记录已验证过的版本（`DSH_RELEASES`）：只要安装的版本不在这个清单里，`tests/support/dsh-contract.spec.ts` 就会失败。因此支持后续补丁版本意味着：检查该版本的变更、移植所有受影响的集成、在该版本上完成测试，然后才把它加入 `DSH_RELEASES` 并扩大范围。
-- **工具执行器。** 从 0.2.2 起 `dsh-tools` 自己不执行任何调用：部署需要挂载一个执行器（`dsh-base` 挂载原生执行器），挂载工具服务的测试要在旁边挂载 `@deepseek-ai/dsh-tool-executor-native`。`ctx.tools.execute` 接受一批调用。
+- **工具执行器。** 从 0.2.2 起 `dsh-tools` 自己不执行任何调用：部署需要挂载一个执行器（`dsh-base` 挂载原生执行器），挂载工具服务的测试要在旁边挂载 `@deepseek-ai/dsh-tool-registry-native`。`ctx.tools.execute` 接受一批调用。
 - **模型选择。** DSH 会在 `agent/request` 之前确定提供方、模型和推理强度。因此，创作预设会在智能体创建时验证所配置的推理强度，并通过 `agent.model.select()` 记录下来，不再改写已弃用的请求 hook。
 - **DSH 变化时**，重新阅读 `docs/subsystems/subagent.md`，让 `runChild` 与之保持一致；`tests/host/orchestration/loop.spec.ts` 中的真实循环测试通过一个替身 `agentPresets` 服务挂载该辅助插件。
 
@@ -84,10 +85,10 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 下面这些 DSH 服务看起来合适，其实不适用；以后复查时不必再推一遍：
 
 - **会话投影（`ctx.sessionProjections`）。** 投影把会话日志折叠成 DSH 随对话推送的状态。故事在会话的 SQLite 里（记录、记忆、时间线），不在日志里，投影搬不动。浏览器从 `/roleplay-api` 读取所需的值。
-- **`/api` 的 typert RPC 面。** 第三方服务要在上面提供接口，需要声明契约并生成客户端绑定。`/roleplay-api` 通过 `webServer.register` 注册，和 `/api` 在同一个鉴权连接与 `connection.requestRejection` 栅栏之后；没有会话凭据，浏览器碰不到它。
+- **`/api` 的 typert RPC 面。** 第三方服务要在上面提供接口，需要声明契约并生成客户端绑定。`/roleplay-api` 通过 `webServer.register` 注册并带上 `auth` 规则，与 Web 服务器的其他部分一样处在同一道会话门禁之后；没有会话凭据，浏览器碰不到它。
 
 ## 升级 DSH 时
 
-在翻升级指南之前，先跑两个检查。`tests/support/dsh-contract.spec.ts` 读取已安装的声明文件，失败时会直接说出是哪个符号挪走了：`ctx.subagents.startActivation()`、`ctx.tokenMeter`、`SessionSurface.nodes`、`BasicCompactionEngine` 导出、插槽类型仍来自 `@deepseek-ai/dsh-client-store`、会话正文的滚动类名，以及安装版本是否在 `DSH_RELEASES` 里。然后 `pnpm release:check` 检查构建产物：客户端产物必须保持外壳的模块格式（`window.__ModuleLoader__.load({ id, ... })`），只允许 require `react`、`react/jsx-runtime`、`react-dom` 与 `react-dom/client`——任何 `@deepseek-ai/*`（包括插槽类型包和外壳的 store）都必须内联或只以类型导入；宿主产物必须把私有模型包内联，且不得导入客户端包。
+在翻升级指南之前，先跑两个检查。`tests/support/dsh-contract.spec.ts` 读取已安装的声明文件，失败时会直接说出是哪个符号挪走了：`ctx.subagents.startActivation()`、`ctx.tokenMeter`、`SessionSurface.nodes`、`BasicCompactionEngine` 导出、`AgentToolRegistry`、`webServer.register` 的 `auth` 规则、`Session.fromData`/`ArraySessionData`、插槽类型仍来自 `@deepseek-ai/dsh-client-store`、会话正文的滚动类名，以及安装版本是否在 `DSH_RELEASES` 里。然后 `pnpm release:check` 检查构建产物：客户端产物必须保持外壳的模块格式（`window.__ModuleLoader__.load({ id, ... })`），只允许 require `react`、`react/jsx-runtime`、`react-dom` 与 `react-dom/client`——任何 `@deepseek-ai/*`（包括插槽类型包和外壳的 store）都必须内联或只以类型导入；宿主产物必须把私有模型包内联，且不得导入客户端包。
 
 再阅读升级指南，并逐项核对本页。首先运行类型检查，因为类型就是契约；然后运行 `tests/host/orchestration/loop.spec.ts` 中的真实循环测试。该测试使用脚本模型执行真正的智能体循环、子智能体、工具注册表和上下文折叠。

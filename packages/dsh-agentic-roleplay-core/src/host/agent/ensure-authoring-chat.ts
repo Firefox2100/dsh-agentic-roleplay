@@ -48,7 +48,7 @@ export async function ensureAuthoringChat(services: AgentServices, roleplayRoot:
     // A live agent that outlived its log (the chat was deleted under it) still holds the chat's fixed name.
     await services.unload?.(subject.chatId)
     if (services.persistence === undefined) throw new AgentUnavailableError('this DSH profile cannot store the opening of an authoring chat')
-    await storeAuthoringOpening(services.persistence, { id: subject.chatId, cwd: project.path, agentPreset: kind.agentPreset }, prompts.text(kind.welcome, language, subject.welcome), kind.openingSource)
+    await storeAuthoringOpening(services.persistence, { id: subject.chatId, cwd: project.path, agentPreset: kind.agentPreset }, prompts.text(kind.welcome, language, subject.welcome), kind.openingSource, services.sessionData)
   }
   if (deleted) {
     try { await services.registry.unarchiveSession(subject.chatId) } catch (error) { if (!(error instanceof Error && error.name === 'WorkspaceUnknownSessionError')) throw error }

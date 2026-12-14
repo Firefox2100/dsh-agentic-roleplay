@@ -15,6 +15,7 @@ import { AuthoredWorldReader, authoredWorldReadTools } from '../../../src/host/a
 import { authoredWorldWriteTools } from '../../../src/host/authoring/write-tools.ts'
 import { AuthoringLanguages } from '../../../src/host/worlds/authoring-language.ts'
 import type { ToolHiding } from '../../../src/shared/authoring-settings.ts'
+import { AgentTools } from '../../../src/host/tools/agent-tools.ts'
 
 const facts = (over: Partial<WorldFacts> = {}): WorldFacts => ({ card: false, update: false, preset: false, phase: undefined, reviewing: false, ...over })
 const GROUPS: ToolGroup[] = ['import', 'card', 'update', 'preset', 'write']
@@ -110,6 +111,23 @@ describe('what an authoring chat is offered', () => {
     const who = agent(chat)
     await off.offered.update(who)
     expect(off.names(who)).toEqual(['import_status', 'list_worlds'])
+  })
+
+  it('runs the renewals of one agent in the order asked, so an older asynchronous answer cannot overwrite the newer set', async () => {
+    const offered = new AgentTools(ctx)
+    let release: (value: boolean) => void = () => {}
+    let first = true
+    offered.add(ctx, tool('gated'), () => {
+      if (!first) return false
+      first = false
+      return new Promise<boolean>(resolve => { release = resolve })
+    })
+    const who = agent(chat)
+    const older = offered.update(who)
+    const newer = offered.update(who)
+    release(true)
+    await Promise.all([older, newer])
+    expect(ctx.tools.getAll(who).map(entry => entry.name)).not.toContain('gated')
   })
 
   it('follows the import of the world once it is asked again, and reads its facts once for all the tools rather than once for each', async () => {

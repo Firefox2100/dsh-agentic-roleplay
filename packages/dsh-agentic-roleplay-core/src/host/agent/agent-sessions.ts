@@ -8,6 +8,7 @@ import { chatSessionId } from '../../shared/chat.ts'
 import type { NarrationSegment } from '../../shared/narration.ts'
 import { AgentUnavailableError } from '../sessions/errors.ts'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionDataService } from '@deepseek-ai/dsh-session-data'
 import { storeInitialEvents, storeOpening, type SessionPersistenceLike } from './opening.ts'
 
 /** Title of the DSH project that groups every roleplay chat. */
@@ -51,6 +52,8 @@ export interface AgentServices {
   live?: (chat: string) => boolean
   /** Runs a line the way the input box does when the chat's agent knows the command it starts; nothing when it is no command of that chat (or the chat is not loaded). */
   command?: (chat: string, line: string) => Promise<CommandOutcome | undefined>
+  /** The DSH service a detached session reads states and forks through; without it only logs with no such state can be made. */
+  sessionData?: SessionDataService | undefined
 }
 
 export interface AgentChatRequest {
@@ -98,12 +101,13 @@ export function agentServicesOf(ctx: Context): () => AgentServices {
       throw new AgentUnavailableError('this DSH profile has no session services, so a roleplay chat cannot be opened')
     }
     const persistence = ctx.get('sessionPersistence') as SessionPersistenceLike | undefined
+    const sessionData = ctx.get('sessionData')
     const agents = ctx.get('agents')
     const command = agents === undefined ? undefined : async (chat: string, line: string): Promise<CommandOutcome | undefined> => {
       const live = agents.get(SessionId(chat))
       return live === undefined ? undefined : await runCommandLine(ctx, live, line, new AbortController().signal)
     }
-    return { controller, registry, ...(persistence === undefined ? {} : { persistence }), ...(agents === undefined ? {} : { unload: unloader(ctx, agents), live: (chat: string) => agents.get(SessionId(chat)) !== undefined }), ...(command === undefined ? {} : { command }) }
+    return { controller, registry, ...(persistence === undefined ? {} : { persistence }), ...(sessionData === undefined ? {} : { sessionData }), ...(agents === undefined ? {} : { unload: unloader(ctx, agents), live: (chat: string) => agents.get(SessionId(chat)) !== undefined }), ...(command === undefined ? {} : { command }) }
   }
 }
 
@@ -173,7 +177,7 @@ export class AgentSessions {
       if (persistence === undefined) throw new AgentUnavailableError('this DSH profile cannot store a chat with an opening message')
       // A live agent that outlived its log (the chat was removed under it) still holds the log's name.
       await services.unload?.(wanted)
-      await storeOpening(persistence, { id: wanted, cwd: project.path, agentPreset: AGENT_PRESET }, opening, events)
+      await storeOpening(persistence, { id: wanted, cwd: project.path, agentPreset: AGENT_PRESET }, opening, services.sessionData, events)
     }
     return await ensureAgentChat(services, { projectPath: project.path, projectTitle: PROJECT_TITLE, sessionId: wanted, agentPreset: AGENT_PRESET, title }, project)
   }

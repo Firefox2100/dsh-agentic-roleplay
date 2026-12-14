@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import * as compaction from '@deepseek-ai/dsh-compaction-basic'
 import { parseCommand } from '@deepseek-ai/dsh-commands'
 import * as tools from '@deepseek-ai/dsh-tools'
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { describe, expect, it } from 'vitest'
 import { DSH_RELEASES } from '../../../../scripts/dsh-compat.mjs'
 import { SCROLL_BODY } from '../../src/client/interface/conversation-body.ts'
@@ -20,7 +21,35 @@ const declaration = (name: string, file = join('lib', 'types', 'index.d.ts')): s
   readFileSync(join(dirname(require.resolve(`@deepseek-ai/${name}/package.json`)), file), 'utf8')
 
 /** The packages whose behaviour the bundle builds on, all published together with the runtime. */
-const DSH_PACKAGES = ['dsh-subagent', 'dsh-tools', 'dsh-agent', 'dsh-session', 'dsh-compaction-basic']
+const DSH_PACKAGES = [
+  'dsh-subagent',
+  'dsh-tools',
+  'dsh-agent',
+  'dsh-session',
+  'dsh-session-data',
+  'dsh-session-store',
+  'dsh-host-webserver',
+  'dsh-tool-registry-native',
+  'dsh-compaction-basic',
+]
+
+/**
+ * The 0.3.0 interfaces this bundle builds on, read out of the installed declarations. Each entry names
+ * the code that depends on it, so an upgrade failure says what moved and where it is used.
+ */
+const DSH_030_CONTRACTS: { package: string; file?: string; pattern: RegExp; usedBy: string }[] = [
+  { package: 'dsh-tools', pattern: /export type \{ AgentToolRegistry \}/, usedBy: 'the root exposes AgentToolRegistry as a type only, which is why its value comes from the pipeline subpath' },
+  { package: 'dsh-tools', file: join('lib', 'types', 'agent-tools.d.ts'), pattern: /set\(agent: Agent, names: readonly string\[\]\): void/, usedBy: 'AgentTools.update replaces one agent\'s set with set(agent, names)' },
+  { package: 'dsh-tools', pattern: /include\(registry:/, usedBy: 'AgentTools includes its registry' },
+  { package: 'dsh-tools', pattern: /restrict\(filter:/, usedBy: 'host/orchestration/hooks.ts restricts the external-tool switchboard' },
+  { package: 'dsh-tools', pattern: /getAll\(scope\?: ScopeKey\): readonly ToolDefinition\[\]/, usedBy: 'orchestration.ts reads the unscoped tool list' },
+  { package: 'dsh-host-webserver', pattern: /register\(route: WebRoute \| WebResourceRoute\): \(\) => void/, usedBy: 'host/http/ registers its API' },
+  { package: 'dsh-host-webserver', pattern: /auth\?: WebAuthenticationRule/, usedBy: 'host/http/ returns an auth policy for every route' },
+  { package: 'dsh-host-webserver', pattern: /export type WebAuthPolicy = 'anonymous' \| 'required' \| 'deny'/, usedBy: 'host/http/ picks the route\'s auth policy' },
+  { package: 'dsh-session-store', pattern: /static fromData\(data: SessionData, options: SessionConstructionOptions/, usedBy: 'host/agent/detached.ts constructs the opening Session' },
+  { package: 'dsh-session-data', file: join('lib', 'types', 'data-array.d.ts'), pattern: /constructor\(log: CheckSessionLogResult, service: SessionDataService\)/, usedBy: 'ArraySessionData binds the session data service' },
+  { package: 'dsh-session-data', file: join('lib', 'types', 'data.d.ts'), pattern: /\bsessionData: SessionDataService\b/, usedBy: 'ctx.sessionData is that service' },
+]
 
 describe('the DSH this bundle is built against', () => {
   it('is a DSH release whose contracts this bundle was tested against', () => {
@@ -32,6 +61,18 @@ describe('the DSH this bundle is built against', () => {
   it('still exports what a helper\'s result is checked with', () => {
     expect(typeof tools.validateJsonSchemaValue).toBe('function')
     expect(typeof tools.ToolArgsError).toBe('function')
+  })
+
+  it('still exports the agent-scoped tool registry as a value from the pipeline subpath, not from the root', () => {
+    expect(typeof AgentToolRegistry, 'host/tools/agent-tools.ts subclasses AgentToolRegistry').toBe('function')
+    const root = declaration('dsh-tools')
+    expect(root).not.toMatch(/export \{ AgentToolRegistry \}/)
+  })
+
+  it('still declares every 0.3.0 interface this bundle is built on', () => {
+    for (const contract of DSH_030_CONTRACTS) {
+      expect(declaration(contract.package, contract.file), contract.usedBy).toMatch(contract.pattern)
+    }
   })
 
   it('still styles the conversation\'s scrolling body with a class the interface packs\' backdrop finds it by', () => {

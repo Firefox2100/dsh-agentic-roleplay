@@ -15,11 +15,11 @@ below so it can be checked when DSH moves.
 |---|---|---|
 | Plugins, services | `Context`, `Service`, `ctx.inject`, `ctx.effect`, `ctx.provide` (cordis) | everywhere |
 | Configuration | Schemastery `Config`, volatile fields, `loader/volatile-update` | `index.ts`, `host/config.ts` |
-| Browser HTTP API | `ctx.webServer.register`, `ctx.connection.requestRejection` | `host/http/` |
+| Browser HTTP API | `ctx.webServer.register({ kind, path, handler, auth })`; `auth` returns `'anonymous'`/`'required'`/`'deny'` and is the access fence (DSH no longer exposes a connection-level rejection hook) | `host/http/` |
 | Profile's selected bundles (the duplicate-layer warning) | `DSH_PROFILE_DIR` (an environment fact) and the profile's own `package.json`, read only; DSH exposes no service for a profile's bundle list | `host/setup/rows.ts` |
 | The chat of a session | `ctx.sessionController.create/rename`, `ctx.workspaceRegistry.create/archiveSession`, `workspace.attachSession`, `ctx.sessionPersistence` | `host/agent/` |
 | Agent presets | the `@deepseek-ai/dsh-agent-preset` row with `plugins` (persona, our two plugins, a `compaction` group) | the bundle's `cordis.patch.yml` |
-| Game master tools | `ctx.tools.register(defineTool(...), { when })` | `host/orchestration/tools.ts`, `@dsh-agentic-roleplay/state` |
+| Game master tools | `ctx.tools.register(defineTool(...))`; per-agent visibility through `agent.ctx.tools.include`/`restrict`, and the game master's changing set through `AgentToolRegistry.set(agent, names)` — the class comes from the `@deepseek-ai/dsh-tools/pipeline` subpath because the package root exports it as a type only | `host/tools/`, `host/orchestration/tools.ts`, `@dsh-agentic-roleplay/state` |
 | Prompt | `ctx.systemPrompt.section` | `orchestration.ts` |
 | Prompt | `ctx.systemPrompt.suppressRuntimeContext`, `ctx.systemPrompt.context` | `helper.ts` |
 | Prompt, scoped | `ctx.systemPrompt.section`/`context` registered in a preset's scope shadows the profile's contribution of the same name (empty text contributes nothing), which is how the presets keep the Web bundle's orientation text out of story prompts | `host/prompts/dev-context.ts` |
@@ -32,7 +32,8 @@ below so it can be checked when DSH moves.
 | Message source | merge into `MessageSourceMap` (`roleplay`) | `hooks.ts` |
 | Looking up an agent | `ctx.agents.get` | `orchestration.ts` |
 | Compaction | `BasicCompactionEngine` (`@deepseek-ai/dsh-compaction-basic`, default export): its documented sole hook `summarize()` and `compactRegion()`; `ctx.tokenMeter.measure(session)`; `session.surface.nodes`; `session.snapshotEvents()`; `session.header.origin` | `host/compaction/` |
-| Session events | reading `turn/start`, `user/message`, `tool/result` events; writing the opening turn through `Session.create` and `ctx.sessionPersistence` | `compaction/range.ts`, `agent/opening.ts` |
+| Session events | reading `turn/start`, `user/message`, `tool/result` events; writing the opening turn through `ctx.sessionPersistence` | `compaction/range.ts`, `agent/opening.ts` |
+| Detached session for an opening | `Session.fromData` + `ArraySessionData` (`@deepseek-ai/dsh-session-data`), bound to `ctx.sessionData`; DSH reads session state through that service, not from the array | `host/agent/detached.ts`, `host/agent/agent-sessions.ts` |
 | Media | on the agent's own context: `ctx.llm.resolveModelInfo` (whether a route reads pictures) and `ctx.llm.stream` (the captioner); `ctx.attachments` and its `AttachmentStore.saveImage` keep a picture where a model can see it | `host/images/interpreter.ts`, `host/images/worth.ts` |
 
 ## Text from outside the input box
@@ -121,7 +122,7 @@ check and fix). `host/agents/child.ts` (`runChild`) does this through public API
   `scripts/dsh-compat.mjs` is the one list these are derived from, and it also records the releases that were verified (`DSH_RELEASES`):
   `tests/support/dsh-contract.spec.ts` fails while the installed release is not on that list. Supporting a later patch tuple therefore means inspecting its changes,
   porting every affected integration, testing against that release, and only then adding it to `DSH_RELEASES` and widening the range.
-- **Tool executor.** From 0.2.2 `dsh-tools` runs nothing by itself: a deployment mounts an executor (`dsh-base` mounts the native one), and a test that mounts the tool service mounts `@deepseek-ai/dsh-tool-executor-native` beside it. `ctx.tools.execute` takes a batch of calls.
+- **Tool executor.** From 0.2.2 `dsh-tools` runs nothing by itself: a deployment mounts an executor (`dsh-base` mounts the native one), and a test that mounts the tool service mounts `@deepseek-ai/dsh-tool-registry-native` beside it. `ctx.tools.execute` takes a batch of calls.
 - **Model selection.** DSH fixes the provider, model and reasoning effort before `agent/request`. Authoring presets therefore validate their configured effort when the agent is created and record it with `agent.model.select()`. They do not rewrite the deprecated request hook.
 - **When DSH changes**, re-read `docs/subsystems/subagent.md` and port `runChild` to match; the real-loop tests in `tests/host/orchestration/loop.spec.ts` mount the helper
   plugin through a stand-in `agentPresets` service.
@@ -156,13 +157,14 @@ check and fix). `host/agents/child.ts` (`runChild`) does this through public API
 These are DSH services that look applicable and are not, so a later review does not have to work it out again:
 
 - **Session projections (`ctx.sessionProjections`).** A projection folds the session log into state DSH pushes with the chat. The story lives in the session's SQLite (records, memories, timeline), not in the log, so a projection cannot carry it. The browser reads the values it needs from `/roleplay-api`.
-- **The `/api` typert RPC surface.** A third-party service there needs a declared contract and generated client bindings. `/roleplay-api` registers through `webServer.register` and sits behind the same authenticated connection and `connection.requestRejection` fence; the browser never reaches it without the session's credentials.
+- **The `/api` typert RPC surface.** A third-party service there needs a declared contract and generated client bindings. `/roleplay-api` registers through `webServer.register` with an `auth` rule, so it sits behind the same session gate as the rest of the web server; the browser never reaches it without the session's credentials.
 
 ## When upgrading DSH
 
 Two checks run before anyone reads a guide. `tests/support/dsh-contract.spec.ts` reads the installed
 declarations and fails naming the symbol that moved: `ctx.subagents.startActivation()`, `ctx.tokenMeter`,
-`SessionSurface.nodes`, the `BasicCompactionEngine` export, the slot typings still coming from
+`SessionSurface.nodes`, the `BasicCompactionEngine` export, `AgentToolRegistry`, the `webServer.register`
+auth rule, `Session.fromData`/`ArraySessionData`, the slot typings still coming from
 `@deepseek-ai/dsh-client-store`, the conversation body's scrolling class, and the installed release being
 one of `DSH_RELEASES`. `pnpm release:check` then reads the built bundles: the client bundle must keep the
 shell's module format (`window.__ModuleLoader__.load({ id, ... })`) and may require only `react`,

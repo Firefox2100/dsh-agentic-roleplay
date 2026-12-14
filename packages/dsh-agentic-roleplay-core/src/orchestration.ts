@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-attachment'
 import { silenceHarnessDevContext, silenceRuntimeContext } from './host/prompts/dev-context.ts'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@dsh-agentic-roleplay/state'
-import type { DecisionService, ImageGenerationService } from '@dsh-ai-providers/core'
+import type { DecisionService } from '@dsh-ai-providers/core'
 import { languageOf, translator } from 'dsh-roleplay-model'
 import { RESOURCE_HINT_SECTION, resourceHint } from './host/tools/resource-hint.ts'
 import { join } from 'node:path'
@@ -56,10 +56,10 @@ import { createClaimTools } from './host/orchestration/claim-tools.ts'
 import { createTools, PREVIEW_TOOL, type ToolDeps } from './host/orchestration/tools.ts'
 import { createCheckNarrateTool } from './host/orchestration/check-tool.ts'
 import { EmbeddingIndex, type Embedder } from './host/memory/embedding-index.ts'
-import { rerankMemories, type Reranker } from './host/memory/rerank-memories.ts'
+import { rerankMemories } from './host/memory/rerank-memories.ts'
 import { TurnEngine } from './host/orchestration/turn-engine.ts'
 import { ImageJobs } from './host/images/jobs.ts'
-import { MusicJobs, type MusicService } from './host/music/jobs.ts'
+import { MusicJobs } from './host/music/jobs.ts'
 import { guarded } from './host/residency/guard.ts'
 import { pictureReuse } from './host/images/reuse.ts'
 import type {} from './host/orchestration/service.ts'
@@ -95,8 +95,8 @@ export function apply(ctx: Context): void {
   }
   // The decision service is optional: a site set to use it falls back to the language model without it.
   const residency = () => ctx.roleplayOrchestration.residency
-  const decisions = (): DecisionService | undefined => guarded(residency(), 'decision', (ctx as Context & { get(name: 'decisions'): DecisionService | undefined }).get('decisions'), ['decide'])
-  const embeddings = (): Embedder | undefined => guarded(residency(), 'embedding', (ctx as Context & { get(name: 'embeddings'): Embedder | undefined }).get('embeddings'), ['embed'])
+  const decisions = (): DecisionService | undefined => guarded(residency(), 'decision', ctx.get('decisions'), ['decide'])
+  const embeddings = (): Embedder | undefined => guarded(residency(), 'embedding', ctx.get('embeddings'), ['embed'])
   // The embedding plugin is optional: without it, or while it fails, memory is searched by words alone.
   const index = new EmbeddingIndex({
     embedder: embeddings,
@@ -113,7 +113,7 @@ export function apply(ctx: Context): void {
 
   // The ranker exists while a reranking service does, so that it never stands in the way of another plugin's ranker.
   ctx.inject(['rerankers'], (scope) => {
-    scope.effect(() => ctx.roleplayState.rankMemories(rerankMemories({ reranker: () => guarded(residency(), 'reranker', (scope as Context & { rerankers: Reranker }).rerankers, ['rerank']), problem })), 'roleplay: rerank memories')
+    scope.effect(() => ctx.roleplayState.rankMemories(rerankMemories({ reranker: () => guarded(residency(), 'reranker', scope.rerankers, ['rerank']), problem })), 'roleplay: rerank memories')
   })
   ctx.effect(() => ctx.roleplayOrchestration.replace({ committer: recordKeeper({ agentOf: chat => ctx.agents.get(SessionId(chat)) }) }), 'roleplay: record keeper')
   ctx.effect(() => ctx.roleplayOrchestration.replace({ judge: triggerJudge({ agentOf: chat => ctx.agents.get(SessionId(chat)), decisions, problem }) }), 'roleplay: trigger judge')
@@ -224,7 +224,7 @@ export function apply(ctx: Context): void {
     state: ctx.roleplayState,
     sessionsDir,
     timelines,
-    service: () => guarded(residency(), 'image', (ctx as Context & { get(name: 'imageGeneration'): ImageGenerationService | undefined }).get('imageGeneration'), ['generate']),
+    service: () => guarded(residency(), 'image', ctx.get('imageGeneration'), ['generate']),
     turnStore: chat => stores(chat),
     reuseExisting: pictureReuse({ decisions, embedder: embeddings, problem }),
     // a picture is made while the story's own model may still be writing its records, and making it unloads that model
@@ -238,7 +238,7 @@ export function apply(ctx: Context): void {
   imageJobs = images
   const music = new MusicJobs({
     sessionsDir,
-    service: () => guarded(residency(), 'music', (ctx as Context & { get(name: 'musicGeneration'): MusicService | undefined }).get('musicGeneration'), ['generate']),
+    service: () => guarded(residency(), 'music', ctx.get('musicGeneration'), ['generate']),
     agentOf: chat => ctx.agents.get(SessionId(chat)),
     settings: id => liveSettings(sessionFolder(sessionsDir(), id), problem),
     // a piece made on this machine may unload the story's model, so it waits for the story's own work

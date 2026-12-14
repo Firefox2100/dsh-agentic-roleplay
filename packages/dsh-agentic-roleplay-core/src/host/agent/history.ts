@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionDataService } from '@deepseek-ai/dsh-session-data'
 import { detachedSession } from './detached.ts'
 import type { NarrationSegment } from '../../shared/narration.ts'
 import { pathTo, type Timeline } from '../../shared/timeline.ts'
@@ -21,8 +22,8 @@ export interface RebuiltChat {
  * said it and as it was delivered. The turns keep their numbers, so the story's own records (written under those numbers) and the next
  * turn agree with the log. The model's tool traffic is not kept; the story's state is in the database, not in the conversation.
  */
-export function rebuildChat(opening: readonly NarrationSegment[], timeline: Timeline, openingTurn = 1): RebuiltChat {
-  const session = detachedSession('rebuilt')
+export function rebuildChat(opening: readonly NarrationSegment[], timeline: Timeline, openingTurn = 1, dataService?: SessionDataService): RebuiltChat {
+  const session = detachedSession('rebuilt', dataService)
   for (let earlier = 1; earlier < openingTurn; earlier += 1) appendEmptyTurn(session, earlier)
   appendNarratedTurn(session, openingTurn, { segments: [...opening], repaired: false })
   const seqs = new Map<string, TurnSeqs>()

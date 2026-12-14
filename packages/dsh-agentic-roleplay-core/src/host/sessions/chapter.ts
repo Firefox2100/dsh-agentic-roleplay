@@ -17,6 +17,7 @@ import { inheritPrompts } from '../prompts/library.ts'
 import { inheritWorkflows } from '../images/workflows.ts'
 import { readTimeline } from '../timeline/file.ts'
 import type { AgentSessions } from '../agent/agent-sessions.ts'
+import type { SessionDataService } from '@deepseek-ai/dsh-session-data'
 
 /** How many of the player's own perceptions "Previously" tells, the latest ones. */
 export const PREVIOUSLY_EVENTS = 12
@@ -34,6 +35,8 @@ export interface ChapterDeps {
   playing: (chat: string) => boolean
   /** Waits for what the story's last turn left to do in the background (the records of its rounds). */
   quiesce: (chat: string) => Promise<unknown>
+  /** The DSH service a detached session reads states and forks through; without it only logs with no such state can be made. */
+  sessionData?: SessionDataService | undefined
   now?: () => number
 }
 
@@ -173,7 +176,7 @@ export async function startChapter(deps: ChapterDeps, request: ChapterRequest): 
     inheritWorkflows(from, folder)
     writeOpening(folder, opening)
     writeChapter(folder, { openingTurn, from: { id: request.from, name: old.metadata.get().name }, createdAt: new Date((deps.now ?? Date.now)()).toISOString() })
-    const chatId = await deps.agent.ensure(id, name, opening, openingEvents(opening, openingTurn))
+    const chatId = await deps.agent.ensure(id, name, opening, openingEvents(opening, openingTurn, deps.sessionData))
     return { id, chatSessionId: chatId, name }
   } catch (error) {
     // Whatever went wrong, nothing of the new story is left behind: the folder and the chat are made again from the old story alone.

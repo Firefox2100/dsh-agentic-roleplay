@@ -19,10 +19,7 @@ import { worldPackTools } from './host/authoring/pack-tools.ts'
 import { worldPromptTools } from './host/authoring/prompt-tools.ts'
 import { worldImageTools } from './host/authoring/image-tools.ts'
 import { worldWorkflowTools } from './host/authoring/workflow-tools.ts'
-import type { ImageGenerationService } from '@dsh-ai-providers/core'
 import { MUSIC_MUTATION_TOOLS, worldMusicTools } from './host/authoring/music-tools.ts'
-import type { MusicJobs } from './host/music/jobs.ts'
-import type { WorkflowService } from './host/images/workflows.ts'
 import { importHooks, importTools } from './host/import/tools.ts'
 import { cardTools } from './host/import/card-tools.ts'
 import { updateHooks, updateTools } from './host/import/update-tools.ts'
@@ -59,12 +56,12 @@ export function apply(ctx: Context): void {
   for (const tool of worldPromptTools(reader)) ctx.tools.register(tool)
   for (const tool of worldPackTools(reader)) ctx.tools.register(tool)
   for (const tool of worldImageTools(reader, { language: world => ctx.roleplayAuthoringLanguages.get(world), attachments: () => ctx.get('attachments') })) ctx.tools.register(tool)
-  const workflowTools = worldWorkflowTools(reader, () => (ctx as Context & { get(name: 'imageGeneration'): WorkflowService | undefined }).get('imageGeneration') as never)
+  const workflowTools = worldWorkflowTools(reader, () => ctx.get('imageGeneration'))
   for (const tool of workflowTools.filter(tool => tool.name !== 'choose_image_workflow')) ctx.tools.register(tool)
   const musicTools = worldMusicTools(reader, {
-    jobs: () => (ctx as Context & { get(name: 'roleplayOrchestration'): { music: MusicJobs | undefined } | undefined }).get('roleplayOrchestration')?.music,
-    canGenerate: () => (ctx as Context & { get(name: 'musicGeneration'): unknown }).get('musicGeneration') !== undefined,
-    images: () => (ctx as Context & { get(name: 'imageGeneration'): ImageGenerationService | undefined }).get('imageGeneration'),
+    jobs: () => ctx.get('roleplayOrchestration')?.music,
+    canGenerate: () => ctx.get('musicGeneration') !== undefined,
+    images: () => ctx.get('imageGeneration'),
   })
   for (const tool of musicTools.filter(tool => !(MUSIC_MUTATION_TOOLS as readonly string[]).includes(tool.name))) ctx.tools.register(tool)
   const writeTools = [...authoredWorldWriteTools(reader), ...workflowTools.filter(tool => tool.name === 'choose_image_workflow'), ...musicTools.filter(tool => (MUSIC_MUTATION_TOOLS as readonly string[]).includes(tool.name))]

@@ -8,8 +8,8 @@ const NO_SERVICE = new Proxy({}, {
 }) as SessionDataService
 
 /** A session that only collects the events written into it, to be stored by whoever asked for them: it is not entered, announced or saved. */
-export function detachedSession(id: string): Session {
+export function detachedSession(id: string, dataService?: SessionDataService): Session {
   const sessionId = SessionId(id)
-  const data = new ArraySessionData(checkSessionLog(sessionId, buildSessionHeader(sessionId), [], undefined, 'snapshot'), NO_SERVICE)
+  const data = new ArraySessionData(checkSessionLog(sessionId, buildSessionHeader(sessionId), [], undefined, 'snapshot'), dataService ?? NO_SERVICE)
   return Session.fromData(data, { mode: 'create' })
 }
