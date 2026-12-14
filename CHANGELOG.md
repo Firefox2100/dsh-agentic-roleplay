@@ -1,0 +1,438 @@
+# Changelog
+
+Notable changes to the packages of this repository. Versions are the workspace version every publishable package
+shares; dates are the day the version was released.
+
+Every version from 0.14.0 on was tagged when it was released. The tags of 0.1.0–0.13.5 were reconstructed from the
+publish history: each one points at the last commit that still carried the version when npm received it. 0.0.0-stage
+was published from a tree whose version was never committed, so it has no tag.
+
+## Unreleased
+
+### Changed
+
+- Requires DSH `>=0.3.0-rc.1 <0.3.1` and Node.js `^24.22.3 || >=26.13.1`. The previous DSH line,
+  `>=0.2.2-rc.3 <0.2.3`, is dropped. The build now uses Cordis `~4.2.0`, the `@deepseek-ai/dsh-session-data`,
+  `session-data-persisted`, `session-store` and `tool-registry-native` packages, React 19, and
+  `@dsh-ai-providers/core` `^0.10.0`.
+- The browser HTTP API registers through `webServer.register({ auth })` and its own `apiAuth` rule instead of DSH's
+  removed `connection.requestRejection` hook. Detached sessions are built with `Session.fromData` and
+  `ArraySessionData` through `ctx.sessionData`, and the server admits requests before the `/roleplay-api` handler runs.
+- Tool visibility is maintained through per-agent tool offers (`AgentToolRegistry.set` and the
+  `agent.ctx.tools.include`/`restrict` APIs) instead of step-time `when` conditions. Offers are renewed when an agent is
+  created, after tool execution, before a step and at turn end, so changes to a world's files or settings reach the next
+  step.
+
+### Fixed
+
+- Session and authoring openings, chat rebuilding, chapter sessions and detached authoring sessions follow DSH 0.3's
+  session-data model. The DSH contract tests now cover the web-server auth rule, `Session.fromData`/`ArraySessionData`,
+  `AgentToolRegistry`, and the installed DSH release range; the API contract documentation was updated to match.
+
+## 0.17.1 — 2026-12-13
+
+### Added
+
+- Talk with characters outside the story, and keep earlier session-doctor conversations.
+
+### Changed
+
+- Benchmarked the local environment and optimised the agent flow, story delivery and drift, the keeper, and turn
+  delivery.
+
+## 0.17.0 — 2026-12-09
+
+### Added
+
+- Background-music related functions.
+
+### Fixed
+
+- CI and SonarQube issues.
+
+## 0.16.1 — 2026-12-07
+
+### Changed
+
+- Agent turn optimisation.
+
+## 0.16.0 — 2026-12-05
+
+### Added
+
+- More extensive image-generation support, with benchmarking and a tuned image-generation flow.
+- More prompt translations.
+
+### Fixed
+
+- Integration fixes, SonarQube issues, and expanded test coverage.
+
+## 0.15.1 — 2026-12-01
+
+### Added
+
+- Chapter management and tests for absent systems.
+
+### Fixed
+
+- DSH contract and SonarQube issues.
+
+## 0.15.0 — 2026-11-29
+
+### Added
+
+- A data model update for better encoding.
+- Narrative and relationship tracking with event references.
+- Claim filtering and bulk confirmation in the Claims panel.
+- Enhanced story planning and decision tracking.
+- Separated code-analysis and publishing workflows, with publishing triggered by a tag.
+
+### Fixed
+
+- CI failures.
+
+## 0.14.0 — 2026-11-24
+
+### Added
+
+- Plot authoring: grounded plots, a story planner, and an optional hook check.
+
+### Fixed
+
+- UI improvements and SonarQube issues.
+
+## 0.13.5 — 2026-11-22
+
+### Changed
+
+- Various UX updates.
+
+## 0.13.4 — 2026-11-19
+
+### Changed
+
+- Optimised tools and added minor features for real-time synced sessions.
+
+### Fixed
+
+- SonarQube issues.
+
+## 0.13.3 — 2026-11-18
+
+### Fixed
+
+- Import-flow fixes and SonarQube issues.
+
+## 0.13.2 — 2026-11-18
+
+### Added
+
+- Skills and better operation for the authoring agent.
+
+## 0.13.1 — 2026-11-18
+
+### Added
+
+- Card review UI during import.
+
+### Fixed
+
+- SonarQube issues.
+
+## 0.13.0 — 2026-11-17
+
+### Changed
+
+- Improved imports for long SillyTavern cards.
+
+### Fixed
+
+- Minor code and documentation fixes, CI, and SonarQube issues.
+
+## 0.12.7 — 2026-11-16
+
+### Fixed
+
+- Image-handling fixes, sync-behaviour updates, bug fixes, and expanded test coverage.
+
+## 0.12.6 — 2026-11-14
+
+### Changed
+
+- Compatibility upgrade for DSH 0.2.2-rc3.
+
+## 0.12.5 — 2026-11-14
+
+### Fixed
+
+- Usability and UI fixes, DSH contract fixes, and SonarQube issues.
+
+## 0.12.4 — 2026-11-12
+
+### Added
+
+- Structured world openings.
+
+## 0.12.3 — 2026-11-12
+
+### Changed
+
+- Migrated commands to DSH's commands route.
+
+## 0.12.2 — 2026-11-11
+
+### Fixed
+
+- Usability fixes.
+
+## 0.12.1 — 2026-11-11
+
+### Added
+
+- Translations.
+
+### Changed
+
+- Migrated away from DSH UI controllers and fixed minor authoring-flow issues.
+- Updated benchmarks and fixed issues found during benchmark runs.
+
+### Fixed
+
+- Dependency fixes and an offloading hang, DSH contract fixes, and Windows test issues.
+
+## 0.12.0 — 2026-11-10
+
+### Added
+
+- Autonomous stories, dreams, workspace folders, and observability.
+
+## 0.11.1 — 2026-11-07
+
+### Fixed
+
+- Roleplay-flow fixes, a benchmark extension, and parameter fine-tuning.
+
+## 0.11.0 — 2026-11-05
+
+### Changed
+
+- Ported to DSH 0.2.2 releases.
+
+## 0.10.2 — 2026-11-04
+
+### Fixed
+
+- Various UX fixes.
+
+## 0.10.1 — 2026-11-03
+
+### Added
+
+- Comprehensive tests for session statistics, timeline comparison, transcript generation, and wait parsing.
+
+## 0.10.0 — 2026-11-02
+
+### Added
+
+- Reference sidebar, recall preview, and turn diagnostics.
+
+### Fixed
+
+- Benchmark data fixes.
+
+## 0.9.1 — 2026-10-31
+
+### Changed
+
+- Decoupled DSH voice input and added more auditing tools.
+
+## 0.9.0 — 2026-10-31
+
+### Added
+
+- Reusable world check.
+
+## 0.8.2 — 2026-10-30
+
+### Added
+
+- Model-free card imports.
+
+### Changed
+
+- Updated DSH compatibility.
+
+## 0.8.1 — 2026-10-30
+
+### Added
+
+- Resumable world imports, world commands, and open-world casting.
+
+### Fixed
+
+- UI fixes.
+
+## 0.7.3 — 2026-10-29
+
+### Added
+
+- Use a card to update an existing imported world.
+
+### Fixed
+
+- SonarQube quality-gate issues.
+
+## 0.7.2 — 2026-10-28
+
+### Added
+
+- The imported session can see the original card for comparison and references.
+
+### Fixed
+
+- SonarQube issues.
+
+## 0.7.1 — 2026-10-26
+
+### Changed
+
+- Import flow reworked with additional fixes and guards, and UI control flow improved.
+
+## 0.7.0 — 2026-10-26
+
+### Added
+
+- Cross-platform remote sync with rclone, using a repository.
+
+### Fixed
+
+- CI, Ubuntu runner failures, and expanded test coverage.
+
+## 0.6.1 — 2026-10-24
+
+### Fixed
+
+- UI improvements.
+
+## 0.6.0 — 2026-10-24
+
+### Added
+
+- Optional decision models for faster, cheaper output and additional checks.
+
+### Fixed
+
+- Documentation updates.
+
+## 0.5.0 — 2026-10-23
+
+### Changed
+
+- Updated the plugin for DSH 0.2.1. This is a breaking change for DSH 0.2.0, so support for 0.2.0 is dropped.
+
+## 0.4.1 — 2026-10-22
+
+### Added
+
+- Memory skeleton, tag vocabulary, background switch, and cache-friendly serial mode.
+
+## 0.4.0 — 2026-10-21
+
+### Changed
+
+- Improved recall, verbatim imports, card review, and the quality gate.
+- Fixed the release flow.
+
+### Fixed
+
+- SonarQube issues.
+
+## 0.3.6 — 2026-10-20
+
+### Added
+
+- Lore library and import from separate SillyTavern lorebooks.
+
+## 0.3.5 — 2026-10-20
+
+### Added
+
+- Prompt library and conversion from SillyTavern presets.
+
+## 0.3.4 — 2026-10-19
+
+### Added
+
+- Roleplay catalogue integration for resource sharing.
+- Doctor, importer, and editor patches.
+
+## 0.3.3 — 2026-10-18
+
+### Fixed
+
+- Model-behaviour fixes and an updated UI gap.
+
+## 0.3.2 — 2026-10-17
+
+### Added
+
+- Dice tool, optional tool selection and masking, and overriding the default MCP prompt-injection behaviour.
+
+## 0.3.1 — 2026-10-17
+
+### Added
+
+- World translation.
+
+### Fixed
+
+- UX fixes.
+
+## 0.3.0 — 2026-10-15
+
+### Changed
+
+- Finished custom UI support, implemented a consolidation round and deferred rendering, and made multiple UX fixes.
+
+## 0.2.1 — 2026-10-15
+
+### Added
+
+- User-facing evaluation, an experimental entry reordering option, more debug display, test coverage, and basic
+  custom UI and styling with authoring support.
+- Sidebar-free rendering.
+
+### Changed
+
+- Improved development tooling and local-model tool-calling behaviour.
+- Fixed prompt accuracy and sandbox issues.
+
+### Fixed
+
+- Documentation updates.
+
+## 0.1.1 — 2026-10-13
+
+### Fixed
+
+- Roleplay bug fixes and QoL improvements.
+- Published version 0.1.0 and set up the release pipeline with trusted publishing.
+
+## 0.1.0 — 2026-10-12
+
+### Added
+
+- Initial DSH Agentic Roleplay bundle: a SQLite session store and repositories, multi-turn chat, the committer/agentic
+  loop, memory recall with hybrid retrieval, and location and reranking recall.
+- Character, location, item, faction, relationship, and lore authoring; world-state/assets editor; AI-assisted world
+  authoring, SillyTavern import, external LLM support, and per-session prompt authoring overrides.
+- Simulation and real-world time sync, triggers and pregeneration, rollback and forking, OOC commands, and memory-time
+  expiration with entity knowledge.
+- Image generation, TTS, STT, ST card media download, and an image gallery with reuse.
+- UX fixes, test scripts, documentation, and editor and autonomous-action QoL improvements.
+
+## 0.0.0-stage — 2026-10-12
+
+### Added
+
+- Staging publish of the initial roleplay workspace.

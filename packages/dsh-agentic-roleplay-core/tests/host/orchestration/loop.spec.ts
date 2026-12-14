@@ -37,6 +37,8 @@ import compactionPlugin from '../../../src/compaction.ts'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { COMMANDS_KEY } from '../../../src/shared/commands.ts'
+import { detachedSession } from '../../../src/host/agent/detached.ts'
+import { AgentTools } from '../../../src/host/tools/agent-tools.ts'
 import { mountAgentServices } from '../../support/mount.ts'
 import { ScriptedAdapter } from '../../support/scripted-adapter.ts'
 
@@ -2644,5 +2646,63 @@ describe('a turn with the real agent loop', () => {
     expect(adapter.requests.filter(request => request.messages.length > 0 && toolNames(request).includes('activate_characters')).length).toBeGreaterThan(0)
     expect(agent.session.snapshotEvents().filter(event => event.type === 'agent/inbox/spliced' && JSON.stringify(event.data).includes('You may not end'))).toHaveLength(0)
     expect(agent.session.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
+  })
+
+  it('plays a turn with a picture the player sent even when the profile keeps no attachment store', async () => {
+    const { id } = await addSession('Vault')
+    const adapter = new ScriptedAdapter(answerFor())
+    const agent = await chat(`session-${id}`, adapter)
+    const picture = createUserMessage({
+      content: [
+        { type: 'text', text: 'Look at this picture.' },
+        { type: 'image', attachment: { attachmentId: 'attachment-1' as never, mediaType: 'image/png', bytes: 3, width: 1, height: 1 } },
+      ],
+      source: { kind: 'user' },
+    })
+    agent.followup(picture)
+    await agent.whenIdle()
+    expect(masterRequests(adapter).length).toBeGreaterThan(0)
+    expect(JSON.stringify(masterRequests(adapter).at(-1)!.messages)).not.toContain("kept in the story's library")
+  })
+
+  it('ignores a turn started by a story whose agent is not running', async () => {
+    const { id: runningId } = await addSession('Running')
+    const adapter = new ScriptedAdapter(answerFor())
+    const agent = await chat(`session-${runningId}`, adapter)
+    const { id } = await addSession('Vault')
+    const session = detachedSession(`session-${id}`, ctx.get('sessionData'))
+    await (agent as unknown as { raw: Agent }).raw.ctx.emit('session/event' as never, session, { type: 'turn/start', seq: 1, time: Date.now() } as never)
+    expect(orchestration.playing(`session-${id}`)).toBe(false)
+  })
+
+  it('logs a failed renewal of offered tools on turn start, with an Error or a plain value', async () => {
+    const { id } = await addSession('Vault')
+    const adapter = new ScriptedAdapter(answerFor())
+    const agent = await chat(`session-${id}`, adapter)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined as never)
+    const update = vi.spyOn(AgentTools.prototype, 'update').mockRejectedValueOnce(new Error('boom')).mockRejectedValueOnce('plain')
+    try {
+      const session = detachedSession(`session-${id}`, ctx.get('sessionData'))
+      await (agent as unknown as { raw: Agent }).raw.ctx.emit('session/event' as never, session, { type: 'turn/start', seq: 1, time: Date.now() } as never)
+      await (agent as unknown as { raw: Agent }).raw.ctx.emit('session/event' as never, session, { type: 'turn/start', seq: 2, time: Date.now() } as never)
+      await vi.waitFor(() => expect(warn.mock.calls.length).toBeGreaterThanOrEqual(2))
+      expect(warn.mock.calls.map(call => call[0])).toEqual(expect.arrayContaining([
+        `roleplay: the tools of session-${id} could not be renewed: boom`,
+        `roleplay: the tools of session-${id} could not be renewed: plain`,
+      ]))
+    } finally {
+      update.mockRestore()
+      warn.mockRestore()
+    }
+  })
+
+  it('reports the image and music services through the guarded provider seams', async () => {
+    const { id } = await addSession('Vault')
+    const adapter = new ScriptedAdapter(answerFor())
+    await chat(`session-${id}`, adapter)
+    expect(orchestration.music).toBeDefined()
+    expect(orchestration.images).toBeDefined()
+    expect((await orchestration.music!.status(id)).canGenerate).toBe(false)
+    await expect(orchestration.images!.remake(id, 'scenes/none.png', { sameSeed: true })).rejects.toThrow('no image service is configured')
   })
 })

@@ -288,6 +288,26 @@ describe('agentServicesOf', () => {
     ctx.set('agents', { get: () => undefined } as never)
     await expect(agentServicesOf(ctx)().unload?.('session-abc')).resolves.toBeUndefined()
   })
+
+  it('keeps the session data services a profile provides, and leaves out the agent helpers when there is no agent registry', () => {
+    const ctx = new Context()
+    ctx.provide('sessionController')
+    ctx.provide('workspaceRegistry')
+    ctx.provide('sessionPersistence')
+    ctx.provide('sessionData')
+    const persistence = { stat: async () => undefined }
+    const sessionData = { name: 'session data' }
+    ctx.set('sessionController', {} as never)
+    ctx.set('workspaceRegistry', {} as never)
+    ctx.set('sessionPersistence', persistence as never)
+    ctx.set('sessionData', sessionData as never)
+    const services = agentServicesOf(ctx)()
+    expect(services.persistence).toBe(persistence)
+    expect(services.sessionData).toBe(sessionData)
+    expect(services.unload).toBeUndefined()
+    expect(services.live).toBeUndefined()
+    expect(services.command).toBeUndefined()
+  })
 })
 
 describe('what a player says through the plugin', () => {

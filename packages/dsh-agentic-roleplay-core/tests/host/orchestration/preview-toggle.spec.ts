@@ -38,4 +38,30 @@ describe('the switchable tools of an agent', () => {
     expect(ctx.tools.getAll(a).map(entry => entry.name)).toEqual(['import_status'])
     expect(ctx.tools.getAll(b)).toEqual([])
   })
+
+  it('treats a failed condition as off and keeps later renewals in order', async () => {
+    const tools = new AgentTools(ctx)
+    let release!: () => void
+    let first = true
+    tools.add(ctx, tool('import_status'), () => {
+      if (!first) return false
+      first = false
+      return new Promise<boolean>(resolve => { release = () => resolve(true) })
+    })
+    const agent = agentOf('a')
+    const one = tools.update(agent)
+    const two = tools.update(agent)
+    expect(one).toBeInstanceOf(Promise)
+    release()
+    await Promise.all([one, two])
+    expect(offeredOf(ctx, agent)).toEqual([])
+
+    const failing = new AgentTools(ctx)
+    failing.add(ctx, tool('broken'), () => Promise.reject(new Error('no setting')))
+    const other = agentOf('b')
+    await failing.update(other)
+    expect(offeredOf(ctx, other)).toEqual([])
+  })
 })
+
+const offeredOf = (ctx: Context, agent: unknown) => ctx.tools.getAll(agent as never).map(entry => entry.name).sort()

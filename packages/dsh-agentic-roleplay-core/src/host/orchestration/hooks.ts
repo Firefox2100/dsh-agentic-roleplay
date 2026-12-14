@@ -58,7 +58,7 @@ export interface HookDeps {
   /** Registered for each chat that shows a preview, not for all. */
   previewTool: ToolDefinition
   /** The game master's optional tools: each is registered on the agent of a chat that has it switched on, and withdrawn when it is switched off. */
-  optionalTools?: readonly ToolDefinition[]
+  optionalTools: readonly ToolDefinition[]
   /** The turn traces, shared with what delivers the output. */
   traces?: TurnTraces
   /** What the commands of the players asked, by message: shared with the commands, which are registered here. */
@@ -124,10 +124,10 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
   const settingsOfAgent = (agent: Agent) => stores(agent.session.id)?.settings()
   const offered = new AgentTools(ctx)
   offered.add(ctx, previewTool, agent => settingsOfAgent(agent)?.preview.enabled === true)
-  for (const tool of deps.optionalTools ?? []) {
+  for (const tool of deps.optionalTools) {
     offered.add(ctx, tool, (agent) => {
-      const current = settingsOfAgent(agent)
-      return current !== undefined && toolEnabled(current.tools, 'gameMaster', tool.name) && (!NEEDS_CHECKS.has(tool.name) || (stores(agent.session.id)?.story.dice.checks().length ?? 0) > 0)
+      const store = stores(agent.session.id)
+      return store !== undefined && toolEnabled(store.settings().tools, 'gameMaster', tool.name) && (!NEEDS_CHECKS.has(tool.name) || store.story.dice.checks().length > 0)
     })
   }
   /**

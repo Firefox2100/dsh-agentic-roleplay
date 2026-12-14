@@ -47,7 +47,7 @@ export class AgentTools {
       this.set(agent, given)
     })
     return job.finally(() => {
-      const left = (this.waiting.get(agent) ?? 1) - 1
+      const left = this.waiting.get(agent)! - 1
       if (left <= 0) this.waiting.delete(agent)
       else this.waiting.set(agent, left)
     })

@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -7,7 +7,10 @@ import { ImageCopies, copySizeOf, pictureAsPng, type CopySettings } from '../../
 
 let dir: string
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'rp-copies-')) })
-afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
+afterEach(async () => { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) })
+
+/** Sharp keeps a file open when it reads from a path on Windows; reading the bytes first lets the temporary folder be removed. */
+const metadata = async (file: string) => await sharp(await readFile(file)).metadata()
 
 const picture = async (name: string, width: number, height: number, colour = '#a05030'): Promise<string> => {
   const file = join(dir, name)
@@ -24,9 +27,9 @@ describe('smaller copies of pictures', () => {
     const copies = new ImageCopies(settings())
     const thumb = await copies.copy(await picture('wide.png', 1216, 832), 'thumb')
     expect(thumb?.mediaType).toBe('image/webp')
-    expect(await sharp(thumb!.file).metadata()).toMatchObject({ format: 'webp', width: 64, height: 44 })
+    expect(await metadata(thumb!.file)).toMatchObject({ format: 'webp', width: 64, height: 44 })
     const small = await copies.copy(await picture('small.png', 100, 50), 'preview')
-    expect(await sharp(small!.file).metadata()).toMatchObject({ width: 100, height: 50 })
+    expect(await metadata(small!.file)).toMatchObject({ width: 100, height: 50 })
   })
 
   it('serves the kept copy again, and makes a new one when the picture changes', async () => {
@@ -39,7 +42,7 @@ describe('smaller copies of pictures', () => {
     await utimes(file, later, later)
     const changed = await copies.copy(file, 'thumb')
     expect(changed?.file).not.toBe(first?.file)
-    expect(await sharp(changed!.file).metadata()).toMatchObject({ width: 48, height: 64 })
+    expect(await metadata(changed!.file)).toMatchObject({ width: 48, height: 64 })
   })
 
   it('removes the least recently served copies past the limit', async () => {

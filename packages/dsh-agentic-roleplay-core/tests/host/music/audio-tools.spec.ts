@@ -1,25 +1,43 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { writeFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** The helpers run against stand-in programs, so what they do with an answer, a failure and an empty file is covered on a machine that has no audio toolkit. */
-let folder: string
-let audio: typeof import('../../../src/host/music/audio.ts')
 const originalPath = process.env['PATH']
 
-beforeAll(async () => {
-  folder = mkdtempSync(join(tmpdir(), 'fake-audio-'))
-  const program = (name: string, body: string): void => { const file = join(folder, name); writeFileSync(file, `#!/bin/sh\n${body}\n`); chmodSync(file, 0o755) }
-  program('ffprobe', 'case "$FAKE_MODE" in version) ;; esac\n[ "$1" = "-version" ] && exit 0\ncase "$FAKE_MODE" in fail) exit 1;; none) echo N/A;; *) echo 12.34;; esac')
-  program('ffmpeg', '[ "$1" = "-version" ] && exit 0\nfor last; do :; done\ncase "$FAKE_MODE" in fail) exit 1;; empty) : > "$last";; *) printf normalised > "$last";; esac')
-  process.env['PATH'] = `${folder}:${originalPath ?? ''}`
-  audio = await import('../../../src/host/music/audio.ts')
+vi.mock('node:child_process', () => {
+  const execFile = (...args: unknown[]) => {
+    const callback = args.pop() as (error: Error | null, value?: { stdout: string; stderr: string }) => void
+    const [file, argv] = args as [string, string[]]
+    const mode = process.env['FAKE_MODE']
+    if (argv[0] === '-version') {
+      callback(null, { stdout: '', stderr: '' })
+      return
+    }
+    if (file === 'ffprobe') {
+      if (mode === 'fail') callback(new Error('probe failed'))
+      else callback(null, { stdout: mode === 'none' ? 'N/A\n' : '12.34\n', stderr: '' })
+      return
+    }
+    if (file === 'ffmpeg') {
+      if (mode === 'fail') {
+        callback(new Error('normalise failed'))
+        return
+      }
+      const output = argv[argv.length - 1]!
+      writeFileSync(output, mode === 'empty' ? '' : 'normalised')
+      callback(null, { stdout: '', stderr: '' })
+      return
+    }
+    callback(new Error(`unknown program ${file}`))
+  }
+  return { execFile }
 })
-afterAll(() => { process.env['PATH'] = originalPath; rmSync(folder, { recursive: true, force: true }) })
+
+const audio = await import('../../../src/host/music/audio.ts')
 
 const bytes = new Uint8Array([1, 2, 3])
 const mode = (value: string | undefined): void => { if (value === undefined) delete process.env['FAKE_MODE']; else process.env['FAKE_MODE'] = value }
+afterEach(() => { mode(undefined); if (originalPath === undefined) delete process.env['PATH']; else process.env['PATH'] = originalPath })
 
 describe('the audio helpers against a toolkit that answers', () => {
   it('knows which programs are there, once', async () => {
