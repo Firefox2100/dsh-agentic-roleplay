@@ -6,7 +6,7 @@ import type { Switchboard } from '../../shared/settings.ts'
 
 /** The part of DSH's tool registry this needs: what is registered for everyone. */
 export interface ToolRegistry {
-  schemas(): { name: string; description: string }[]
+  getAll(): readonly { name: string; description: string }[]
 }
 
 /** The reserved transport DSH presents tools through; it is never a tool of its own to switch. */
@@ -27,7 +27,7 @@ export function ownToolNames(): ReadonlySet<string> {
 /** The tools other plugins registered for everyone (a file or shell tool, an MCP server's tools), which a story can give to an agent. */
 export function externalTools(registry: ToolRegistry): ExternalTool[] {
   const mine = ownToolNames()
-  return registry.schemas().filter(tool => !mine.has(tool.name) && !RESERVED.has(tool.name)).map(tool => ({ name: tool.name, description: tool.description })).sort((a, b) => a.name.localeCompare(b.name))
+  return registry.getAll().filter(tool => !mine.has(tool.name) && !RESERVED.has(tool.name)).map(tool => ({ name: tool.name, description: tool.description })).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** The external tools that are registered now and that an agent of this kind has been given. */

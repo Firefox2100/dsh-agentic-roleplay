@@ -1,11 +1,12 @@
 import { createMessage, createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session-store'
+import { detachedSession } from '../../../src/host/agent/detached.ts'
 import { describe, expect, it } from 'vitest'
 import { MIN_TRIM_CHARS, trimOldResults } from '../../../src/host/agent/history-trim.ts'
 
 /** A session of turns that each ask once and call one tool, whose result is `size` characters long. */
 function story(sizes: readonly number[]): { session: Session; texts: () => string[] } {
-  const session = Session.create(SessionId('trim-test'))
+  const session = detachedSession('trim-test')
   session.append('system/message', { turn: 1, step: 1, message: createMessage({ role: 'system', content: [{ type: 'text', text: 'persona' }], source: { kind: 'system-prompt' } }) } as never, { surfaceOp: 'append' })
   sizes.forEach((size, index) => {
     const turn = index + 1

@@ -54,7 +54,7 @@ describe('the DSH interfaces this bundle is registered against', () => {
   })
 
   it('still lets a session surface report the nodes it is made of', () => {
-    expect(declaration('dsh-session', join('lib', 'types', 'surface.d.ts')), 'host/compaction/ reads session.surface.nodes').toMatch(/get nodes\(\):\s*readonly SessionSeq\[\]/)
+    expect(declaration('dsh-session', join('lib', 'types', 'surface.d.ts')), 'host/compaction/ reads session.surface.nodes').toMatch(/readonly nodes:\s*readonly SessionSeq\[\]/)
   })
 
   it('still exports the compaction engine the story runs on', () => {
@@ -63,7 +63,7 @@ describe('the DSH interfaces this bundle is registered against', () => {
 
   it('still takes its slot prop types from the store package this bundle keeps for types alone', () => {
     expect(
-      declaration('dsh-client-ui-slots'),
+      declaration('dsh-client-ui-slots', join('lib', 'types', 'client', 'index.d.ts')),
       'the devDependency on @deepseek-ai/dsh-client-store in packages/dsh-agentic-roleplay-core/package.json exists only for this import; when it is gone the dependency is dead',
     ).toContain("from '@deepseek-ai/dsh-client-store'")
   })

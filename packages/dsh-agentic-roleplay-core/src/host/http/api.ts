@@ -63,9 +63,10 @@ import type { ImageWorkflows } from '../images/workflow-service.ts'
 import type { Calibrations } from '../calibration/calibration.ts'
 import { calibrationRoutes } from './routes/calibration.ts'
 
-/** The slice of DSH's connection service this API relies on for browser authentication. */
-export interface ApiConnection {
-  requestRejection(request: { readonly headers: IncomingMessage['headers'] }): 401 | 403 | undefined
+/** The files a sandboxed frame loads itself come without a login (it has no origin, so no cookie); their address holds a key only the page was given. Every other request is admitted by the web server. */
+export function apiAuth(request: { readonly method?: string | undefined; readonly url: URL }): 'anonymous' | 'required' {
+  const path = request.url.pathname.slice(`/${API_PREFIX}`.length)
+  return request.method === 'GET' && path.startsWith(FRAME_FILES) ? 'anonymous' : 'required'
 }
 
 export interface ApiDeps {
@@ -311,14 +312,13 @@ export interface ApiDeps {
   locked?(url: URL): Promise<string | undefined>
   /** Whether any unit is locked. */
   anyLocked?(): boolean
-  connection: ApiConnection
   music: MusicApi
   speech: { voices(): Promise<TtsVoice[]>; speak(parts: SpeechPart[]): Promise<SpeechAudio>; streaming(): boolean; synthesis(): boolean; images(): boolean }
 }
 
 /** Build the request handler mounted at `/${API_PREFIX}`. */
 export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
-  const { packs, presets, lorebooks, sync, locked, anyLocked, connection } = deps
+  const { packs, presets, lorebooks, sync, locked, anyLocked } = deps
   const routes: Routes = {
     ...calibrationRoutes(deps),
     ...speechRoutes(deps),
@@ -341,14 +341,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
   return async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname.slice(`/${API_PREFIX}`.length) || '/'
-    // The files a sandboxed frame loads itself come without a login (it has no origin, so no cookie); their address holds a key only the page was given.
-    const framed = path.startsWith(FRAME_FILES) && req.method === 'GET'
-    const rejection = framed ? undefined : connection.requestRejection(req)
-    if (rejection !== undefined) {
-      res.statusCode = rejection
-      res.end()
-      return
-    }
+    const framed = apiAuth({ method: req.method, url }) === 'anonymous'
     if ((path.startsWith(PACK_FILES) || framed) && req.method === 'GET') {
       try { await sendPackFile(packs, path, res) } catch (error) {
         if (res.headersSent) res.destroy()

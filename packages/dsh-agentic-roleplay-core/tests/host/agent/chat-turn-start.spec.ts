@@ -1,8 +1,10 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { detachedSession } from '../../../src/host/agent/detached.ts'
 import { appendEmptyTurn, appendNarratedTurn } from '../../../src/host/agent/opening.ts'
 import { mountAgentServices } from '../../support/mount.ts'
 import { ScriptedAdapter } from '../../support/scripted-adapter.ts'
@@ -19,11 +21,11 @@ const out = { segments: [{ type: 'narration' as const, text: 'Before.' }], repai
  */
 describe('the turn a chat starts at', () => {
   let ctx: Context
-  beforeEach(async () => { ctx = new Context(); await mountAgentServices(ctx); await ctx.plugin(AgentLoop, { agents: [] }) })
+  beforeEach(async () => { ctx = new Context(); await mountAgentServices(ctx); await ctx.plugin(AgentLoop) })
   afterEach(async () => { await ctx.fiber.dispose() })
 
   const play = async (id: string, build: (session: Session) => void) => {
-    const session = Session.create(SessionId('seed')); build(session)
+    const session = detachedSession('seed'); build(session)
     const adapter = new ScriptedAdapter(() => [...reply]); ctx.llm.registerAdapter(['mock'], adapter)
     const { agent } = await ctx.agents.create({ sessionId: SessionId(id), seed: session.snapshotEvents(), agentOptions: { provider: 'mock', model: 'mock' } })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Go.' }], source: { kind: 'user' } }))

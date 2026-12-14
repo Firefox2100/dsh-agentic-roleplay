@@ -83,7 +83,7 @@ ctx.roleplayState.rankMemories(async ({ situation, candidates, signal }) => {
 
 ## 共用内存的模型
 
-可选的 `offload` 设置列出不能同时驻留内存的角色分组（`main`、`embedding`、`reranker`、`decision`、`image`、`speech`、`music`），以及除 `main` 外每个角色所在的位置（AI 提供方插件的一条语言模型路由和模型在那里的名称；`main` 是对话自己的模型）。使用某个角色的模型之前，角色扮演插件会通过 `ctx.aiModels`（使用时才查找；用到其 `status` 和 `unload` 操作，LocalAI 和 Ollama 路由提供）卸载同组的其他模型：`main` 在主持人和每个辅助智能体的步骤（`agent/pre-step`）之前，其余角色在调用 `ctx.embeddings`、`ctx.rerankers`、`ctx.decisions`、`ctx.imageGeneration` 和 `ctx.textToSpeech` 之前。这里不会加载任何模型：服务器在下次被请求时自行加载。某个角色在被卸载或被别的角色挤出之前，一直记为可能驻留，所以重复使用不产生调用；刚启动时所有角色都记为可能驻留，卸载前先用 `status` 检查。切换是串行的；某个模型正在被调用使用时不会被卸载（请求遇到正在关闭的模型会失败），切换会等这些调用结束。对无法报告状态的后端（LocalAI 上的 llama.cpp），`status` 检查可能失败，此时无论如何都会卸载。辅助智能体（角色、记录员、图像呈现者）各自发出自己的步骤，所以故事模型在它们的每一步之前也会先准备好。当图像和故事模型在同一组时，回合结束后自动生成的场景图会先等待该对话的后台工作完成。卸载失败只报告一次，不会中断回合。
+可选的 `offload` 设置列出不能同时驻留内存的角色分组（`main`、`embedding`、`reranker`、`decision`、`image`、`speech`、`music`），以及除 `main` 外每个角色所在的位置（AI 提供方插件的一条语言模型路由和模型在那里的名称；`main` 是对话自己的模型）。使用某个角色的模型之前，角色扮演插件会通过 `ctx.aiModels`（使用时才查找；用到其 `status` 和 `unload` 操作，LocalAI 和 Ollama 路由提供）卸载同组的其他模型：`main` 在主持人和每个辅助智能体的步骤（`agent/pre-step`）之前，其余角色在调用 `ctx.embeddings`、`ctx.rerankers`、`ctx.decisions`、`ctx.imageGeneration` 和 `ctx.apiTextToSpeech` 之前。这里不会加载任何模型：服务器在下次被请求时自行加载。某个角色在被卸载或被别的角色挤出之前，一直记为可能驻留，所以重复使用不产生调用；刚启动时所有角色都记为可能驻留，卸载前先用 `status` 检查。切换是串行的；某个模型正在被调用使用时不会被卸载（请求遇到正在关闭的模型会失败），切换会等这些调用结束。对无法报告状态的后端（LocalAI 上的 llama.cpp），`status` 检查可能失败，此时无论如何都会卸载。辅助智能体（角色、记录员、图像呈现者）各自发出自己的步骤，所以故事模型在它们的每一步之前也会先准备好。当图像和故事模型在同一组时，回合结束后自动生成的场景图会先等待该对话的后台工作完成。卸载失败只报告一次，不会中断回合。
 
 ## 共享繁忙资源
 

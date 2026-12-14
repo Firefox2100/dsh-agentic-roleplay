@@ -6,7 +6,7 @@ import { API_PREFIX } from '../../shared/worlds.ts'
 /** The part of DSH's list of chats this looks at: which chats there are, and which chat each was made from. */
 interface ChatList {
   phase: string
-  byId: Record<string, { parentId?: string; origin?: 'subagent' }>
+  byId: Record<string, { parentId?: string; origin?: string }>
 }
 
 export interface BranchState {

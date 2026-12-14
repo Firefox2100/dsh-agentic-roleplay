@@ -3,12 +3,12 @@ packages:
   - docs
 
 overrides:
-  '@deepseek-ai/dsh': '>=0.2.2-rc.3 <0.2.3'
-  '@deepseek-ai/cordis': 4.1.0
-  '@deepseek-ai/schemastery': 3.19.0
-  '@deepseek-ai/cordis-plugin-loader': 1.1.0
-  '@types/react': 18.3.31
-  '@types/react-dom': 18.3.7
+  '@deepseek-ai/dsh': '>=0.3.0-rc.1 <0.3.1'
+  '@deepseek-ai/cordis': 4.2.0
+  '@deepseek-ai/schemastery': 3.20.0
+  '@deepseek-ai/cordis-plugin-loader': 1.2.0
+  '@types/react': 19.3.3
+  '@types/react-dom': 19.3.0
 
 # Only type packages are consumed here; none of their native install scripts are needed.
 allowBuilds:
@@ -21,7 +21,7 @@ allowBuilds:
   protobufjs: false
 
 minimumReleaseAgeExclude:
-  - '@dsh-ai-providers/core@0.5.0 || 0.6.0 || 0.7.0 || 0.8.0'
+  - '@dsh-ai-providers/core@0.5.0 || 0.6.0 || 0.7.0 || 0.8.0 || 0.10.0'
   - '@deepseek-ai/cordis-plugin-group@1.1.0'
   - '@deepseek-ai/cordis-plugin-include@1.1.0'
   - '@deepseek-ai/cordis-plugin-timer@1.2.0'

@@ -19,7 +19,8 @@ function made(meter?: { estimateMessage: (message: unknown) => number }) {
       getContextOrder: () => 20,
       suppressRuntimeContext: () => () => undefined,
     },
-    tools: { register: (tool: { name: string }) => { tools.push(tool) } },
+    tools: { register: (tool: { name: string }) => { tools.push(tool) }, include: () => () => undefined },
+    agents: { list: () => [], get: () => undefined },
     on: (name: string, listener: (first: never, second?: never) => unknown) => { listeners.set(name, listener); return () => undefined },
     effect: (run: () => unknown) => run(),
     inject: (_names: string[], run: (scope: unknown) => unknown) => run({ commands: { register: () => () => undefined }, skills: { register: (skill: (typeof skills)[number]) => { skills.push(skill); return () => undefined } }, effect: (job: () => unknown) => { job() } }),
@@ -36,7 +37,7 @@ function made(meter?: { estimateMessage: (message: unknown) => number }) {
 
 describe('the world-authoring preset', () => {
   it('asks for the services it writes through', () => {
-    expect(inject).toEqual(['roleplayWorlds', 'roleplayImport', 'roleplayPrompts', 'roleplayAuthoringLanguages', 'roleplayAuthoringTools', 'roleplayCheckpoints', 'tools', 'systemPrompt'])
+    expect(inject).toEqual(['roleplayWorlds', 'roleplayImport', 'roleplayPrompts', 'roleplayAuthoringLanguages', 'roleplayAuthoringTools', 'roleplayCheckpoints', 'tools', 'systemPrompt', 'agents'])
   })
 
   it('registers the tools of an authoring chat and the gates around them', () => {
@@ -44,7 +45,7 @@ describe('the world-authoring preset', () => {
     apply(ctx)
     expect(tools.length, 'the authoring chat gets the editing tools and the import tools').toBeGreaterThan(30)
     expect(tools.map(tool => tool.name)).toContain('list_world_checkpoints')
-    expect([...listeners.keys()].sort()).toEqual(['agent/created', 'agent/pre-step', 'agent/turn-stopping', 'session/event', 'tools/pre-execute', 'tools/result'])
+    expect([...listeners.keys()].sort()).toEqual(['agent/created', 'agent/pre-step', 'agent/turn-stopping', 'session/event', 'tools/post-execute', 'tools/pre-execute', 'tools/result'])
   })
 
   it('offers its format guides to the model through the skill registry, and to nobody as a command', () => {

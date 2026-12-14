@@ -2,8 +2,10 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { defineTool } from '@deepseek-ai/dsh-tools'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { groupOf, registerWithVisibility, visible, worldFacts, type ToolGroup, type WorldFacts } from '../../../src/host/authoring/tool-visibility.ts'
+import { mountAgentServices } from '../../support/mount.ts'
 import { authoringChatSessionId } from '../../../src/shared/authoring-chat.ts'
 import { importTools } from '../../../src/host/import/tools.ts'
 import { cardTools } from '../../../src/host/import/card-tools.ts'
@@ -81,45 +83,51 @@ describe('the groups name the tools that exist', () => {
   })
 })
 
-describe('the condition DSH asks for at every step', () => {
+describe('what an authoring chat is offered', () => {
   const chat = authoringChatSessionId('harbor')
-  const agent = (id: string, origin: 'user' | 'subagent' = 'user') => ({ session: { id, header: { origin } } })
+  const agent = (id: string, origin: 'user' | 'subagent' = 'user') => ({ id, session: { id, header: { origin } } }) as never
+  const tool = (name: string) => defineTool({ name, description: name, parameters: {}, output: { schema: { type: 'json' }, render: () => [] }, execute: () => Promise.resolve({}) })
+  let ctx: Context
+  beforeEach(async () => { ctx = new Context(); await mountAgentServices(ctx) })
+  afterEach(async () => { await ctx.fiber.dispose() })
+
   const made = (hiding: ToolHiding, directory: () => Promise<string | undefined>) => {
-    const registered: { name: string; when?: (input: { agent: unknown }) => Promise<boolean> }[] = []
-    const ctx = { tools: { register: (tool: { name: string }, options?: { when?: (input: { agent: unknown }) => Promise<boolean> }) => { registered.push(options?.when === undefined ? { name: tool.name } : { name: tool.name, when: options.when }) } } } as never
-    registerWithVisibility(ctx, [{ name: 'import_status' }, { name: 'list_worlds' }] as never, { worldDirectory: directory, hiding: () => hiding })
-    return registered
+    const offered = registerWithVisibility(ctx, [tool('import_status'), tool('list_worlds')], { worldDirectory: directory, hiding: () => hiding })
+    return { offered, names: (who: never) => ctx.tools.getAll(who).map(entry => entry.name).sort() }
   }
 
-  it('offers a tool of a group to a subagent and to a chat that is not an authoring chat', async () => {
-    const registered = made('card', async () => '/nowhere')
-    const when = registered[0]?.when
-    expect(when, 'a tool of a group is offered only when it is of use').toBeDefined()
-    expect(await when!({ agent: agent(chat, 'subagent') })).toBe(true)
-    expect(await when!({ agent: agent('session-00000000-0000-4000-8000-000000000000') })).toBe(true)
-    expect(registered[1]?.when, 'a tool of no group is offered without a condition').toBeUndefined()
+  it('gives a subagent and a chat that is not an authoring chat every tool, and a tool of no group to everyone', async () => {
+    const { offered, names } = made('card', async () => '/nowhere')
+    const [sub, other] = [agent(chat, 'subagent'), agent('session-00000000-0000-4000-8000-000000000000')]
+    await offered.update(sub)
+    await offered.update(other)
+    expect(names(sub)).toEqual(['import_status', 'list_worlds'])
+    expect(names(other)).toEqual(['import_status', 'list_worlds'])
   })
 
-  it('offers every tool when the setting is off, and everything of a world that is gone', async () => {
+  it('gives every tool when the setting is off, and everything of a world that is gone', async () => {
     const off = made('off', async () => undefined)
-    expect(await off[0]?.when!({ agent: agent(chat) })).toBe(true)
-    const phased = made('phase', async () => undefined)
-    expect(await phased[0]?.when!({ agent: agent(chat) })).toBe(true)
+    const who = agent(chat)
+    await off.offered.update(who)
+    expect(off.names(who)).toEqual(['import_status', 'list_worlds'])
   })
 
-  it('follows the import of the world, and reads its facts once for the step rather than once for each tool', async () => {
+  it('follows the import of the world once it is asked again, and reads its facts once for all the tools rather than once for each', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'when-'))
     const now = vi.spyOn(Date, 'now')
     try {
       now.mockReturnValue(1_000)
-      const registered = made('card', async () => directory)
-      const when = registered[0]!.when!
-      expect(await when({ agent: agent(chat) }), 'a world with no card leaves out the import tools').toBe(false)
+      const { offered, names } = made('card', async () => directory)
+      const who = agent(chat)
+      await offered.update(who)
+      expect(names(who), 'a world with no card leaves out the import tools').toEqual(['list_worlds'])
       await mkdir(join(directory, '.import'), { recursive: true })
       await writeFile(join(directory, '.import', 'card.json'), '{}')
-      expect(await when({ agent: agent(chat) }), 'the card that appeared is seen at the next step').toBe(false)
+      await offered.update(who)
+      expect(names(who), 'the card that appeared is not seen while the facts are still fresh').toEqual(['list_worlds'])
       now.mockReturnValue(1_000 + 400)
-      expect(await when({ agent: agent(chat) })).toBe(true)
+      await offered.update(who)
+      expect(names(who)).toEqual(['import_status', 'list_worlds'])
     } finally {
       now.mockRestore()
       await rm(directory, { recursive: true, force: true })

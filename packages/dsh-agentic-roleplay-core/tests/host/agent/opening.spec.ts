@@ -88,7 +88,7 @@ describe('an agent that starts from an opening', () => {
   beforeEach(async () => {
     ctx = new Context()
     await mountAgentServices(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop)
   })
   afterEach(async () => { await ctx.fiber.dispose() })
 

@@ -1,37 +1,41 @@
-import { describe, expect, it } from 'vitest'
-import { registerConditionalTools } from '../../../src/host/orchestration/hooks.ts'
+import { Context } from '@deepseek-ai/cordis'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { AgentTools } from '../../../src/host/tools/agent-tools.ts'
+import { mountAgentServices } from '../../support/mount.ts'
 
-function fakeAgent() {
-  const registered = new Map<string, () => boolean>()
-  const agent = { ctx: { tools: { register: (tool: { name: string }, options: { when?: () => boolean } = {}) => {
-    if (registered.has(tool.name)) throw new Error(`tool "${tool.name}" is already registered in this scope`)
-    registered.set(tool.name, options.when ?? (() => true))
-    return () => { registered.delete(tool.name) }
-  } } } }
-  const offered = () => [...registered].filter(([, when]) => when()).map(([name]) => name).sort()
-  return { agent: agent as never, registered, offered }
-}
-
-const entry = (name: string, when: () => boolean) => ({ tool: { name } as never, when })
+const tool = (name: string) => defineTool({ name, description: name, parameters: {}, output: { schema: { type: 'json' }, render: () => [] }, execute: () => Promise.resolve({}) })
+const agentOf = (id: string) => ({ id, session: { id } }) as never
 
 describe('the switchable tools of an agent', () => {
-  it('are registered once with their condition, and offered only while the condition holds', () => {
-    const { agent, registered, offered } = fakeAgent()
+  let ctx: Context
+  beforeEach(async () => { ctx = new Context(); await mountAgentServices(ctx) })
+  afterEach(async () => { await ctx.fiber.dispose() })
+
+  it('are offered to an agent only while their condition holds for it, and renewed when asked', async () => {
     const on = { preview: true, dice: false }
-    const entries = [entry('preview_scene', () => on.preview), entry('roll_dice', () => on.dice)]
-    registerConditionalTools(agent, entries)
-    registerConditionalTools(agent, entries)
-    expect([...registered.keys()].sort()).toEqual(['preview_scene', 'roll_dice'])
+    const tools = new AgentTools(ctx)
+    tools.add(ctx, tool('preview_scene'), () => on.preview)
+    tools.add(ctx, tool('roll_dice'), () => on.dice)
+    const agent = agentOf('a')
+    const offered = () => ctx.tools.getAll(agent).map(entry => entry.name).sort()
+    expect(offered()).toEqual([])
+    tools.update(agent)
     expect(offered()).toEqual(['preview_scene'])
     on.preview = false
     on.dice = true
+    expect(offered()).toEqual(['preview_scene'])
+    tools.update(agent)
     expect(offered()).toEqual(['roll_dice'])
   })
 
-  it('are not registered a second time by a plugin that was reloaded', () => {
-    const { agent, registered } = fakeAgent()
-    ;(agent as { ctx: { tools: { register: (tool: { name: string }) => void } } }).ctx.tools.register({ name: 'roll_dice' })
-    expect(() => { registerConditionalTools(agent, [entry('roll_dice', () => true)]) }).not.toThrow()
-    expect([...registered.keys()]).toEqual(['roll_dice'])
+  it('are offered to each agent by its own condition, and a condition that has to look something up is waited for', async () => {
+    const tools = new AgentTools(ctx)
+    tools.add(ctx, tool('import_status'), async agent => { await Promise.resolve(); return agent.id === 'a' })
+    const [a, b] = [agentOf('a'), agentOf('b')]
+    await tools.update(a)
+    await tools.update(b)
+    expect(ctx.tools.getAll(a).map(entry => entry.name)).toEqual(['import_status'])
+    expect(ctx.tools.getAll(b)).toEqual([])
   })
 })

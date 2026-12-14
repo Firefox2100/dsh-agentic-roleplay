@@ -21,7 +21,7 @@ function PicturePicker({ t, target, onPick, onClose }: { t: Translate; target: G
   const [state, setState] = useState<{ status: 'loading' } | { status: 'ready'; images: GalleryImage[] } | { status: 'failed'; message: string }>({ status: 'loading' })
   const [error, setError] = useState<string>()
   const [choosing, setChoosing] = useState<string>()
-  const download = useRef<AbortController>()
+  const download = useRef<AbortController | undefined>(undefined)
   useEffect(() => {
     const abort = new AbortController()
     loadGallery(target, abort.signal).then(

@@ -10,6 +10,7 @@ import { PRESET_FILE } from '../import/preset-tools.ts'
 import { UPDATE_FOLDER } from '../import/card-tools.ts'
 import { importPhase, isReviewing } from '../import/run-import.ts'
 import type { Phase } from '../import/run-import.ts'
+import { AgentTools } from '../tools/agent-tools.ts'
 
 /** The kinds of tool the visibility of an authoring chat's tools follows; every other tool is always offered. */
 export type ToolGroup = 'import' | 'card' | 'update' | 'preset' | 'write'
@@ -74,10 +75,10 @@ export function visible(group: ToolGroup, hiding: ToolHiding, facts: WorldFacts)
 const FACTS_FOR_MS = 400
 
 /**
- * Gives each tool of an authoring chat the step-time condition that follows `visible`. DSH asks every tool at every step, so the facts of a world are read once and shared for a moment
- * rather than once per tool.
+ * Offers each tool of an authoring chat as `visible` says. The facts of a world are read once and shared for a moment rather than once per tool; the offer is renewed
+ * wherever they may have changed (see `AgentTools`), and returned so that the caller can do that.
  */
-export function registerWithVisibility(ctx: Context, tools: readonly ToolDefinition[], deps: { worldDirectory: (world: string) => Promise<string | undefined>; hiding: (world: string) => ToolHiding }): void {
+export function registerWithVisibility(ctx: Context, tools: readonly ToolDefinition[], deps: { worldDirectory: (world: string) => Promise<string | undefined>; hiding: (world: string) => ToolHiding }): AgentTools {
   const recent = new Map<string, { at: number; facts: Promise<WorldFacts> }>()
   const factsOf = (directory: string): Promise<WorldFacts> => {
     const found = recent.get(directory)
@@ -86,19 +87,19 @@ export function registerWithVisibility(ctx: Context, tools: readonly ToolDefinit
     recent.set(directory, { at: Date.now(), facts })
     return facts
   }
+  const offered = new AgentTools(ctx)
   for (const tool of tools) {
     const group = groupOf(tool.name)
     if (group === undefined) { ctx.tools.register(tool); continue }
-    ctx.tools.register(tool, {
-      when: async ({ agent }: { agent: Agent }) => {
-        if (agent.session.header.origin === 'subagent') return true
-        const world = authoredWorldOf(agent.session.id)
-        if (world === undefined) return true
-        const hiding = deps.hiding(world)
-        if (hiding === 'off') return true
-        const directory = await deps.worldDirectory(world)
-        return directory === undefined ? true : visible(group, hiding, await factsOf(directory))
-      },
+    offered.add(ctx, tool, async (agent: Agent) => {
+      if (agent.session.header.origin === 'subagent') return true
+      const world = authoredWorldOf(agent.session.id)
+      if (world === undefined) return true
+      const hiding = deps.hiding(world)
+      if (hiding === 'off') return true
+      const directory = await deps.worldDirectory(world)
+      return directory === undefined ? true : visible(group, hiding, await factsOf(directory))
     })
   }
+  return offered
 }

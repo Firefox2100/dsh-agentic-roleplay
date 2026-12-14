@@ -1,5 +1,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
+import LlmRuntime from '@deepseek-ai/dsh-llm'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt, { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { describe, expect, it } from 'vitest'
 import { silenceHarnessDevContext } from '../../../src/host/prompts/dev-context.ts'
@@ -10,6 +14,10 @@ import { silenceHarnessDevContext } from '../../../src/host/prompts/dev-context.
  */
 async function registry(): Promise<{ root: Context; scope: Scope; key: object }> {
   const root = new Context()
+  await root.plugin(LlmRuntime)
+  await root.plugin(SessionStore)
+  await root.plugin(PersistedSessionDataService)
+  await root.plugin(SessionProjectionRegistry)
   await root.plugin(SystemPrompt, {})
   root.systemPrompt.section({ name: 'harness:source', order: 10000, interpolate: false, text: 'The checkout is at C:/somewhere.' })
   root.systemPrompt.context({ name: 'harness:source', order: 200, interpolate: false, text: 'Checkout: C:/somewhere.' })

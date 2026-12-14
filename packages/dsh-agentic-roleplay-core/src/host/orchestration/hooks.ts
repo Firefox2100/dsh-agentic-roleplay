@@ -28,6 +28,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { externalEnabled, toolEnabled } from '../../shared/tools.ts'
 import { foldersLine } from '../workspace/describe.ts'
 import { externalWithheld } from '../tools/external.ts'
+import { AgentTools } from '../tools/agent-tools.ts'
 import { describePacingAdvice, pacingAdvice, plotAuthorNeeded } from '../pacing/director.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -82,31 +83,6 @@ function ownerOf(agent: Agent, turn: number): TurnOwner | undefined {
   return roleplaySessionOf(agent.session.id) === undefined ? undefined : { chat: agent.session.id, turn }
 }
 
-/** Where an agent keeps the fact that its conditional tools are registered: on the agent, so that a reloaded plugin does not register them a second time. */
-const CONDITIONAL_REGISTERED = Symbol.for('dsh-agentic-roleplay.conditional-tools')
-
-/** A tool and the step-time condition under which the agent may call it. */
-export interface ConditionalTool {
-  tool: ToolDefinition
-  when: () => boolean
-}
-
-/**
- * Registers an agent's switchable tools once, before its first request. DSH asks each condition at every step and leaves a tool out of the request while
- * it is false, so a setting changed during a story applies at the next step without registering or withdrawing anything.
- */
-export function registerConditionalTools(agent: Agent, entries: readonly ConditionalTool[]): void {
-  const holder = agent as unknown as Record<symbol, true | undefined>
-  if (holder[CONDITIONAL_REGISTERED] === true) return
-  for (const { tool, when } of entries) {
-    try { agent.ctx.tools.register(tool, { when }) } catch (error) {
-      // A copy of this plugin from before a reload registered it and cannot be reached any more: the tool is there, which is all that is wanted.
-      if (!(error instanceof Error) || !error.message.includes('already registered')) throw error
-    }
-  }
-  holder[CONDITIONAL_REGISTERED] = true
-}
-
 /** Where an agent's withdrawal of the external tools it was not given is kept: on the agent, so that a reloaded plugin still finds what its earlier self set. */
 const EXTERNAL_LIMIT = Symbol.for('dsh-agentic-roleplay.external-limit')
 
@@ -145,13 +121,21 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
   const applyLimit = (agent: Agent, store: TurnStore): void => {
     externalToolLimit(agent, externalWithheld(agent.ctx.tools, store.settings().tools, 'gameMaster'))
   }
-  const conditionsOf = (chat: string): ConditionalTool[] => {
-    const settings = () => stores(chat)?.settings()
-    return [
-      { tool: previewTool, when: () => settings()?.preview.enabled === true },
-      ...(deps.optionalTools ?? []).map(tool => ({ tool, when: () => { const current = settings(); return current !== undefined && toolEnabled(current.tools, 'gameMaster', tool.name) && (!NEEDS_CHECKS.has(tool.name) || (stores(chat)?.story.dice.checks().length ?? 0) > 0) } })),
-    ]
+  const settingsOfAgent = (agent: Agent) => stores(agent.session.id)?.settings()
+  const offered = new AgentTools(ctx)
+  offered.add(ctx, previewTool, agent => settingsOfAgent(agent)?.preview.enabled === true)
+  for (const tool of deps.optionalTools ?? []) {
+    offered.add(ctx, tool, (agent) => {
+      const current = settingsOfAgent(agent)
+      return current !== undefined && toolEnabled(current.tools, 'gameMaster', tool.name) && (!NEEDS_CHECKS.has(tool.name) || (stores(agent.session.id)?.story.dice.checks().length ?? 0) > 0)
+    })
   }
+  /** Renews what the game master of a chat is offered from the chat's settings, which can change between any two steps. */
+  const renewOffer = (agent: Agent | undefined): void => {
+    if (agent === undefined || ownerOf(agent, 0) === undefined) return
+    void offered.update(agent)
+  }
+  for (const agent of ctx.agents.list()) renewOffer(agent)
 
   const runaway = new RunawayThinking()
   const turns = deps.traces ?? new TurnTraces(() => tracerOf(ctx))
@@ -175,8 +159,8 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     const owner = ownerOf(agent, 0)
     const store = owner === undefined ? undefined : stores(owner.chat)
     if (store === undefined) return
-    // The tools are in place before the first request: one registered afterwards changes the request's tool list and with it the start of the prompt, which is what a server's cache is keyed on.
-    registerConditionalTools(agent, conditionsOf(agent.session.id))
+    // The tools are in place before the first request: one added afterwards changes the request's tool list and with it the start of the prompt, which is what a server's cache is keyed on.
+    renewOffer(agent)
     applyLimit(agent, store)
     registerAgentCommands(ctx, agent, worldCommands(intents, store.commands?.() ?? []))
   })
@@ -188,6 +172,7 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     if (session.header.origin === 'subagent' || roleplaySessionOf(session.id) === undefined) return
     if (event.type === 'turn/start') {
       openTurns.set(session.id, { seq: event.seq as number, time: event.time })
+      renewOffer(ctx.agents.get(session.id))
       return
     }
     if (event.type !== 'turn/end') return
@@ -260,6 +245,7 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     const store = owner === undefined ? undefined : stores(owner.chat)
     if (owner !== undefined && store !== undefined) {
       applyLimit(payload.agent, store)
+      renewOffer(payload.agent)
     }
     if (decision.kind !== 'enter' || payload.step !== 1) return decision
     if (owner === undefined || store === undefined) return decision

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createApiHandler } from '../../../src/host/http/api.ts'
+import { apiAuth, createApiHandler } from '../../../src/host/http/api.ts'
 import type { RoleplayRoot } from '../../../src/host/storage/roleplay-root.ts'
 import { DEFAULT_SETTINGS, SETTINGS_SPEC } from '../../../src/shared/settings.ts'
 import { InvalidSettingsError } from '../../../src/host/sessions/settings.ts'
@@ -39,7 +39,6 @@ import { LorebookBusyError } from '../../../src/host/lorebooks/service.ts'
 let base: string
 let server: Server
 let origin: string
-let allowed = true
 let startedWith: StartSessionRequest | undefined
 let startError: Error | undefined
 let charactersError: Error | undefined
@@ -131,7 +130,6 @@ const cast = { characters: [{ id: 'arthur', name: 'Arthur', summary: '', role: '
 
 beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), 'api-'))
-  allowed = true
   startedWith = undefined
   startError = undefined
   charactersError = undefined
@@ -458,7 +456,6 @@ beforeEach(async () => {
         return Promise.resolve()
       },
     },
-    connection: { requestRejection: () => (allowed ? undefined : 401) },
   })
   server = createServer((req, res) => { void handler(req, res) })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -537,15 +534,16 @@ describe('roleplay API', () => {
     })
   })
 
-  it('serves the files a sandboxed frame loads by the key in their address without a login, and everything else only with one', async () => {
-    allowed = false
+  it('serves the files a sandboxed frame loads by the key in their address, and asks for a login for everything else', async () => {
     expect((await fetch(`${origin}/sessions/interface/frame/good/hud.html`)).status).toBe(200)
     expect((await fetch(`${origin}/sessions/interface/frame/wrong/hud.html`)).status).toBe(404)
     expect((await fetch(`${origin}/sessions/interface/frame/good`)).status).toBe(404)
-    expect((await fetch(`${origin}/sessions/interface/pack/sess/hud.html`)).status).toBe(401)
-    expect((await fetch(`${origin}/sessions/interface?id=sess`)).status).toBe(401)
-    expect((await fetch(`${origin}/sessions/interface/frame/good/hud.html`, { method: 'POST' })).status).toBe(401)
-    allowed = true
+    const at = (path: string, method = 'GET') => apiAuth({ method, url: new URL(`http://x/${API_PREFIX}${path}`) })
+    expect(at('/sessions/interface/frame/good/hud.html')).toBe('anonymous')
+    expect(at('/sessions/interface/frame/good/hud.html', 'POST')).toBe('required')
+    expect(at('/sessions/interface/pack/sess/hud.html')).toBe('required')
+    expect(at('/sessions/interface?id=sess')).toBe('required')
+    expect(at('/worlds')).toBe('required')
     expect((await fetch(`${origin}/sessions/interface/pack/sess/hud.html`)).status).toBe(200)
   })
 
@@ -757,13 +755,6 @@ describe('roleplay API', () => {
       expect(response.status).toBe(404)
       await response.arrayBuffer()
     }
-  })
-
-  it('refuses unauthenticated requests', async () => {
-    allowed = false
-    const response = await fetch(`${origin}/worlds`)
-    expect(response.status).toBe(401)
-    await response.arrayBuffer()
   })
 
   it('rejects unknown routes and wrong methods', async () => {
@@ -1053,11 +1044,6 @@ describe('roleplay API', () => {
       charactersError = new WorldNotFoundError('there is no world with id "nope"')
       expect((await fetch(`${origin}/worlds/characters?id=nope`)).status).toBe(404)
     })
-
-    it('is refused without authentication', async () => {
-      allowed = false
-      expect((await fetch(`${origin}/worlds/characters?id=harbor`)).status).toBe(401)
-    })
   })
 
   describe('listing sessions', () => {
@@ -1065,11 +1051,6 @@ describe('roleplay API', () => {
       const response = await fetch(`${origin}/sessions`)
       expect(response.status).toBe(200)
       expect(await response.json()).toEqual(listed)
-    })
-
-    it('is refused without authentication', async () => {
-      allowed = false
-      expect((await fetch(`${origin}/sessions`)).status).toBe(401)
     })
   })
 
@@ -1157,10 +1138,7 @@ describe('roleplay API', () => {
       expect(((await response.json()) as { message: string }).message).toBe('disk full')
     })
 
-    it('is refused without authentication, and rejects other methods', async () => {
-      allowed = false
-      expect((await post(valid)).status).toBe(401)
-      allowed = true
+    it('rejects other methods', async () => {
       const wrong = await fetch(`${origin}/sessions`, { method: 'PUT' })
       expect(wrong.status).toBe(405)
       expect(wrong.headers.get('allow')).toBe('GET, POST')
@@ -1208,10 +1186,7 @@ describe('roleplay API', () => {
       expect((await remove('session-id')).status).toBe(500)
     })
 
-    it('is refused without authentication, and rejects other methods', async () => {
-      allowed = false
-      expect((await remove('session-id')).status).toBe(401)
-      allowed = true
+    it('rejects other methods', async () => {
       expect((await fetch(`${origin}/sessions/item?id=x`, { method: 'POST' })).status).toBe(405)
       expect(deleted).toBeUndefined()
     })
@@ -1234,10 +1209,7 @@ describe('roleplay API', () => {
       expect((await open('x')).status).toBe(503)
     })
 
-    it('is refused without authentication, and rejects other methods', async () => {
-      allowed = false
-      expect((await open('session-id')).status).toBe(401)
-      allowed = true
+    it('rejects other methods', async () => {
       expect((await fetch(`${origin}/sessions/open?id=x`)).status).toBe(405)
       expect(opened).toBeUndefined()
     })
@@ -1771,8 +1743,6 @@ describe('roleplay API', () => {
       expect(await refused.json()).toEqual({ message: 'the state of the story at that turn was not kept' })
       timelineError = undefined
       expect((await fetch(`${url('/move')}&to=n1`)).status).toBe(405)
-      allowed = false
-      expect((await fetch(url())).status).toBe(401)
     })
   })
 
@@ -1838,8 +1808,6 @@ describe('roleplay API', () => {
       expect(bad.status).toBe(422)
       expect(await bad.json()).toEqual({ message: 'this is not a story archive' })
       expect((await put('x'.repeat(200))).status).toBe(413)
-      allowed = false
-      expect((await put('good')).status).toBe(401)
     })
   })
 
@@ -1856,9 +1824,6 @@ describe('roleplay API', () => {
       decisionsError = new SessionNotFoundError('no session "x"')
       expect((await fetch(url())).status).toBe(404)
       decisionsError = undefined
-      allowed = false
-      expect((await fetch(url())).status).toBe(401)
-      allowed = true
       expect((await fetch(url(), { method: 'POST' })).status).toBe(405)
     })
   })
@@ -1911,9 +1876,6 @@ describe('roleplay API', () => {
       notesError = new SessionNotFoundError('no session "x"')
       expect((await fetch(url())).status).toBe(404)
       notesError = undefined
-      allowed = false
-      expect((await fetch(url())).status).toBe(401)
-      allowed = true
       expect((await fetch(url(), { method: 'POST' })).status).toBe(405)
     })
   })
@@ -1930,11 +1892,8 @@ describe('roleplay API', () => {
       expect((await fetch(url('bad'))).status).toBe(400)
     })
 
-    it('needs authentication and allows only GET', async () => {
+    it('allows only GET', async () => {
       expect((await fetch(url('kept'), { method: 'POST' })).status).toBe(405)
-      allowed = false
-      expect((await fetch(url('kept'))).status).toBe(401)
-      allowed = true
     })
   })
 
@@ -1955,10 +1914,7 @@ describe('roleplay API', () => {
       expect(await image.text()).toBe('png-bytes')
     })
 
-    it('requires authentication and the declared methods', async () => {
-      allowed = false
-      expect((await fetch(url())).status).toBe(401)
-      allowed = true
+    it('allows the declared methods only', async () => {
       expect((await fetch(url(), { method: 'DELETE' })).status).toBe(405)
     })
   })
@@ -1991,11 +1947,8 @@ describe('roleplay API', () => {
       expect((await fetch(url())).status).toBe(422)
     })
 
-    it('reject a body that is not declared as JSON, are refused without authentication and allow no other method', async () => {
+    it('reject a body that is not declared as JSON and allow no other method', async () => {
       expect((await put('{"maxRounds":2}', { 'content-type': 'text/plain' })).status).toBe(415)
-      allowed = false
-      expect((await fetch(url())).status).toBe(401)
-      allowed = true
       const wrong = await fetch(url(), { method: 'POST' })
       expect(wrong.status).toBe(405)
       expect(wrong.headers.get('allow')).toBe('GET, PUT')

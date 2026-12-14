@@ -9,8 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
+import { buildForkSeed, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { HELPER_PRESET } from '../../../src/host/agents/child.ts'
 import * as helperPlugin from '../../../src/helper.ts'
@@ -510,7 +509,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'orchestration-'))
   ctx = new Context()
   await mountAgentServices(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(TokenMeter)
   await ctx.plugin(CommandRuntime)
   await ctx.plugin(SubagentRuntime)

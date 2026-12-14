@@ -43,7 +43,7 @@ import type { WorldInfo } from './shared/world-info.ts'
 import { FALLBACK_LANGUAGE } from './host/prompts/library.ts'
 
 export const name = '@dsh-agentic-roleplay/core/authoring'
-export const inject = ['roleplayWorlds', 'roleplayImport', 'roleplayPrompts', 'roleplayAuthoringLanguages', 'roleplayAuthoringTools', 'roleplayCheckpoints', 'tools', 'systemPrompt']
+export const inject = ['roleplayWorlds', 'roleplayImport', 'roleplayPrompts', 'roleplayAuthoringLanguages', 'roleplayAuthoringTools', 'roleplayCheckpoints', 'tools', 'systemPrompt', 'agents']
 
 export function apply(ctx: Context): void {
   silenceHarnessDevContext(ctx)
@@ -72,7 +72,7 @@ export function apply(ctx: Context): void {
   const sourceTools = cardTools(ctx.roleplayWorlds)
   const newerCardTools = updateTools(ctx.roleplayWorlds)
   const presetKitTools = presetTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting)
-  registerWithVisibility(ctx, [...writeTools, ...stagedTools, ...sourceTools, ...newerCardTools, ...presetKitTools], { worldDirectory: async world => (await ctx.roleplayWorlds.find(world))?.directory, hiding: world => ctx.roleplayAuthoringLanguages.toolHiding(world) })
+  const offered = registerWithVisibility(ctx, [...writeTools, ...stagedTools, ...sourceTools, ...newerCardTools, ...presetKitTools], { worldDirectory: async world => (await ctx.roleplayWorlds.find(world))?.directory, hiding: world => ctx.roleplayAuthoringLanguages.toolHiding(world) })
   for (const tool of openingTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting)) ctx.tools.register(tool)
   for (const tool of translateTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting)) ctx.tools.register(tool)
   for (const tool of checkTools(reader, { settings: () => ctx.roleplayImport.settings, prompting })) ctx.tools.register(tool)
@@ -102,7 +102,17 @@ export function apply(ctx: Context): void {
     const directory = await worldDirectory(chat)
     return directory === undefined ? undefined : await readWorldInfo(directory)
   }
+  // The tools a step may call are fixed before its hooks run, so what a world now holds decides the next step's: asked when the chat starts, after each tool, before each step and when a turn ends.
+  const renewOffer = async (agent: Agent | undefined): Promise<void> => { if (agent !== undefined) await offered.update(agent) }
+  ctx.on('agent/created', async ({ agent }) => { await renewOffer(agent) })
+  for (const agent of ctx.agents.list()) renewOffer(agent).catch((error: unknown) => { ctx.logger.warn(`roleplay: the tools of ${agent.id} could not be renewed: ${error instanceof Error ? error.message : String(error)}`) })
+  ctx.on('tools/post-execute', async (exec, _result, next) => {
+    const downstream = await next()
+    await renewOffer(exec.agent)
+    return downstream
+  })
   ctx.on('agent/pre-step', async (payload, next) => { // NOSONAR -- middleware must preserve the downstream step decision after trimming its session context.
+    await renewOffer(payload.agent)
     const decision = await next()
     if (decision.kind !== 'enter' || payload.step !== 1 || payload.agent.session.header.origin === 'subagent') return decision
     const world = authoredWorldOf(payload.agent.session.id)
@@ -112,7 +122,9 @@ export function apply(ctx: Context): void {
     return decision
   })
   ctx.on('session/event', (session, event) => {
-    if (event.type === 'turn/end' && session.header.origin !== 'subagent' && authoredWorldOf(session.id) !== undefined) ctx.roleplayImport.turnEnded(session.id)
+    if (event.type !== 'turn/end' || session.header.origin === 'subagent' || authoredWorldOf(session.id) === undefined) return
+    ctx.roleplayImport.turnEnded(session.id)
+    renewOffer(ctx.agents.get(session.id)).catch((error: unknown) => { ctx.logger.warn(`roleplay: the tools of ${session.id} could not be renewed: ${error instanceof Error ? error.message : String(error)}`) })
   })
   ctx.on('tools/pre-execute', (exec, next) => authoringApproval(exec, next, reviewing, { auto: () => ctx.roleplayImport.settings.approval === 'auto', validate: exec => validateMutation(reader, exec), current, info }))
   for (const [name, order, id] of [

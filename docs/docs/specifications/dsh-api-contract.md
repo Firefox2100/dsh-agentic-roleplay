@@ -116,7 +116,7 @@ check and fix). `host/agents/child.ts` (`runChild`) does this through public API
 - **Costs.** Each run adds a `subagent/catalog` event to the game master's log (a few hundred bytes, also after the turn ended, so the last event of a finished turn is not always
   `turn/end`). DSH admits at most `maxActiveSubagents` children of one parent at once (default 8) and refuses the rest, so the bundle patch raises it to 32 for a round of
   characters plus the keeper, author and suggestions.
-- **Tested release, ranged dependencies.** The packages declare DSH `>=0.2.2-rc.3 <0.2.3` (`engines.dsh` and the peer dependency), and the DSH sub-packages in
+- **Tested release, ranged dependencies.** The packages declare DSH `>=0.3.0-rc.1 <0.3.1` (`engines.dsh` and the peer dependency), and the DSH sub-packages in
   `devDependencies` and the workspace override use that same range rather than one exact release, so upgrading DSH pulls them along instead of leaving them behind.
   `scripts/dsh-compat.mjs` is the one list these are derived from, and it also records the releases that were verified (`DSH_RELEASES`):
   `tests/support/dsh-contract.spec.ts` fails while the installed release is not on that list. Supporting a later patch tuple therefore means inspecting its changes,

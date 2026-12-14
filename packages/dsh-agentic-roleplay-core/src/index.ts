@@ -323,7 +323,7 @@ export function apply(ctx: Context, config: Config) {
       voices: async () => await voicesOf(textToSpeechOf(ctx)),
       speak: async parts => await speakParts(textToSpeechOf(ctx), parts),
       streaming: () => streamingSpeechToTextOf(ctx) !== undefined,
-      synthesis: () => (ctx as Context & { get(name: 'textToSpeech'): unknown }).get('textToSpeech') !== undefined,
+      synthesis: () => (ctx as Context & { get(name: 'apiTextToSpeech'): unknown }).get('apiTextToSpeech') !== undefined,
       images: () => (ctx as Context & { get(name: 'imageGeneration'): unknown }).get('imageGeneration') !== undefined,
     },
     worlds,
@@ -522,7 +522,7 @@ function imageGenerationOf(ctx: Context): ImageGenerationService {
 }
 
 function textToSpeechOf(ctx: Context) {
-  const service = guarded(ctx.roleplayOrchestration.residency, 'speech', (ctx as Context & { get(name: 'textToSpeech'): import('@dsh-ai-providers/core').TtsService | undefined }).get('textToSpeech'), ['synthesize'])
+  const service = guarded(ctx.roleplayOrchestration.residency, 'speech', (ctx as Context & { get(name: 'apiTextToSpeech'): import('@dsh-ai-providers/core').TtsService | undefined }).get('apiTextToSpeech'), ['synthesize'])
   if (service === undefined) throw new AgentUnavailableError('no text-to-speech provider is selected')
   return service
 }

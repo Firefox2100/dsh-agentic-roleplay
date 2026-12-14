@@ -43,7 +43,7 @@ class Graphs extends ImageGenerationService {
     this.asked.push({ prompt, options })
     return { model: this.model, images: [{ data: new Blob([PNG], { type: 'image/png' }), mediaType: 'image/png' }] }
   }
-  async checkWorkflow(document: unknown, values: Readonly<Record<string, unknown>> = {}): Promise<{ document?: Record<string, unknown>; params: { name: string; type: 'integer'; default: number }[]; problems: string[]; notes: string[] }> {
+  override async checkWorkflow(document: unknown, values: Readonly<Record<string, unknown>> = {}): Promise<{ document?: Record<string, unknown>; params: { name: string; type: 'integer'; default: number }[]; problems: string[]; notes: string[] }> {
     const doc = document as Record<string, unknown>
     const problems = doc['graph'] === undefined ? ['the workflow has no graph'] : []
     if (values['steps'] !== undefined && (typeof values['steps'] !== 'number' || values['steps'] > 50)) problems.push('steps must be at most 50')

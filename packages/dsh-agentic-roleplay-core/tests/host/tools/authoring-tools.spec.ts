@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { AuthoringTools, limitAuthoringAgent } from '../../../src/host/tools/authoring-tools.ts'
 import type { Switchboard } from '../../../src/shared/settings.ts'
 
-const registry = (...names: string[]) => ({ schemas: () => names.map(name => ({ name, description: `the ${name} tool` })) })
+const registry = (...names: string[]) => ({ getAll: () => names.map(name => ({ name, description: `the ${name} tool` })) })
 const global = registry('mcp__search__web', 'mcp__db__query', 'bash', 'get_character', 'run_code')
 
 function service(board: () => Switchboard): AuthoringTools {
@@ -53,7 +53,7 @@ describe('what is taken away from an assistant', () => {
     const tools = service(() => ({}))
     const names = ['bash']
     const denied: string[][] = []
-    const held = { ctx: { tools: { schemas: () => names.map(name => ({ name, description: '' })), restrict: ({ deny }: { deny: string[] }) => { denied.push(deny); return () => undefined } } } } as never
+    const held = { ctx: { tools: { getAll: () => names.map(name => ({ name, description: '' })), restrict: ({ deny }: { deny: string[] }) => { denied.push(deny); return () => undefined } } } } as never
     limitAuthoringAgent(held, 'presetAuthoring', tools)
     names.push('mcp__search__web')
     limitAuthoringAgent(held, 'presetAuthoring', tools)

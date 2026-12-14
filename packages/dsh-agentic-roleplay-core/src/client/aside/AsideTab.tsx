@@ -32,7 +32,7 @@ export function AsideBody({ sessionId, useTabInfo, t }: AsideBodyProps): ReactNo
   const [say, setSay] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
-  const abort = useRef<AbortController>()
+  const abort = useRef<AbortController | undefined>(undefined)
 
   useEffect(() => {
     const controller = new AbortController()

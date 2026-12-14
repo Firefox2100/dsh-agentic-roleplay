@@ -187,7 +187,7 @@ export function apply(ctx: Context): void {
     interpolate: false,
     text: (context) => {
       const chat = settingsOf(context)
-      return resourceHint(ctx.tools.schemas(context.scope).map(tool => tool.name), ctx.tools.schemas().map(tool => tool.name), translator(languageOf(chat?.settings.prompts.language ?? FALLBACK_LANGUAGE)))
+      return resourceHint(ctx.tools.getAll(context.scope).map(tool => tool.name), ctx.tools.getAll().map(tool => tool.name), translator(languageOf(chat?.settings.prompts.language ?? FALLBACK_LANGUAGE)))
     },
   })
   // The story has no files and no wall clock of its own: the directory line and DSH's runtime facts would tell a character about the machine and this session instead of the scene.

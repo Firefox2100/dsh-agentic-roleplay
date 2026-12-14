@@ -146,7 +146,7 @@ describe('people drawn in parts of their own', () => {
       subjects: [{ kind: 'character', localId: 3, name: 'Mira', identity, transient: 'smiling', person: { gender: 'woman' } }, { kind: 'character', localId: 4, name: 'Odo', identity: other, transient: 'frowning', person: { gender: 'man' } }],
     })
     const { prompt, options } = service.asked[0]!
-    const regions = (options as { regions?: { prompt: string; x: number; width: number; references?: number[] }[] }).regions
+    const regions = options.regions
     expect(prompt).toBe('1girl, 1boy, talking')
     expect(regions?.map(region => region.prompt)).toEqual(['1girl, black hair, smiling', '1boy, red hair, frowning'])
     expect(regions?.map(region => region.references)).toEqual([undefined, [0]])

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Session, SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { detachedSession } from './detached.ts'
 import type { NarrationSegment } from '../../shared/narration.ts'
 import { pathTo, type Timeline } from '../../shared/timeline.ts'
 import { atomicWriteSync } from '../atomic-write.ts'
@@ -21,7 +22,7 @@ export interface RebuiltChat {
  * turn agree with the log. The model's tool traffic is not kept; the story's state is in the database, not in the conversation.
  */
 export function rebuildChat(opening: readonly NarrationSegment[], timeline: Timeline, openingTurn = 1): RebuiltChat {
-  const session = Session.create(SessionId('rebuilt'))
+  const session = detachedSession('rebuilt')
   for (let earlier = 1; earlier < openingTurn; earlier += 1) appendEmptyTurn(session, earlier)
   appendNarratedTurn(session, openingTurn, { segments: [...opening], repaired: false })
   const seqs = new Map<string, TurnSeqs>()

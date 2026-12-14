@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { charactersGiven, externalGiven, externalTools, externalWithheld, ownToolNames } from '../../../src/host/tools/external.ts'
 import { externalToolLimit } from '../../../src/host/orchestration/hooks.ts'
 
-const registry = (...names: string[]) => ({ schemas: () => names.map(name => ({ name, description: `the ${name} tool` })) })
+const registry = (...names: string[]) => ({ getAll: () => names.map(name => ({ name, description: `the ${name} tool` })) })
 const mixed = registry('bash', 'activate_characters', 'roll_dice', 'get_character', 'mcp__searx__search', 'run_code', 'preview_scene', 'fs_read')
 
 describe('the tools other plugins registered for everyone', () => {
