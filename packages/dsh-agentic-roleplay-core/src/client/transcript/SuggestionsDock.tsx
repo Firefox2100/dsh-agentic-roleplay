@@ -44,6 +44,7 @@ export function SuggestionsDock({ useChat, useSession, pick, notes, t }: Suggest
   const [offered, setOffered] = useState<readonly string[]>([])
   const [meanwhile, setMeanwhile] = useState<readonly string[]>([])
   const [pinNotes, setPinNotes] = useState<readonly string[]>([])
+  const [remembered, setRemembered] = useState<readonly string[]>([])
   const [stopped, setStopped] = useState<readonly string[]>([])
   const [unfinished, setUnfinished] = useState<readonly string[]>([])
   const [unwritten, setUnwritten] = useState(0)
@@ -69,6 +70,7 @@ export function SuggestionsDock({ useChat, useSession, pick, notes, t }: Suggest
     setOffered([])
     setMeanwhile([])
     setPinNotes([])
+    setRemembered([])
     setStopped([])
     setUnfinished([])
     setUnwritten(0)
@@ -84,6 +86,8 @@ export function SuggestionsDock({ useChat, useSession, pick, notes, t }: Suggest
         setMeanwhile(previous => (previous.join('\n') === away.join('\n') ? previous : away))
         const pinned = found.find(note => note.kind === 'pins')?.lines ?? []
         setPinNotes(previous => (previous.join('\n') === pinned.join('\n') ? previous : pinned))
+        const memory = found.find(note => note.kind === 'memory')?.lines ?? []
+        setRemembered(previous => (previous.join('\n') === memory.join('\n') ? previous : memory))
         const stoppedLines = found.find(note => note.kind === 'stopped')?.lines ?? []
         setStopped(previous => (previous.join('\n') === stoppedLines.join('\n') ? previous : stoppedLines))
         const world = found.find(note => note.kind === 'world')?.lines ?? []
@@ -100,7 +104,7 @@ export function SuggestionsDock({ useChat, useSession, pick, notes, t }: Suggest
   }, [latest, notes])
 
   const shownOffers = folded ? 0 : offered.length
-  if (running || (shownOffers === 0 && meanwhile.length === 0 && pinNotes.length === 0 && unfinished.length === 0 && stopped.length === 0 && unwritten === 0 && messages.length === 0)) return null
+  if (running || (shownOffers === 0 && meanwhile.length === 0 && pinNotes.length === 0 && remembered.length === 0 && unfinished.length === 0 && stopped.length === 0 && unwritten === 0 && messages.length === 0)) return null
   return (
     <div className={css.dock} data-testid="roleplay-suggestions" data-rp="suggestions">
       {unwritten > 0 && <span className={css.label} data-testid="roleplay-unwritten">{t('unwritten', { count: unwritten })}</span>}
@@ -126,6 +130,12 @@ export function SuggestionsDock({ useChat, useSession, pick, notes, t }: Suggest
         <div className={css.card} data-testid="roleplay-pin-notes">
           <span className={css.label}>{t('pinNotes')}</span>
           <ul className={css.lines}>{pinNotes.map(line => <li key={line}>{line}</li>)}</ul>
+        </div>
+      )}
+      {remembered.length > 0 && (
+        <div className={css.card} data-testid="roleplay-memory">
+          <span className={css.label}>{t('remembered')}</span>
+          <ul className={css.lines}>{remembered.map(line => <li key={line}>{line}</li>)}</ul>
         </div>
       )}
       {meanwhile.length > 0 && (

@@ -47,6 +47,16 @@ describe('what a character is told', () => {
     member: placed(alice, bar), cast: [placed(arthur, bar, 'at the bar'), placed(alice, bar), placed(bob, cellar)], situation: 'Arthur orders a drink.', attempt: 1, turn: 2, lookup: false, text: shippedRequestText, place: view(), ...extra,
   })
 
+  it('cuts optional sections to the section budget, keeping the headings and the situation in full', () => {
+    const long = 'A'.repeat(800)
+    const full = sharedContext.brief(request({ upcoming: [{ text: long }] })).prompt
+    expect(full).toContain(long)
+    const cut = sharedContext.brief(request({ briefSectionTokens: 60, upcoming: [{ text: long }] })).prompt
+    expect(cut).toContain('What you know is coming:\n…')
+    expect(cut).not.toContain(long)
+    expect(cut).toContain('Situation:\nArthur orders a drink.')
+  })
+
   it('is the place it is in and only those who are there, with where each stands', () => {
     const { prompt } = sharedContext.brief(request())
     expect(prompt).toContain('Where you are:\nThe Bar: Smoky.')

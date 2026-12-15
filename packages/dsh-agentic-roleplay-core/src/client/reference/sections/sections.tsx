@@ -2,6 +2,9 @@ import { useState, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ReferenceClaim, ReferenceNews, ReferencePerson, ReferencePlace, ReferenceProfile, ReferenceQuest, ReferenceStatus, ReferenceThing } from '../../../shared/reference.ts'
 import { useReference } from '../use-reference.ts'
+import { editMemory, forgetMemory } from '../reference-api.ts'
+import { Button } from '../../ui/Button.tsx'
+import { Input } from '../../ui/Input.tsx'
 import type {} from '../slot-contract.ts'
 import { Page, type Shown } from './Page.tsx'
 import css from './Page.module.css'
@@ -184,7 +187,29 @@ function Block({ title, children }: { title: string | undefined; children: React
 }
 
 /** A character as the audience may see them: the blocks the host left out are simply absent. */
-export function ProfileCard({ profile, t, named = true }: { profile: ReferenceProfile; t: SectionProps['t']; named?: boolean }): ReactNode {
+export function ProfileCard({ profile, t, named = true, editable }: { profile: ReferenceProfile; t: SectionProps['t']; named?: boolean; editable?: { sessionId: string; refresh: () => void } }): ReactNode {
+  const [editing, setEditing] = useState<number>()
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string>()
+  const save = (memory: number): void => {
+    if (editable === undefined) return
+    setBusy(true)
+    setFailure(undefined)
+    editMemory(editable.sessionId, memory, draft).then(
+      () => { setBusy(false); setEditing(undefined); editable.refresh() },
+      (error: unknown) => { setBusy(false); setFailure(error instanceof Error ? error.message : String(error)) },
+    )
+  }
+  const forget = (memory: number): void => {
+    if (editable === undefined) return
+    setBusy(true)
+    setFailure(undefined)
+    forgetMemory(editable.sessionId, memory).then(
+      () => { setBusy(false); setEditing(undefined); editable.refresh() },
+      (error: unknown) => { setBusy(false); setFailure(error instanceof Error ? error.message : String(error)) },
+    )
+  }
   return (
     <div>
       <div className={css.head}>
@@ -228,13 +253,35 @@ export function ProfileCard({ profile, t, named = true }: { profile: ReferencePr
       {profile.beliefs !== undefined && profile.totals !== undefined && profile.beliefs.length > 0 && (
         <Block title={t('beliefs', { count: profile.totals.beliefs })}>
           <ul className={css.list}>
-            {profile.beliefs.map((belief, index) => (
-              <li key={index} className={css.entry}>
-                <p className={css.text}>{belief.text}</p>
-                <p className={css.meta}>{t(belief.confidence)} · {t('turn', { turn: belief.turn })}</p>
+            {profile.beliefs.map(belief => (
+              <li key={belief.id} className={css.entry}>
+                {editing === belief.id
+                  ? (
+                      <div className={css.actions}>
+                        <Input value={draft} disabled={busy} autoFocus onChange={event => { setDraft(event.target.value) }} onKeyDown={event => {
+                          if (event.key === 'Enter' && !busy) save(belief.id)
+                          if (event.key === 'Escape' && !busy) setEditing(undefined)
+                        }} />
+                        <Button size="sm" variant="primary" disabled={busy} onClick={() => { save(belief.id) }}>{t('save')}</Button>
+                        <Button size="sm" disabled={busy} onClick={() => { setEditing(undefined) }}>{t('cancel')}</Button>
+                      </div>
+                    )
+                  : (
+                      <>
+                        <p className={css.text}>{belief.text}</p>
+                        <p className={css.meta}>{t(belief.confidence)} · {t('turn', { turn: belief.turn })}</p>
+                        {editable !== undefined && (
+                          <div className={css.actions}>
+                            <Button size="sm" disabled={busy} onClick={() => { setDraft(belief.text); setFailure(undefined); setEditing(belief.id) }}>{t('edit')}</Button>
+                            <Button size="sm" disabled={busy} onClick={() => { forget(belief.id) }}>{t('forget')}</Button>
+                          </div>
+                        )}
+                      </>
+                    )}
               </li>
             ))}
           </ul>
+          {failure !== undefined && <p className={css.meta}>{t('failed', { message: failure })}</p>}
           {profile.totals.beliefs > profile.beliefs.length && <p className={css.meta}>{t('showing', { shown: profile.beliefs.length, count: profile.totals.beliefs })}</p>}
         </Block>
       )}
@@ -257,11 +304,11 @@ export function ProfileCard({ profile, t, named = true }: { profile: ReferencePr
 
 /** The player's own page: what they are, feel and want, and everything they remember. */
 export function ProfilePage({ t, sessionId, visible }: SectionProps): ReactNode {
-  const { reading } = useReference(sessionId, 'profile', visible)
+  const { reading, refresh } = useReference(sessionId, 'profile', visible)
   const shown: Shown<ReferenceProfile> = reading
   return (
     <Page<ReferenceProfile> reading={shown} className={css.message ?? ''} loading={t('loading')} failed={message => t('failed', { message })} empty={t('noProfile')}>
-      {([profile]) => profile === undefined ? null : <ProfileCard profile={profile} t={t} />}
+      {([profile]) => profile === undefined ? null : <ProfileCard profile={profile} t={t} editable={{ sessionId, refresh }} />}
     </Page>
   )
 }

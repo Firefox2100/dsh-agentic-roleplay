@@ -10,6 +10,7 @@ import { DECISION_MODES, EXTRA_MODES, GATE_MODES, LOOKUP_MODES, REPEAT_MODES, ty
 import type { VectorStatus } from './vectors.ts'
 import { MAX_OWN_PINS } from './pins.ts'
 import { MAX_OWN_RULES } from './rules.ts'
+import { MAX_DIRECTOR_NOTE } from './director.ts'
 import { ART_DIRECTION_DEFAULTS, ART_TEXT_MAX, MAX_PROMPT_TOKENS, MAX_STEPS, PROMPT_STYLES, sizeProblem, type PromptStyle } from './art-direction.ts'
 import { workflowNameProblem } from './image-workflows.ts'
 
@@ -24,6 +25,8 @@ export interface ChatSettings {
   memory: {
     /** Whether characters remember imperfectly: details fade with age and unimportance, and they may misperceive. Off for exact recall. */
     flaky: boolean
+    /** Whether what the record keeper writes about the player's character is shown to the player as a card after the turn. Off keeps the memory silent, as before. */
+    cards: boolean
     /** The most things one character is reminded of when it acts. */
     recall: number
     /** Whether a character can ask itself about more of what it remembers while it decides what to do. It makes a character's turn a little longer. */
@@ -57,6 +60,8 @@ export interface ChatSettings {
     shortTermTokens: number
     /** The size of the long-term summary, in tokens, before its oldest part is condensed further. */
     longTermTokens: number
+    /** The most estimated tokens each optional part of a character's brief may take; 0 gives every part in full. */
+    briefSectionTokens: number
     /** `written`: a helper writes the digests and chapters from the recorded events. `events`: they are the recorded events themselves, the least important dropped to fit, so nothing is added to what was recorded. */
     account: 'written' | 'events'
   }
@@ -278,6 +283,10 @@ export interface ChatSettings {
     /** Facts you fix for this story, one per line ("The cellar door stays locked"). The game master and the record keeper hold to them and cannot change or remove them; only you can. A pin is also checked against your actions when a decision model is selected, unless its line starts with ~ (a soft pin). They may flag a pin the story is running into, or suggest one, in a note for you. */
     own: string
   }
+  director: {
+    /** A stage direction for how the coming turns are told ("Keep the tension high; the rain never lets up"). The game master follows it in style, focus and pacing. It is not a fact of the world: it cannot override the rules, pinned facts or what the characters know, and the characters are not told it. */
+    note: string
+  }
   preview: {
     /** Whether the game master first shows the player a short opening of the scene, before the characters are asked, so that something is on screen while the rest of the turn is worked out. */
     enabled: boolean
@@ -409,7 +418,7 @@ export const SETTINGS_SPEC = {
   maxRounds: integer(1, 10, 3),
   maxCharacters: integer(1, 30, 4),
   characterConcurrency: integer(1, 30, 4),
-  memory: { flaky: flag(true), recall: integer(1, 30, 12), lookup: flag(true), lookupCalls: integer(1, 20, 5), verify: flag(true), backlogRounds: integer(1, 100, 6), claims: choice(['pass', 'keeper', 'off'], 'pass'), overRetrieve: integer(1, 10, 4), associate: integer(0, 10, 2), diversity: ratio(0, 1, 0.3), foldedFade: ratio(0.05, 1, 0.5) },
+  memory: { flaky: flag(true), cards: flag(true), recall: integer(1, 30, 12), lookup: flag(true), lookupCalls: integer(1, 20, 5), verify: flag(true), backlogRounds: integer(1, 100, 6), claims: choice(['pass', 'keeper', 'off'], 'pass'), overRetrieve: integer(1, 10, 4), associate: integer(0, 10, 2), diversity: ratio(0, 1, 0.3), foldedFade: ratio(0.05, 1, 0.5) },
   context: {
     limitTokens: integer(0, 1_000_000, 0),
     limitRatio: ratio(0.1, 0.9, 0.6),
@@ -417,6 +426,7 @@ export const SETTINGS_SPEC = {
     retainRatio: ratio(0.1, 0.9, 0.5),
     shortTermTokens: integer(200, 20_000, 1500),
     longTermTokens: integer(200, 40_000, 2500),
+    briefSectionTokens: integer(0, 20_000, 0),
     account: choice(['written', 'events'], 'events'),
   },
   authoring: { enabled: flag(true), perTurn: integer(1, 5, 2), thingsPerTurn: integer(0, 20, 4), consolidateAfter: integer(1, 20, 3) },
@@ -439,6 +449,7 @@ export const SETTINGS_SPEC = {
   rewind: { keepSnapshots: integer(0, 500, 30), rolls: choice(['reroll', 'keep'], 'reroll') },
   rules: { own: text(MAX_OWN_RULES, '') },
   pins: { own: text(MAX_OWN_PINS, '') },
+  director: { note: text(MAX_DIRECTOR_NOTE, '') },
   preview: { enabled: flag(true) },
   suggestions: { count: integer(0, 5, 3) },
   aside: { enabled: flag(false), awareness: choice(['story', 'full'], 'story') },

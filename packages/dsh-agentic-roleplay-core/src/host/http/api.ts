@@ -256,6 +256,10 @@ export interface ApiDeps {
     setClaimStatus(id: string, claim: number, status: 'proposed' | 'confirmed'): EditorClaims
     /** @throws {SessionNotFoundError} @throws {ClaimNotFoundError} */
     removeClaim(id: string, claim: number): EditorClaims
+    /** @throws {SessionNotFoundError} @throws {MemoryNotFoundError} @throws {MemoryError} */
+    editMemory(id: string, memory: number, text: string): void
+    /** @throws {SessionNotFoundError} @throws {MemoryNotFoundError} */
+    forgetMemory(id: string, memory: number): void
     editRelation(id: string, edit: RelationChange): WorldState
     editNarrationVoice(id: string, voice: string): WorldState
     generatePortrait(id: string, key: string): Promise<WorldState>

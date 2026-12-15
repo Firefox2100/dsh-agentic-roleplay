@@ -29,3 +29,15 @@ export async function saveJournal(session: string, text: string, signal?: AbortS
   if (!response.ok) throw await failed(response)
   return await response.json() as Journal
 }
+
+/** Changes the wording of one of the player's own memories. */
+export async function editMemory(session: string, memory: number, text: string): Promise<void> {
+  const response = await fetch(`${API_PREFIX}/sessions/world/memories?id=${encodeURIComponent(session)}&memory=${memory}`, { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
+  if (!response.ok) throw await failed(response)
+}
+
+/** Forgets one of the player's own memories. */
+export async function forgetMemory(session: string, memory: number): Promise<void> {
+  const response = await fetch(`${API_PREFIX}/sessions/world/memories?id=${encodeURIComponent(session)}&memory=${memory}`, { method: 'DELETE', credentials: 'same-origin' })
+  if (!response.ok) throw await failed(response)
+}

@@ -39,7 +39,7 @@ describe('the profile page', () => {
     expect(profile).toMatchObject({ key: 'arthur', audience: 'self', appearance: 'Tall, with a limp.', publicState: 'Wet from the rain.', innerState: 'Afraid of the vault.', activity: 'Looking for the key.', personality: 'SECRET PERSONALITY', background: 'SECRET BACKGROUND' })
     expect(profile?.goals).toEqual([expect.objectContaining({ name: 'Find the key', plan: ['Ask Clara'] })])
     expect(profile?.recollections).toEqual([{ text: 'The vault door was sealed in front of me.', gist: 'the vault was sealed', mode: 'witnessed', turn: 1 }])
-    expect(profile?.beliefs).toEqual([expect.objectContaining({ text: 'Clara knows more than she says.' })])
+    expect(profile?.beliefs).toEqual([expect.objectContaining({ id: expect.any(Number), text: 'Clara knows more than she says.' })])
     expect(profile?.totals).toEqual({ recollections: 1, beliefs: 1 })
     expect(JSON.stringify(profile)).not.toMatch(/SECRET CLARA|mistaken|accuracy/)
   })

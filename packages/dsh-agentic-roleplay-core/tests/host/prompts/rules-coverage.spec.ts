@@ -17,7 +17,7 @@ interface Rule {
 }
 
 const FRAGMENT = 'a part of another prompt or a notice, not an agent of its own'
-const FRAGMENTS = ['record-keeper-claims', 'record-keeper-links', 'ask-question', 'character-decide', 'character-lookup', 'character-style', 'dice', 'dream', 'input-refused', 'ooc-command', 'ooc-empty', 'appeal', 'appeal-limit', 'persona', 'pins', 'plan', 'plot-hint', 'preview', 'rules', 'standing', 'style']
+const FRAGMENTS = ['record-keeper-claims', 'record-keeper-links', 'ask-question', 'character-decide', 'character-lookup', 'character-style', 'dice', 'director-note', 'dream', 'input-refused', 'ooc-command', 'ooc-empty', 'appeal', 'appeal-limit', 'persona', 'pins', 'plan', 'plot-hint', 'preview', 'rules', 'standing', 'style']
 const CHRONICLE = 'the instruction of the chronicler, which carries the rule in its own prompt'
 const TRACKED = 'answers about what a turn established with true or false, or with a value: it writes no prose'
 const ANSWERED = 'a question for the decision model, which answers with a probability: nothing is written'

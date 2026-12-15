@@ -6,9 +6,11 @@ import type { PackToken } from '../../shared/interface-pack.ts'
 import { facadeOf } from '../chat-input.ts'
 import { availability } from './api.ts'
 import { PackDock } from './PackDock.tsx'
+import { StatusDock } from './StatusDock.tsx'
 import { InterfaceTab } from './InterfaceTab.tsx'
 import { SIDEBAR_ID, SIDEBAR_KIND, SidebarBody, SidebarGuide } from './SidebarPage.tsx'
-import { dictionaries, type InterfaceLocaleKey } from './locales.ts'import { IconGlobe } from '../ui/icons.tsx'
+import { dictionaries, type InterfaceLocaleKey } from './locales.ts'
+import { IconGlobe } from '../ui/icons.tsx'
 
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -63,6 +65,13 @@ export function registerInterface(ctx: Context): void {
         inject: (sessionId: string) => ({ surface, frameInput: input(sessionId), overrideTokens }),
       }, PackDock))
     }
+    scope.slots.inject('conversation.input.dock', () => scope.slots.register({
+      name: 'conversation.input.dock',
+      id: 'roleplay-status',
+      order: 2,
+      locale: NAMESPACE,
+      inject: () => ({}),
+    }, StatusDock as never))
 
     // The pack's page in the right sidebar: a tab type, its entry in the guide, and its body.
     scope.inject(['sidebarRight', 'sidebarRightTabs'], (right) => {

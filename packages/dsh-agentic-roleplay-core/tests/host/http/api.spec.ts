@@ -332,6 +332,8 @@ beforeEach(async () => {
       claims: () => { if (archiveError !== undefined) throw archiveError; return { claims: [], questions: [] } },
       setClaimStatus: (_id: string, claim: number, status: string) => { if (archiveError !== undefined) throw archiveError; return { claims: [{ id: claim, status }], questions: [] } as never },
       removeClaim: () => { if (archiveError !== undefined) throw archiveError; return { claims: [], questions: [] } },
+      editMemory: () => { if (archiveError !== undefined) throw archiveError },
+      forgetMemory: () => { if (archiveError !== undefined) throw archiveError },
       editNarrationVoice: () => ({ characters: [], places: [], things: [], factions: [], relations: [], plots: [] }),
       generatePortrait: async () => ({ characters: [], places: [], things: [], factions: [], relations: [], plots: [] }),
       portraitFile: async () => ({ file: join(base, 'worlds', 'secret.png'), size: 6 }),
@@ -1310,6 +1312,20 @@ describe('roleplay API', () => {
       archiveError = new SessionNotFoundError('no session "gone"')
       expect((await fetch(`${origin}/sessions/world/claims?id=gone`)).status).toBe(404)
       expect((await put('/sessions/world/claims/status?id=gone&claim=1', { status: 'confirmed' })).status).toBe(404)
+      archiveError = undefined
+    })
+
+    it('changes and forgets one of the player\'s own memories', async () => {
+      const edited = await put('/sessions/world/memories?id=abc&memory=3', { text: 'The vault is open.' })
+      expect(edited.status).toBe(200)
+      expect(await edited.json()).toEqual({ edited: true })
+      expect((await put('/sessions/world/memories?id=abc&memory=3', { text: 3 })).status).toBe(400)
+      const forgotten = await fetch(`${origin}/sessions/world/memories?id=abc&memory=3`, { method: 'DELETE' })
+      expect(forgotten.status).toBe(200)
+      expect(await forgotten.json()).toEqual({ forgotten: true })
+      archiveError = new SessionNotFoundError('no session "gone"')
+      expect((await put('/sessions/world/memories?id=gone&memory=3', { text: 'The vault is open.' })).status).toBe(404)
+      expect((await fetch(`${origin}/sessions/world/memories?id=gone&memory=3`, { method: 'DELETE' })).status).toBe(404)
       archiveError = undefined
     })
 

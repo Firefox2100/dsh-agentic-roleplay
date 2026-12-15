@@ -1,0 +1,22 @@
+.dock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  box-sizing: border-box;
+  width: min(800px, 100%);
+  margin: 8px auto 0;
+  padding: 0 16px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.turn {
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.variable {
+  color: var(--dsw-alias-label-secondary);
+}

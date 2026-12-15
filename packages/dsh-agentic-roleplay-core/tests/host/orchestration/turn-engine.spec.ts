@@ -573,6 +573,37 @@ describe('writing the records', () => {
     expect(store.commits[0]?.[0]?.patch).toEqual({ activity: 'Alice greets him', publicState: 'smiling' })
   })
 
+  it('shows what the keeper wrote about the player\'s character as a memory note', async () => {
+    const player = store.story.characters.add({ ...arthur.character, role: 'playable', control: 'player' })
+    boundaries.committer = {
+      commit: async () => {
+        store.story.memories.add({ characterId: player.id, kind: 'belief', text: 'Arthur remembers the vault.', about: [], importance: 3, turn: 1 })
+        return { writes: 1, notes: '' }
+      },
+    }
+    await play()
+    engine.record(owner)
+    await engine.narrate(owner, hello)
+    await engine.settle(owner.chat)
+    expect(store.notes().find(note => note.kind === 'memory')?.lines).toEqual(['Arthur remembers the vault.'])
+  })
+
+  it('keeps the memory note silent when the chat turned memory cards off', async () => {
+    store.settings = () => ({ ...QUIET, background: { concurrent: true }, memory: { ...QUIET.memory, cards: false } })
+    const player = store.story.characters.add({ ...arthur.character, role: 'playable', control: 'player' })
+    boundaries.committer = {
+      commit: async () => {
+        store.story.memories.add({ characterId: player.id, kind: 'belief', text: 'Arthur remembers the vault.', about: [], importance: 3, turn: 1 })
+        return { writes: 1, notes: '' }
+      },
+    }
+    await play()
+    engine.record(owner)
+    await engine.narrate(owner, hello)
+    await engine.settle(owner.chat)
+    expect(store.notes().some(note => note.kind === 'memory')).toBe(false)
+  })
+
   it('writes the waiting rounds in the background when asked, and the player is not kept waiting for that run', async () => {
     const started: number[] = []
     let release!: () => void

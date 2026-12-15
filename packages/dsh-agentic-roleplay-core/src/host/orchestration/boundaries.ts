@@ -110,6 +110,8 @@ export interface CharacterRequest {
   attempt: 1 | 2
   /** The language of the chat's instructions, which says how long each part of the answer may run (English when left out). */
   language?: string
+  /** The most estimated tokens one optional part of this character's brief may take; 0 or absent gives every part in full. */
+  briefSectionTokens?: number
   /** What happened in the earlier rounds of this turn, in order. */
   earlier?: readonly Reaction[]
   /** On the retry: what everyone's intents became in the attempt before. */

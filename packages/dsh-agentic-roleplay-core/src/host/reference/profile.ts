@@ -56,7 +56,7 @@ const BLOCKS: readonly Block[] = [
       return {
         // The perception's accuracy is left out: the character does not know whether it was right.
         recollections: recollections.slice(0, PROFILE_MEMORY_LIMIT).map(({ perception, event }) => ({ text: perception.content, gist: perception.gist, mode: perception.mode, turn: event.turn })),
-        beliefs: beliefs.slice(0, PROFILE_MEMORY_LIMIT).map(memory => ({ text: memory.text, kind: memory.kind, confidence: memory.confidence, turn: memory.turn })),
+        beliefs: beliefs.slice(0, PROFILE_MEMORY_LIMIT).map(memory => ({ id: memory.id, text: memory.text, kind: memory.kind, confidence: memory.confidence, turn: memory.turn })),
         totals: { recollections: recollections.length, beliefs: beliefs.length },
       }
     },

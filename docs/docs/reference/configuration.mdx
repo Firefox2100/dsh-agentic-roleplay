@@ -63,6 +63,7 @@ These defaults are copied into a new story's `settings.json`. A world or preset 
 | `memory.flaky` | `true` | Apply imperfect perception and story-time fading |
 | `memory.recall` / `memory.lookupCalls` | 12 / 5 | Memories supplied per activation, and maximum lookups in one character decision |
 | `memory.lookup` / `memory.verify` | `true` / `true` | Let characters query memory, and have the keeper read edits back |
+| `memory.cards` | `true` | Show what the keeper wrote about your character as a card beside the story; off keeps the same writing silently |
 | `memory.backlogRounds` | 6 | Unrecorded rounds that force the keeper to catch up |
 | `memory.overRetrieve` / `memory.associate` | 4 / 2 | Candidate multiplier before selection, and related memories allowed with a strong match |
 | `memory.diversity` | 0.3 | Penalty, from 0 to 1, for recalling near-duplicates together |
@@ -71,6 +72,7 @@ These defaults are copied into a new story's `settings.json`. A world or preset 
 | `context.workingTokens` / `context.retainRatio` | 0 / 0.5 | Optional cap on the derived limit, and its verbatim share |
 | `context.shortTermTokens` / `context.longTermTokens` | 1500 / 2500 | Short-term and long-term summary targets |
 | `context.account` | `events` | `written`: a helper writes the digests and chapters. `events`: they are the recorded events themselves |
+| `context.briefSectionTokens` | 0 | Estimated token cap on each optional part of a character's brief; 0 gives every part in full |
 
 ### World activity and time
 
@@ -150,6 +152,7 @@ The modes and fallback rules are explained in [Optional capability integration](
 | `rewind.keepSnapshots` | 30 | Recent state snapshots retained for taking the story back |
 | `rules.own` | empty | Additional rules supplied by the player for this story |
 | `pins.own` | empty | Facts the player fixes for this story, one per line; the game master and record keeper keep to them and cannot change them |
+| `director.note` | empty | A stage direction for how the game master tells the coming turns (style, focus, pacing); it is not a fact of the world |
 | `preview.enabled` | `true` | Show an early scene preview while the full turn runs |
 | `suggestions.count` | 3 | Suggested next actions shown after a turn |
 | `dice.visibility` | `card` | `card` shows rolls in a collapsed card; `hidden` shows no roll card |

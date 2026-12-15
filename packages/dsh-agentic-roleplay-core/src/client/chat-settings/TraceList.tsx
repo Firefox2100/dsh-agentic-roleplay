@@ -1,7 +1,7 @@
 import type { ActivityEntry } from '../../shared/activity.ts'
 import type { CharacterAccess, PromptPart, TurnTrace } from '../../shared/trace.ts'
 import type { ChatSettingsLocaleKey } from './locales.ts'
-import { RunToggle } from './ActivityList.tsx'
+import { BriefList, RunToggle } from './ActivityList.tsx'
 import { KIND_IDS, PART_IDS, SECTION_IDS } from './trace-locales.ts'
 import { LOOKUP_TOOLS, fullestRequest, refusalsOf, turnTimes } from './turn-times.ts'
 import css from './ChatSettingsView.module.css'
@@ -30,9 +30,9 @@ function givenText(t: Translate, access: CharacterAccess): string {
 const withheldText = (t: Translate, access: CharacterAccess): string => nonzero(t, access.withheld).join(' · ')
 
 /** The stored run of a character's activation in a turn, when the chat kept it: the nth activation of that character in the turn is the nth attempt's run. */
-function runOf(activity: readonly ActivityEntry[], turn: number, access: CharacterAccess): string | undefined {
+function entryOf(activity: readonly ActivityEntry[], turn: number, access: CharacterAccess): ActivityEntry | undefined {
   const runs = activity.filter(entry => entry.turn === turn && entry.label === access.character && entry.cause === undefined)
-  return runs[Math.min(access.attempt, runs.length) - 1]?.run
+  return runs[Math.min(access.attempt, runs.length) - 1]
 }
 
 function TurnBody({ t, session, trace, activity }: { t: Translate; session: string; trace: TurnTrace; activity: readonly ActivityEntry[] }) {
@@ -102,17 +102,20 @@ function TurnBody({ t, session, trace, activity }: { t: Translate; session: stri
           <table className={css.table} data-testid="roleplay-trace-access">
             <thead><tr><th /><th>{t('traceGiven')}</th><th>{t('traceWithheld')}</th><th>{t('traceExact')}</th></tr></thead>
             <tbody>
-              {trace.access.map((access, index) => (
-                <tr key={index}>
-                  <td>{access.attempt > 1 ? `${access.character} (${t('traceRetry')})` : access.character}</td>
-                  <td>{givenText(t, access)}</td>
-                  <td>
-                    {withheldText(t, access)}
-                    {access.names !== undefined && <div className={css.description}>{t('traceNames', { names: Object.values(access.names).flat().join(', ') })}</div>}
-                  </td>
-                  <td>{runOf(activity, trace.turn, access) === undefined ? <span className={css.description}>{t('traceExactOff')}</span> : <RunToggle t={t} session={session} run={runOf(activity, trace.turn, access)!} />}</td>
-                </tr>
-              ))}
+              {trace.access.map((access, index) => {
+                const entry = entryOf(activity, trace.turn, access)
+                return (
+                  <tr key={index}>
+                    <td>{access.attempt > 1 ? `${access.character} (${t('traceRetry')})` : access.character}</td>
+                    <td>{givenText(t, access)}</td>
+                    <td>
+                      {withheldText(t, access)}
+                      {access.names !== undefined && <div className={css.description}>{t('traceNames', { names: Object.values(access.names).flat().join(', ') })}</div>}
+                    </td>
+                    <td>{entry === undefined || entry.run === undefined ? <span className={css.description}>{t('traceExactOff')}</span> : <><RunToggle t={t} session={session} run={entry.run} /><BriefList t={t} brief={entry.brief} /></>}</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </>

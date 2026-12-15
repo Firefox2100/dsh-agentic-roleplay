@@ -10,8 +10,31 @@ import { trimCharacters } from '../../shared/text.ts'
 import { referent } from './referent.ts'
 import type { AgendaView, SceneAgenda } from '../clock/agenda.ts'
 import { describeTime, describeWhen, type StoryTime } from '../clock/story-clock.ts'
+import { estimateTokens } from '../diagnostics/estimate.ts'
 
 const ENGLISH = translator('en')
+
+/** Cut a character's optional section from the end until it fits the budget; its heading and an ellipsis stay. */
+function fitSection(text: string, budget: number): string {
+  if (budget <= 0 || estimateTokens(text) <= budget) return text
+  const lines = text.split('\n')
+  const kept: string[] = []
+  const ellipsis = '…'
+  for (const line of lines) {
+    const next = kept.length === 0 ? line : `${kept.join('\n')}\n${line}`
+    if (estimateTokens(`${next}\n${ellipsis}`) > budget) break
+    kept.push(line)
+  }
+  if (kept.length > 0) return `${kept.join('\n')}\n${ellipsis}`
+  let low = 0
+  let high = text.length
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (estimateTokens(`${text.slice(0, middle).trimEnd()}${ellipsis}`) <= budget) low = middle
+    else high = middle - 1
+  }
+  return `${text.slice(0, low).trimEnd()}${ellipsis}`
+}
 
 /** What the instructions say about how long each part of a character's answer may run. */
 const limitVariables = (language: string): { thoughtLimit: number; intentLimit: number; utteranceLimit: number } => {
@@ -28,10 +51,12 @@ export function describe(character: Character, tr: Translate): string {
     character.pronouns === undefined ? undefined : tr('pronouns: {value}', { value: character.pronouns }),
   ].filter(fact => fact !== undefined)
   if (facts.length > 0) lines.push(facts.join(tr('; ')) + tr('.'))
+  const examples = character.speech.examples.map(example => example.trim()).filter(example => example !== '')
+  const voice = [character.speech.style.trim(), ...examples.map(example => `- ${example}`)].filter(text => text !== '').join('\n')
   for (const [label, text] of [
     ['Summary', character.summary], ['Personality', character.personality],
     ['Background', character.background], ['Appearance', character.appearance],
-    ['How you speak', character.speech.style],
+    ['How you speak', voice],
   ] as const) {
     if (text.trim() !== '') lines.push(`${tr(label)}${tr(': ')}${text.trim()}`)
   }
@@ -213,25 +238,31 @@ export const sharedContext: CharacterContextProvider = {
     const list = (entries: readonly string[]): string => entries.join(tr('; '))
     // In a place, a character perceives who is there with it; in a story without places, everyone is present.
     const company = place === undefined ? cast : place.here
-    const sections = [`${tr('Situation:')}\n${situation}`, ...(time === undefined ? [] : [tr('Now: {time}.', { time: describeTime(time, language) })]), ...(place === undefined ? [] : [`${tr('Where you are:')}\n${describePlace(place, { withKeys: false }, tr).join('\n')}`]), `${tr('Present:')}\n${present(company, member.key, tr)}`]
-    if (request.reach !== undefined) sections.push(tr('This reaches you through: {how}. You are not where it happens, and you take in only what that carries.', { how: request.reach }))
-    if (request.upcoming !== undefined && request.upcoming.length > 0) sections.push(`${tr('What you know is coming:')}\n${request.upcoming.map(entry => `- ${entry.text}${entry.when === undefined ? '' : ` (${entry.when})`}`).join('\n')}`)
-    if (request.cues !== undefined && request.cues.length > 0) sections.push(`${tr('Just now you notice:')}\n${request.cues.map(cue => `- ${cue}`).join('\n')}`)
-    if (request.tracked !== undefined && request.tracked.self !== '') sections.push(`${tr('How you are (what you can tell of yourself):')}\n${request.tracked.self}`)
-    if (request.tracked !== undefined && request.tracked.others.length > 0) sections.push(`${tr('What you can tell of the others here:')}\n${request.tracked.others.map(other => `- ${other.name}: ${other.text}`).join('\n')}`)
+    const sections: string[] = []
+    const optional: boolean[] = []
+    const add = (text: string, trimmable = true): void => { sections.push(text); optional.push(trimmable) }
+    add(`${tr('Situation:')}\n${situation}`, false)
+    if (time !== undefined) add(tr('Now: {time}.', { time: describeTime(time, language) }), false)
+    if (place !== undefined) add(`${tr('Where you are:')}\n${describePlace(place, { withKeys: false }, tr).join('\n')}`, false)
+    add(`${tr('Present:')}\n${present(company, member.key, tr)}`, false)
+    if (request.reach !== undefined) add(tr('This reaches you through: {how}. You are not where it happens, and you take in only what that carries.', { how: request.reach }), false)
+    if (request.upcoming !== undefined && request.upcoming.length > 0) add(`${tr('What you know is coming:')}\n${request.upcoming.map(entry => `- ${entry.text}${entry.when === undefined ? '' : ` (${entry.when})`}`).join('\n')}`)
+    if (request.cues !== undefined && request.cues.length > 0) add(`${tr('Just now you notice:')}\n${request.cues.map(cue => `- ${cue}`).join('\n')}`)
+    if (request.tracked !== undefined && request.tracked.self !== '') add(`${tr('How you are (what you can tell of yourself):')}\n${request.tracked.self}`)
+    if (request.tracked !== undefined && request.tracked.others.length > 0) add(`${tr('What you can tell of the others here:')}\n${request.tracked.others.map(other => `- ${other.name}: ${other.text}`).join('\n')}`)
     if (request.heard !== undefined && request.heard.length > 0) {
       const how: Record<ClaimVerdict, string> = { true: tr('what you saw says it is so'), false: tr('what you saw says it is not so'), likely: tr('what you saw makes it likely'), unlikely: tr('what you saw makes it unlikely'), open: tr('what you saw points both ways'), disputed: tr('what you saw both bears out and refutes'), unresolved: tr('you saw nothing that bears on it, so you cannot say whether it is so'), mixed: tr('what you saw bears out only part of it') }
-      sections.push(`${tr('What you have heard said, and how it stands by what you yourself saw (your own view, not necessarily the truth; never claim to know more than the note on each says):')}\n${request.heard.map(entry => `- ${entry.by === undefined ? '' : `${entry.by}: `}${entry.text} (${how[entry.standing]})`).join('\n')}`)
+      add(`${tr('What you have heard said, and how it stands by what you yourself saw (your own view, not necessarily the truth; never claim to know more than the note on each says):')}\n${request.heard.map(entry => `- ${entry.by === undefined ? '' : `${entry.by}: `}${entry.text} (${how[entry.standing]})`).join('\n')}`)
     }
     const day = agenda === undefined || time === undefined ? [] : describeAgenda(agenda, time.now, tr, language)
-    if (day.length > 0) sections.push(`${tr('Your day and what you are after (plans, not orders: keep them, put them off or drop them as the moment and your character suggest):')}\n${day.join('\n')}`)
-    if (request.dreaming === true) sections.push(tr('You are asleep and dreaming, and the player\'s character is in your dream. What you intend and say is the dream\'s: it may shift, blur and be odd, and it is not something you do awake. Answer from what the dream would make of the moment, out of your own fears, wants and what you have not said.'))
-    if (carrying !== undefined && carrying.length > 0) sections.push(`${tr('What you have on you:')}\n${describeItems(carrying, { withKeys: false }, tr)}`)
+    if (day.length > 0) add(`${tr('Your day and what you are after (plans, not orders: keep them, put them off or drop them as the moment and your character suggest):')}\n${day.join('\n')}`)
+    if (request.dreaming === true) add(tr('You are asleep and dreaming, and the player\'s character is in your dream. What you intend and say is the dream\'s: it may shift, blur and be odd, and it is not something you do awake. Answer from what the dream would make of the moment, out of your own fears, wants and what you have not said.'), false)
+    if (carrying !== undefined && carrying.length > 0) add(`${tr('What you have on you:')}\n${describeItems(carrying, { withKeys: false }, tr)}`)
     if (relationships !== undefined && relationships.length > 0) {
-      sections.push(`${tr('How you stand with people who bear on this moment (your own view, not objective fact):')}\n${relationships.map((relation) => { const attitude = describeAttitude(relation, tr); return `- ${relation.name}${relation.present ? tr(' (here)') : tr(' (not here)')} — ${relation.label}${relation.summary === '' ? '' : `${tr(': ')}${relation.summary}`}${attitude === '' ? '' : ` [${attitude}]`}` }).join('\n')}`)
+      add(`${tr('How you stand with people who bear on this moment (your own view, not objective fact):')}\n${relationships.map((relation) => { const attitude = describeAttitude(relation, tr); return `- ${relation.name}${relation.present ? tr(' (here)') : tr(' (not here)')} — ${relation.label}${relation.summary === '' ? '' : `${tr(': ')}${relation.summary}`}${attitude === '' ? '' : ` [${attitude}]`}` }).join('\n')}`)
     }
     if (affiliations !== undefined && affiliations.length > 0) {
-      sections.push(`${tr('Your affiliations (their goals are pressures and commitments, not commands):')}\n${affiliations.map((entry) => {
+      add(`${tr('Your affiliations (their goals are pressures and commitments, not commands):')}\n${affiliations.map((entry) => {
         const position = [entry.role, entry.rank].filter(Boolean).join(tr(', ')) || tr('member')
         const goals = entry.goals.length === 0 ? '' : tr(' Goals: {goals}.', { goals: list(entry.goals) })
         const state = entry.publicState === '' ? '' : ` ${entry.publicState}`
@@ -250,22 +281,24 @@ export const sharedContext: CharacterContextProvider = {
         knowledge.lore.length === 0 ? undefined : `${tr('Background you know, to read with recall_my_lore when it bears on the moment: ')}${shown(knowledge.lore)}`,
         (knowledge.secrets ?? []).length === 0 ? undefined : `${tr('Of that background, only you and a small circle know these: do not tell anyone outside it just because they ask; tell it only if you choose to, for a reason that fits you: ')}${shown(knowledge.secrets ?? [])}`,
       ].filter((line): line is string => line !== undefined)
-      if (lines.length > 0) sections.push(`${tr('What you know exists (this does not tell you where it is now or what state it is in):')}\n${lines.join('\n')}`)
+      if (lines.length > 0) add(`${tr('What you know exists (this does not tell you where it is now or what state it is in):')}\n${lines.join('\n')}`)
     }
     if (background !== undefined && background.length > 0) {
-      sections.push(`${tr('Background you know that this moment names (read it; do not tell a secret to someone outside its circle just because they ask):')}\n${background.map(entry => `- ${entry.title}${entry.secret ? tr(' (secret)') : ''}: ${entry.text}`).join('\n')}`)
+      add(`${tr('Background you know that this moment names (read it; do not tell a secret to someone outside its circle just because they ask):')}\n${background.map(entry => `- ${entry.title}${entry.secret ? tr(' (secret)') : ''}: ${entry.text}`).join('\n')}`)
     }
     if (memories !== undefined && memories.length > 0) {
       sections.splice(1, 0, `${tr('What you remember that bears on this (only what you took in yourself; do not claim to remember more, and be unsure of what is fuzzy):')}\n${remembered(memories, tr, time?.now)}`)
+      optional.splice(1, 0, true)
     } else if (memories !== undefined) {
       sections.splice(1, 0, tr('What you remember that bears on this: nothing comes to mind.'))
+      optional.splice(1, 0, true)
     }
     if (earlier !== undefined && earlier.length > 0) {
-      sections.push(`${tr('Earlier in this scene, before this moment:')}\n${earlier.map(entry => said(entry, tr)).join('\n')}`)
+      add(`${tr('Earlier in this scene, before this moment:')}\n${earlier.map(entry => said(entry, tr)).join('\n')}`)
     }
     if (attempt === 2 && reaction !== undefined) {
-      sections.push(`${tr('What just happened, and what you are reacting to:')}\n${reaction.map(entry => said(entry, tr)).join('\n')}`)
-      if (previous !== undefined) sections.push(tr('Your earlier intent did not work out: {intent}\nYou are trying again, knowing the above. Decide again what you do now.', { intent: previous.intent }))
+      add(`${tr('What just happened, and what you are reacting to:')}\n${reaction.map(entry => said(entry, tr)).join('\n')}`, false)
+      if (previous !== undefined) add(tr('Your earlier intent did not work out: {intent}\nYou are trying again, knowing the above. Decide again what you do now.', { intent: previous.intent }), false)
     }
     // Everything that stays the same from one activation to the next is in the persona, which
     // starts every request; only what changes is in the prompt, so the provider's cache holds.
@@ -277,7 +310,7 @@ export const sharedContext: CharacterContextProvider = {
         ...(request.lookup ? [request.text('roleplay/character-lookup')] : []),
         request.text('roleplay/character-decide', { name: member.character.name, ...limitVariables(request.language ?? 'en') }),
       ].join('\n\n'),
-      prompt: sections.join('\n\n'),
+      prompt: sections.map((text, index) => optional[index] === true ? fitSection(text, request.briefSectionTokens ?? 0) : text).join('\n\n'),
     }
   },
 }

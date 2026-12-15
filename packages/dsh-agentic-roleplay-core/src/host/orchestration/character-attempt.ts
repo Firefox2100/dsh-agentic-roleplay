@@ -60,6 +60,7 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
     const heard = store?.heardBy?.(member.character.id, state.situation, (place === undefined ? cast : place.here).map(entry => entry.character.id)) ?? []
     const request: CharacterRequest = {
       member, cast, situation: state.situation, attempt: number, language: store?.settings().prompts.language ?? 'en', turn: owner.turn, ...(away ? { away: true as const } : {}), lookup: store === undefined ? false : store.settings().memory.lookup && toolEnabled(store.settings().tools, 'characters', 'recall_my_memories'), text: (id, variables) => deps.storeOf(owner).text(id, variables),
+      ...(store === undefined ? {} : { briefSectionTokens: store.settings().context.briefSectionTokens }),
       ...(time === undefined ? {} : { time }),
       ...(agenda === undefined ? {} : { agenda }),
       ...(state.dreaming === key ? { dreaming: true as const } : {}),

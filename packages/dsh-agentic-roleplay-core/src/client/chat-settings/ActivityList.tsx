@@ -54,7 +54,7 @@ const requestText = (t: Translate, request: RequestStat): string => [
   ...request.stop === 'max-tokens' ? [t('reqCutOff')] : request.stop === 'error' ? [t('reqError')] : [],
 ].join(' · ')
 
-function BriefList({ t, brief }: { t: Translate; brief: ActivityEntry['brief'] }) {
+export function BriefList({ t, brief }: { t: Translate; brief: ActivityEntry['brief'] }) {
   if (brief === undefined || brief.length === 0) return null
   return (
     <details data-testid="roleplay-brief">

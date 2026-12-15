@@ -74,6 +74,8 @@ export interface ReferenceRecollection {
 }
 
 export interface ReferenceBelief {
+  /** The memory row, for changing or forgetting it from the reference. */
+  id: number
   text: string
   kind: 'belief' | 'relationship' | 'knowledge'
   confidence: 'doubtful' | 'likely' | 'sure'

@@ -929,8 +929,16 @@ export class TurnEngine {
       const store = this.stores(owner.chat)
       const rounds = store?.pendingCommits() ?? []
       if (store === undefined || rounds.length === 0) return
+      const player = store.story.characters.list().find(character => character.control === 'player')
+      const known = new Set(player === undefined ? [] : store.story.memories.list(player.id).map(memory => memory.id))
       try {
         await this.boundaries().committer.commit({ chat: owner.chat, rounds, store, ...(state.focus.length === 0 ? {} : { focus: [...state.focus] }) }, state.cancel.signal)
+        if (player !== undefined && store.settings().memory.cards) {
+          const written = store.story.memories.list(player.id).filter(memory => !known.has(memory.id)).map(memory => memory.text).slice(0, 8)
+          if (written.length > 0) {
+            try { store.addNote('memory', owner.turn, written) } catch (error) { this.problem(`the memory card could not be shown: ${error instanceof Error ? error.message : String(error)}`, owner.chat) }
+          }
+        }
         store.completeCommits(rounds)
         state.focus = []
         this.failedRuns.delete(owner.chat)

@@ -319,6 +319,8 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     if (pins.length > 0) addLine('pins', store.text('roleplay/pins', { pins: pins.map(pin => (store.softPins?.() ?? []).includes(pin) ? `- ${pin} ${tr('(soft: keep to it where the story allows, and tell the player when it has to give)')}` : `- ${pin}`).join('\n') }))
     const plan = readPlan(store.story)
     if (plan !== undefined && (plan.note !== '' || plan.items.length > 0)) addLine('plan', store.text('roleplay/plan', { note: plan.note === '' ? '-' : plan.note, items: plan.items.map(item => `- ${item.text}`).join('\n') }))
+    const directorNote = store.settings().director.note.trim()
+    if (directorNote !== '') addLine('director', store.text('roleplay/director-note', { note: directorNote }))
     const wanted = intent?.kind === 'roll' ? intent : undefined
     if (wanted !== undefined) {
       try {

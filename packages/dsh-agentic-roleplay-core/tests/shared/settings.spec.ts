@@ -35,6 +35,12 @@ describe('parseSettings', () => {
     expect(parseSettings({ memory: { flaky: 'no' } })).toEqual({ ok: false, problems: ['"memory.flaky" must be true or false'] })
   })
 
+  it('keeps a director\'s note up to its limit, and none by default', () => {
+    expect(DEFAULT_SETTINGS.director.note).toBe('')
+    expect(parseSettings({ director: { note: 'Keep the rain coming.' } }).ok).toBe(true)
+    expect(parseSettings({ director: { note: 'x'.repeat(2001) } }).ok).toBe(false)
+  })
+
   it('refuses what is not a setting, at any depth, and what is not an object', () => {
     expect(parseSettings({ maxRounds: 2, colour: 'red' })).toEqual({ ok: false, problems: ['"colour" is not a setting'] })
     expect(parseSettings({ memory: { colour: 1 } })).toEqual({ ok: false, problems: ['"memory.colour" is not a setting'] })
