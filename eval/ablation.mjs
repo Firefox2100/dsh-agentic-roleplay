@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Compares two rows-live result files across correctness, latency, helper work and compaction. Use BENCH_SETTINGS to make the two runs from the same rows.
+// Compares two rows-live result files across correctness, latency, token cost, helper work and compaction. Use BENCH_SETTINGS to make the two runs from the same rows.
 //   node eval/ablation.mjs <baseline.json> <variant.json> [--out report.json]
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -12,6 +12,7 @@ function metrics(results) {
   const turns = results.flatMap(result => result.turns ?? [])
   const helpers = results.flatMap(result => result.helpers === undefined ? [] : [result.helpers])
   const compactions = results.flatMap(result => result.compactions ?? [])
+  const usage = results.flatMap(result => result.usage === undefined ? [] : [result.usage])
   return {
     runs: results.length,
     quality: verdicts.length === 0 ? null : rounded(verdicts.filter(verdict => verdict.held).length / verdicts.length),
@@ -25,11 +26,24 @@ function metrics(results) {
       ms: helpers.reduce((sum, item) => sum + (item.ms ?? 0), 0),
     },
     compactions: { succeeded: compactions.filter(item => item.succeeded).length, failed: compactions.filter(item => !item.succeeded).length, shadowedTokens: compactions.reduce((sum, item) => sum + (item.shadowedTokens ?? 0), 0) },
+    usage: usage.length === 0 ? null : {
+      sessions: usage.reduce((sum, item) => sum + (item.sessions ?? 0), 0),
+      runs: usage.reduce((sum, item) => sum + (item.runs ?? 0), 0),
+      masterTokens: usage.reduce((sum, item) => sum + (item.masterTokens ?? 0), 0),
+      helperTokens: usage.reduce((sum, item) => sum + (item.helperTokens ?? 0), 0),
+      totalTokens: usage.reduce((sum, item) => sum + (item.totalTokens ?? 0), 0),
+      masterMs: usage.reduce((sum, item) => sum + (item.masterMs ?? 0), 0),
+    },
     continuitySnapshots: turns.filter(turn => turn.continuity !== undefined).length,
   }
 }
 
 const delta = (before, after) => before === null || after === null ? null : rounded(after - before)
+const usageDelta = (before, after, field) => {
+  const a = before.usage?.[field]
+  const b = after.usage?.[field]
+  return a === undefined || b === undefined ? null : rounded(b - a)
+}
 
 export function compareReports(baseline, variant) {
   const key = result => `${result.row}#${result.run}`
@@ -44,12 +58,12 @@ export function compareReports(baseline, variant) {
     const ids = common.filter(id => base.get(id).row === row)
     const a = metrics(ids.map(id => base.get(id)))
     const b = metrics(ids.map(id => changed.get(id)))
-    return { row, baseline: a, variant: b, delta: { quality: delta(a.quality, b.quality), medianTurnSeconds: delta(a.medianTurnSeconds, b.medianTurnSeconds), wallSeconds: delta(a.wallSeconds, b.wallSeconds), helperCount: b.helpers.count - a.helpers.count, helperMs: b.helpers.ms - a.helpers.ms } }
+    return { row, baseline: a, variant: b, delta: { quality: delta(a.quality, b.quality), medianTurnSeconds: delta(a.medianTurnSeconds, b.medianTurnSeconds), wallSeconds: delta(a.wallSeconds, b.wallSeconds), helperCount: b.helpers.count - a.helpers.count, helperMs: b.helpers.ms - a.helpers.ms, totalTokens: usageDelta(a, b, 'totalTokens'), masterTokens: usageDelta(a, b, 'masterTokens'), masterMs: usageDelta(a, b, 'masterMs') } }
   })
   return {
     baseline: baseline.summary?.label ?? 'baseline', variant: variant.summary?.label ?? 'variant', matched: common.length,
     missing: { baseline: [...changed.keys()].filter(id => !base.has(id)), variant: [...base.keys()].filter(id => !changed.has(id)) },
-    totals: { baseline: before, variant: after, delta: { quality: delta(before.quality, after.quality), medianTurnSeconds: delta(before.medianTurnSeconds, after.medianTurnSeconds), wallSeconds: delta(before.wallSeconds, after.wallSeconds), helperCount: after.helpers.count - before.helpers.count, helperMs: after.helpers.ms - before.helpers.ms } },
+    totals: { baseline: before, variant: after, delta: { quality: delta(before.quality, after.quality), medianTurnSeconds: delta(before.medianTurnSeconds, after.medianTurnSeconds), wallSeconds: delta(before.wallSeconds, after.wallSeconds), helperCount: after.helpers.count - before.helpers.count, helperMs: after.helpers.ms - before.helpers.ms, totalTokens: usageDelta(before, after, 'totalTokens'), masterTokens: usageDelta(before, after, 'masterTokens'), masterMs: usageDelta(before, after, 'masterMs') } },
     rows,
   }
 }

@@ -6,7 +6,7 @@ import type { Files, Language } from '../language.ts'
 import { parseSettings } from '../../../src/shared/settings.ts'
 import { compose, ComposeError } from './compose.ts'
 import { resolveClock } from './clock.ts'
-import { castOf, featuresOf } from './features.ts'
+import { CAST_TIERS, castOf, featuresOf } from './features.ts'
 import { layersOf } from './load.ts'
 import { sheetsOf } from '../voice.ts'
 import { chatLanguage, EXPECTATION_TYPES, FEATURES, type BenchData, type Layer, type Row, type Script } from './types.ts'
@@ -194,7 +194,9 @@ export function validateData(data: BenchData): string[] {
     if (script !== undefined) problems.push(...scriptProblems(script, row, cast, composed.files))
   }
   for (const exclusion of data.excluded) {
-    for (const feature of exclusion.features) if (!FEATURES.includes(feature)) problems.push(`exclusion (${exclusion.where}): unknown feature ${feature}`)
+    if ((exclusion.features ?? []).length === 0 && (exclusion.casts ?? []).length === 0) problems.push(`exclusion (${exclusion.where}): names neither a feature nor a cast tier`)
+    for (const feature of exclusion.features ?? []) if (!FEATURES.includes(feature)) problems.push(`exclusion (${exclusion.where}): unknown feature ${feature}`)
+    for (const cast of exclusion.casts ?? []) if (!CAST_TIERS.some(tier => tier.id === cast)) problems.push(`exclusion (${exclusion.where}): unknown cast tier ${cast}`)
     if (exclusion.reason.trim() === '') problems.push(`exclusion (${exclusion.where}): gives no reason`)
   }
   return problems

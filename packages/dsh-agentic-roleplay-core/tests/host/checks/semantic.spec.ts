@@ -155,6 +155,7 @@ describe('background entries that conflict', () => {
     expect(conflictProblem({ reason: '', conflict: true, first_quote: 'in the year  1204', second_quote: 'IN THE YEAR 1311' }, first, second)).toBeUndefined()
     expect(conflictProblem({ reason: '', conflict: true, first_quote: '', second_quote: 'year 1311' }, first, second)).toMatch(/first_quote/)
     expect(conflictProblem({ reason: '', conflict: true, first_quote: 'Lighthouse founding', second_quote: 'founded in the year 1311' }, `Lighthouse founding\n${first}`, second, ['Lighthouse founding', 'Guild'])).toMatch(/not a title/)
+    expect(conflictProblem({ reason: '', conflict: true, first_quote: first, second_quote: second }, `The lighthouse\n${first}`, `The lighthouse\n${second}`, ['The lighthouse', 'The lighthouse'])).toBeUndefined()
     expect(conflictProblem({ reason: '', conflict: true, first_quote: 'founded in the year 1204', second_quote: 'founded in the year 1204' }, first, `${second} founded in the year 1204`)).toMatch(/same words/)
   })
 })

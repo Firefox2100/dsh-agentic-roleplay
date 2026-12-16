@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
 
 /** One row of a DSH session log. */
 export interface LogRow {
@@ -60,9 +60,45 @@ export interface HelperRun {
 const record = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {})
 const textOf = (content: unknown): string => (Array.isArray(content) ? content.map(part => String(record(part)['text'] ?? '')).join('') : '')
 
-/** The log of a session file, decoded; `zstd` reads the frames that Node does not. */
+/**
+ * The length of the zstd frame at `start`. Node decodes one frame per call, while a DSH session log
+ * is a sequence of frames; walking the frame headers finds each one without a `zstd` executable.
+ */
+function zstdFrameLength(data: Buffer, start: number): number {
+  const magic = data.readUInt32LE(start)
+  if ((magic & 0xFFFFFFF0) === 0x184D2A50) { const size = data.readUInt32LE(start + 4); return 8 + size }
+  if (magic !== 0xFD2FB528) throw new Error(`not a zstd frame at byte ${start}`)
+  let offset = start + 4
+  const descriptor = data[offset++]!
+  const contentSizeFlag = descriptor >> 6
+  const singleSegment = (descriptor & 0x20) !== 0
+  const dictionaryFlag = descriptor & 0x03
+  if (!singleSegment) offset += 1
+  offset += [0, 1, 2, 4][dictionaryFlag]!
+  offset += contentSizeFlag === 0 ? (singleSegment ? 1 : 0) : [0, 2, 4, 8][contentSizeFlag]!
+  for (;;) {
+    const header = data.readUIntLE(offset, 3)
+    offset += 3
+    const type = (header >> 1) & 0x03
+    const size = header >> 3
+    if (type === 3) throw new Error('reserved zstd block type')
+    offset += type === 1 ? 1 : size
+    if ((header & 0x01) === 1) break
+  }
+  if ((descriptor & 0x04) !== 0) offset += 4
+  return offset - start
+}
+
+/** The log of a session file, decoded; every zstd frame in it is decompressed. */
 export function readLog(file: string): LogRow[] {
-  return execFileSync('zstd', ['-dc', file], { maxBuffer: 1 << 30 }).toString('utf8').split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as LogRow)
+  const data = readFileSync(file)
+  const chunks: Buffer[] = []
+  for (let offset = 0; offset < data.length;) {
+    const length = zstdFrameLength(data, offset)
+    chunks.push(zstdDecompressSync(data.subarray(offset, offset + length)))
+    offset += length
+  }
+  return Buffer.concat(chunks).toString('utf8').split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as LogRow)
 }
 
 /** The ids of the helpers a session started, in order. */

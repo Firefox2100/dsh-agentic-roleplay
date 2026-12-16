@@ -63,8 +63,21 @@ export interface RowRun {
   /** What the helpers of the story (characters, keeper, authors, suggester ...) added up to; each one's whole run is in the trace. */
   helpers?: ReturnType<typeof helperTotals> | undefined
   compactions?: CompactionRun[] | undefined
+  /** What the models were charged for the played story, summed over its chapters. */
+  usage?: RowUsage | undefined
   seconds: number
   trace?: string | undefined
+}
+
+export interface RowUsage {
+  /** How many sessions of the story were read; a chapter adds one. */
+  sessions: number
+  runs: number
+  masterTokens: number
+  helperTokens: number
+  totalTokens: number
+  /** Time the player waited for the game master's turns, in milliseconds. */
+  masterMs: number
 }
 
 export interface ContinuitySnapshot {
@@ -78,6 +91,7 @@ export interface ContinuitySnapshot {
 
 interface Delivered { opening?: NarrationSegment[]; turns: { turn: number; output?: { segments: NarrationSegment[]; ooc?: { legal: boolean; note?: string; question?: boolean } } }[] }
 interface StatusGroup { subject: string; key?: string; name?: string; values: { name: string; value: string }[] }
+interface StoryStatistics { usage: { runs: number; masterTokens: number; helperTokens: number }; realTime?: { waitedMs?: number } }
 
 /** The largest file whose text is read back for the expectations. */
 const MAX_FILE_TEXT = 200 * 1024
@@ -137,6 +151,21 @@ function keepChatLog(chat: string, to: string): string | undefined {
     if (existsSync(file)) { mkdirSync(dirname(to), { recursive: true }); copyFileSync(file, to); return to }
   }
   return undefined
+}
+
+/** The tokens and waiting time a story used, summed over the current session and every chapter before it. */
+async function usageOf(rig: StoryRig, sessions: readonly string[]): Promise<RowUsage | undefined> {
+  const read = await Promise.all(sessions.map(id => rig.api<StoryStatistics>(`/sessions/statistics?id=${id}`).catch(() => undefined)))
+  const found = read.filter((entry): entry is StoryStatistics => entry !== undefined)
+  if (found.length === 0) return undefined
+  const masterTokens = found.reduce((sum, entry) => sum + entry.usage.masterTokens, 0)
+  const helperTokens = found.reduce((sum, entry) => sum + entry.usage.helperTokens, 0)
+  return {
+    sessions: found.length,
+    runs: found.reduce((sum, entry) => sum + entry.usage.runs, 0),
+    masterTokens, helperTokens, totalTokens: masterTokens + helperTokens,
+    masterMs: found.reduce((sum, entry) => sum + (entry.realTime?.waitedMs ?? 0), 0),
+  }
 }
 
 /** `BENCH_SETTINGS` (a JSON object of chat settings) over a row's own, one level deep, so one run can compare a setting across the same rows. */
@@ -393,6 +422,7 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
   if (voice !== undefined) observation = { ...observation, voice }
   let helpers: HelperRun[] | undefined
   let compactions: CompactionRun[] | undefined
+  let usage: RowUsage | undefined
   const verdicts = evaluate(script, observation)
   const describe = (expectation: Verdict['expectation']): string => Object.entries(expectation).filter(([key]) => key !== 'type').map(([, value]) => String(value)).join(' ')
   for (const verdict of verdicts) trace.expect(`${verdict.where}: ${verdict.expectation.type} ${describe(verdict.expectation)}`.trim(), verdict.held ?? false, verdict.held === undefined ? 'not judged' : verdict.found)
@@ -411,6 +441,8 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
         for (const run of helpers) trace.event('helper', { ...run })
       }
     } catch (error) { trace.note(`the helpers' logs could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+    usage = await usageOf(rig, [session, ...earlier])
+    if (usage !== undefined) trace.state('usage', usage)
     for (const gone of [session, ...earlier]) await rig.api(`/sessions/item?id=${gone}`, { method: 'DELETE' }).catch((error: unknown) => { trace.note(`the story could not be deleted: ${error instanceof Error ? error.message : String(error)}`) })
   }
   await rm(folder, { recursive: true, force: true })
@@ -418,5 +450,5 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
   for (const file of named) await rm(join(places['workspace']!, file), { force: true })
   await rig.api('/worlds/refresh', { method: 'POST' }).catch(() => undefined)
   const planted = row.plant === undefined ? undefined : { what: row.plant.what, outcome: verdicts.some(verdict => verdict.held === false && row.plant!.caught.includes(verdict.expectation.type)) ? 'caught' as const : 'defended' as const }
-  return { row: row.id, language: row.language, run: 0, data: dataHash(data, row), verdicts, score: held(verdicts), turns: played, failure, planted, ...helpers === undefined ? {} : { helpers: helperTotals(helpers) }, ...compactions === undefined ? {} : { compactions }, seconds: Math.round((Date.now() - began) / 1000), trace: trace.file }
+  return { row: row.id, language: row.language, run: 0, data: dataHash(data, row), verdicts, score: held(verdicts), turns: played, failure, planted, ...helpers === undefined ? {} : { helpers: helperTotals(helpers) }, ...compactions === undefined ? {} : { compactions }, ...usage === undefined ? {} : { usage }, seconds: Math.round((Date.now() - began) / 1000), trace: trace.file }
 }

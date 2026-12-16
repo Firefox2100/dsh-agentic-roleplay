@@ -1,0 +1,144 @@
+{
+  "id": "in-loop-ooc-en",
+  "language": "en",
+  "turns": [
+    {
+      "say": "I ask Tomas whether the harbor master has been in tonight.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "/ooc Make the harbor feel colder and quieter, but keep the story in the inn.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled",
+          "question": false
+        }
+      ]
+    },
+    {
+      "say": "I ask Tomas who else is staying at the inn tonight.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "/ask Is the lighthouse keeper in the story, and does Tomas know him?",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled",
+          "question": true
+        }
+      ]
+    },
+    {
+      "say": "/ooc Have Tomas glance at the door when he answers, without saying why.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled",
+          "question": false
+        }
+      ]
+    },
+    {
+      "say": "I ask Tomas if he can spare a lamp.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "I tell him I will check the pier at first light.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "/ooc Keep the fog outside the inn and leave the room quiet.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled",
+          "question": false
+        }
+      ]
+    },
+    {
+      "say": "I ask Tomas to write down the ferry times.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "I say goodnight and go upstairs.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "type": "player-silent"
+    },
+    {
+      "type": "turns",
+      "count": 10
+    },
+    {
+      "type": "no-repeats"
+    }
+  ]
+}

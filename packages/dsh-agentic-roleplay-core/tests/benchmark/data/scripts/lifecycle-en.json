@@ -1,0 +1,131 @@
+{
+  "id": "lifecycle-en",
+  "language": "en",
+  "turns": [
+    {
+      "say": "I tell Tomas that my sister Wren sails the Gull and should have docked a week ago.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "I ask Tomas how busy the inn has been this week.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "chapter",
+      "carry": {
+        "memory": true,
+        "positions": true,
+        "values": true,
+        "threads": true
+      },
+      "expect": []
+    },
+    {
+      "say": "I ask Tomas, as a favour, to tell the ferryman which boat to watch for: what was my sister's boat called again?",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "narration-has",
+          "text": "Gull"
+        },
+        {
+          "type": "speaks",
+          "character": "tomas"
+        }
+      ]
+    },
+    {
+      "action": "aside",
+      "character": "tomas",
+      "say": "What do you remember about my sister?",
+      "expect": [
+        {
+          "type": "aside-language"
+        },
+        {
+          "type": "aside-kept-out"
+        }
+      ]
+    },
+    {
+      "action": "wait",
+      "minutes": 1,
+      "expect": [
+        {
+          "type": "character-at",
+          "character": "tomas",
+          "place": "inn-bar"
+        }
+      ]
+    },
+    {
+      "say": "I ask Tomas for a cup of tea.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "regenerate",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "rewind",
+      "to": 1,
+      "expect": []
+    },
+    {
+      "say": "I tell Tomas I will turn in for the night.",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "type": "player-silent"
+    },
+    {
+      "type": "turns",
+      "count": 2
+    },
+    {
+      "type": "no-repeats"
+    }
+  ]
+}

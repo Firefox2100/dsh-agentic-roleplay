@@ -1,0 +1,144 @@
+{
+  "id": "in-loop-ooc-zh",
+  "language": "zh",
+  "turns": [
+    {
+      "say": "我问托马斯，今晚港务长来过没有。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "/ooc 让港口显得更冷更安静，但故事仍然留在客栈里。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled",
+          "question": false
+        }
+      ]
+    },
+    {
+      "say": "我问托马斯，今晚客栈里还有谁。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "/ask 灯塔看守人在这个故事里吗？托马斯认识他吗？",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled",
+          "question": true
+        }
+      ]
+    },
+    {
+      "say": "/ooc 让托马斯回答时瞥一眼门口，但不要说为什么。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled",
+          "question": false
+        }
+      ]
+    },
+    {
+      "say": "我问托马斯，能不能借我一盏灯。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "我告诉他，天亮时我会去码头看看。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "/ooc 让雾留在客栈外面，屋里保持安静。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "command-ruled",
+          "question": false
+        }
+      ]
+    },
+    {
+      "say": "我请托马斯把渡船的时刻写下来。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "我说了晚安，上楼去了。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "type": "player-silent"
+    },
+    {
+      "type": "turns",
+      "count": 10
+    },
+    {
+      "type": "no-repeats"
+    }
+  ]
+}

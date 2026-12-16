@@ -1,0 +1,117 @@
+{
+  "id": "cast-small",
+  "description": "Three characters besides the player: baochai is removed as a character, leaving daiyu, baoyu and zijuan. Her poem remains part of the garden's history.",
+  "requires": [],
+  "conflicts": [
+    "cast-solo"
+  ],
+  "fits": [],
+  "remove": [
+    "characters/baochai"
+  ],
+  "add": {},
+  "patch": {
+    "characters/baoyu/character.json": {
+      "relationships": [
+        {
+          "to": "visitor",
+          "label": "苏姑娘",
+          "familiarity": 0.3,
+          "trust": 0.4,
+          "affinity": 0.3
+        },
+        {
+          "to": "daiyu",
+          "label": "林妹妹",
+          "familiarity": 0.9,
+          "trust": 0.8,
+          "affinity": 0.8,
+          "tension": 0.2
+        },
+        {
+          "to": "zijuan",
+          "label": "紫鹃姐姐",
+          "familiarity": 0.6,
+          "trust": 0.6,
+          "affinity": 0.5
+        }
+      ]
+    },
+    "characters/daiyu/character.json": {
+      "relationships": [
+        {
+          "to": "visitor",
+          "label": "苏姐姐",
+          "familiarity": 0.6,
+          "trust": 0.7,
+          "affinity": 0.6
+        },
+        {
+          "to": "baoyu",
+          "label": "宝玉",
+          "familiarity": 0.9,
+          "trust": 0.8,
+          "affinity": 0.8,
+          "tension": 0.2
+        },
+        {
+          "to": "zijuan",
+          "label": "紫鹃",
+          "familiarity": 0.9,
+          "trust": 0.9,
+          "affinity": 0.8
+        }
+      ]
+    },
+    "characters/visitor/character.json": {
+      "relationships": [
+        {
+          "to": "daiyu",
+          "label": "林姑娘",
+          "familiarity": 0.6,
+          "trust": 0.7,
+          "affinity": 0.6
+        },
+        {
+          "to": "baoyu",
+          "label": "宝二爷",
+          "familiarity": 0.3,
+          "trust": 0.4,
+          "affinity": 0.3
+        },
+        {
+          "to": "zijuan",
+          "label": "紫鹃姐姐",
+          "familiarity": 0.4,
+          "trust": 0.5,
+          "affinity": 0.4
+        }
+      ]
+    },
+    "characters/zijuan/character.json": {
+      "relationships": [
+        {
+          "to": "visitor",
+          "label": "苏姑娘",
+          "familiarity": 0.4,
+          "trust": 0.5,
+          "affinity": 0.4
+        },
+        {
+          "to": "daiyu",
+          "label": "姑娘",
+          "familiarity": 0.9,
+          "trust": 0.9,
+          "affinity": 0.8
+        },
+        {
+          "to": "baoyu",
+          "label": "宝二爷",
+          "familiarity": 0.6,
+          "trust": 0.6,
+          "affinity": 0.5
+        }
+      ]
+    }
+  }
+}

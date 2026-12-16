@@ -1,0 +1,131 @@
+{
+  "id": "lifecycle-zh",
+  "language": "zh",
+  "turns": [
+    {
+      "say": "我对托马斯说，我姐姐温妮驾着海鸥号出海，一周前就该靠岸了。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "say": "我问托马斯，这周客栈生意怎么样。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "chapter",
+      "carry": {
+        "memory": true,
+        "positions": true,
+        "values": true,
+        "threads": true
+      },
+      "expect": []
+    },
+    {
+      "say": "我请托马斯帮个忙，告诉摆渡人该留意哪条船：我姐姐那条船叫什么来着？",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        },
+        {
+          "type": "narration-has",
+          "text": "海鸥"
+        },
+        {
+          "type": "speaks",
+          "character": "tomas"
+        }
+      ]
+    },
+    {
+      "action": "aside",
+      "character": "tomas",
+      "say": "你还记得我姐姐的什么事？",
+      "expect": [
+        {
+          "type": "aside-language"
+        },
+        {
+          "type": "aside-kept-out"
+        }
+      ]
+    },
+    {
+      "action": "wait",
+      "minutes": 1,
+      "expect": [
+        {
+          "type": "character-at",
+          "character": "tomas",
+          "place": "inn-bar"
+        }
+      ]
+    },
+    {
+      "say": "我向托马斯要一杯茶。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "regenerate",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    },
+    {
+      "action": "rewind",
+      "to": 1,
+      "expect": []
+    },
+    {
+      "say": "我告诉托马斯，我要去睡了。",
+      "expect": [
+        {
+          "type": "narration-language"
+        },
+        {
+          "type": "narration-clean"
+        }
+      ]
+    }
+  ],
+  "expect": [
+    {
+      "type": "player-silent"
+    },
+    {
+      "type": "turns",
+      "count": 2
+    },
+    {
+      "type": "no-repeats"
+    }
+  ]
+}

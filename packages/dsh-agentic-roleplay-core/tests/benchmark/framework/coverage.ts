@@ -38,7 +38,7 @@ export function coverage(data: BenchData): Coverage {
     casts[theme] = [...new Set([...casts[theme] ?? [], tierOf(row.cast.npcs)])].sort((a, b) => CAST_TIERS.findIndex(tier => tier.id === a) - CAST_TIERS.findIndex(tier => tier.id === b))
   }
   const gaps: Gap[] = []
-  const excuse = (feature: Feature, themes: readonly string[]): string | undefined => data.excluded.find(entry => entry.features.includes(feature) && (entry.where === 'any' || themes.includes(entry.where)))?.reason
+  const excuse = (feature: Feature, themes: readonly string[]): string | undefined => data.excluded.find(entry => (entry.features ?? []).includes(feature) && (entry.where === 'any' || themes.includes(entry.where)))?.reason
   const allThemes = [...new Set(Object.values(data.worlds).map(world => world.meta.theme))].sort()
   for (const entry of features) {
     if (entry.rows.length === 0) { gaps.push({ what: entry.feature, missing: 'no row uses it', ...excuse(entry.feature, allThemes) === undefined ? {} : { excused: excuse(entry.feature, allThemes)! } }); continue }
@@ -48,7 +48,10 @@ export function coverage(data: BenchData): Coverage {
     if (entry.languages.length < LANGUAGES.length) gaps.push({ what: entry.feature, missing: `only in ${entry.languages.join(', ')}`, ...excuse(entry.feature, allThemes) === undefined ? {} : { excused: excuse(entry.feature, allThemes)! } })
   }
   for (const [theme, tiers] of Object.entries(casts)) {
-    for (const tier of CAST_TIERS) if (!tiers.includes(tier.id)) gaps.push({ what: `cast of ${theme}`, missing: `theme ${theme} has no ${tier.id} cast row` })
+    for (const tier of CAST_TIERS) if (!tiers.includes(tier.id)) {
+      const excused = data.excluded.find(entry => entry.where === theme && (entry.casts ?? []).includes(tier.id))?.reason
+      gaps.push({ what: `cast of ${theme}`, missing: `theme ${theme} has no ${tier.id} cast row`, ...excused === undefined ? {} : { excused } })
+    }
   }
   return { features, casts, gaps }
 }

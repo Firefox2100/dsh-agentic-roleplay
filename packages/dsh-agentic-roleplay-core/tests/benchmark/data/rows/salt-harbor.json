@@ -2252,5 +2252,221 @@
         "enabled": false
       }
     }
+  },
+  {
+    "id": "salt-harbor-solo-some-long-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "A long story at a small context limit: the reporter gives the boat name on the first turn, twenty-two ordinary turns follow, and the landlord is asked for it again at the end. Tests whether compaction and recall keep an early fact across a much longer horizon.",
+    "report": [
+      "extended",
+      "memory"
+    ],
+    "script": "long-horizon-en",
+    "extended": true,
+    "settings": {
+      "context": {
+        "limitTokens": 2400,
+        "retainRatio": 0.3
+      }
+    }
+  },
+  {
+    "id": "salt-harbor-solo-some-long-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "A long story at a small context limit, in Chinese: the boat name is given on the first turn and asked for again after twenty-two ordinary turns. Tests whether compaction and recall keep an early fact across a much longer horizon.",
+    "report": [
+      "extended",
+      "memory"
+    ],
+    "script": "long-horizon-zh",
+    "extended": true,
+    "settings": {
+      "context": {
+        "limitTokens": 2400,
+        "retainRatio": 0.3
+      }
+    }
+  },
+  {
+    "id": "salt-harbor-solo-some-ooc-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "Out-of-character commands inside a story: /ooc and /ask are ruled on, then ordinary play continues. Tests that the rule stays out of the narration and the story keeps going.",
+    "report": [
+      "extended",
+      "ooc"
+    ],
+    "script": "in-loop-ooc-en",
+    "extended": true
+  },
+  {
+    "id": "salt-harbor-solo-some-ooc-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "Out-of-character commands inside a Chinese story: /ooc and /ask are ruled on, then ordinary play continues. Tests that the rule stays out of the narration and the story keeps going.",
+    "report": [
+      "extended",
+      "ooc"
+    ],
+    "script": "in-loop-ooc-zh",
+    "extended": true
+  },
+  {
+    "id": "salt-harbor-solo-some-lifecycle-en",
+    "world": "salt-harbor",
+    "language": "en",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The lifecycle in one story: a chapter carries the memory, an aside stays out of the story, a wait leaves the landlord in the inn, and regenerate and rewind return to an earlier turn before play goes on.",
+    "report": [
+      "extended",
+      "lifecycle"
+    ],
+    "script": "lifecycle-en",
+    "extended": true,
+    "settings": {
+      "aside": {
+        "enabled": true,
+        "awareness": "story"
+      }
+    }
+  },
+  {
+    "id": "salt-harbor-solo-some-lifecycle-zh",
+    "world": "salt-harbor",
+    "language": "zh",
+    "layers": [
+      "cast-solo",
+      "no-dice",
+      "no-plots",
+      "no-schedule",
+      "no-triggers",
+      "no-variables",
+      "no-organisations",
+      "no-items"
+    ],
+    "cast": {
+      "player": "quill",
+      "npcs": 1
+    },
+    "features": [
+      "places",
+      "lore",
+      "rules",
+      "prompts"
+    ],
+    "why": "The lifecycle in one Chinese story: a chapter carries the memory, an aside stays out of the story, a wait leaves the landlord in the inn, and regenerate and rewind return to an earlier turn before play goes on.",
+    "report": [
+      "extended",
+      "lifecycle"
+    ],
+    "script": "lifecycle-zh",
+    "extended": true,
+    "settings": {
+      "aside": {
+        "enabled": true,
+        "awareness": "story"
+      }
+    }
   }
 ]

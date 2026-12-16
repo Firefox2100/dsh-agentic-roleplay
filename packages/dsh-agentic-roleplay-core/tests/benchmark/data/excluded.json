@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "where": "casting",
+    "casts": ["small", "ensemble"],
+    "reason": "Saltmarket Fair starts with one named character by design; the rest of the cast is made up during play through /recruit, so there is no starting small or ensemble cast."
+  },
+  {
+    "where": "assistant",
+    "casts": ["small", "ensemble"],
+    "reason": "Wren's Studio has one persona by design; the assistant theme measures file work, not a starting cast."
+  }
+]

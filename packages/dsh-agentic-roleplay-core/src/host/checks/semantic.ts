@@ -119,7 +119,10 @@ const MIN_QUOTE_CHARS = 10
 export function conflictProblem(value: Conflict, first: string, second: string, titles: readonly [string, string] = ['', '']): string | undefined {
   if (!value.conflict) return undefined
   const there = (text: string, quote: string): boolean => squashed(quote) !== '' && squashed(text).includes(squashed(quote))
-  const statement = (quote: string, title: string): boolean => squashed(quote).replace(/\s/gu, '').length >= MIN_QUOTE_CHARS && !squashed(title).includes(squashed(quote)) && !squashed(quote).includes(squashed(title) || '\u0000')
+  // A quote is a statement when it is long enough and not merely a part of the heading. A
+  // statement may of course begin with the title ("The lighthouse was built..."), so the
+  // quote containing the title is not a reason to refuse it.
+  const statement = (quote: string, title: string): boolean => squashed(quote).replace(/\s/gu, '').length >= MIN_QUOTE_CHARS && !squashed(title).includes(squashed(quote))
   if (!there(first, value.first_quote)) return 'first_quote must be a passage of the first entry, exactly as it is written there'
   if (!there(second, value.second_quote)) return 'second_quote must be a passage of the second entry, exactly as it is written there'
   if (!statement(value.first_quote, titles[0]) || !statement(value.second_quote, titles[1])) return 'each quote must be a statement of fact of its entry (at least a clause long), not a title or a heading'

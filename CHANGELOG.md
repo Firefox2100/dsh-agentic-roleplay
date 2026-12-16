@@ -7,6 +7,32 @@ Every version from 0.14.0 on was tagged when it was released. The tags of 0.1.0â
 publish history: each one points at the last commit that still carried the version when npm received it. 0.0.0-stage
 was published from a tree whose version was never committed, so it has no tag.
 
+## Unreleased
+
+### Added
+
+- Director's Note: a per-chat instruction the game master follows while narrating.
+- Memory cards: facts the record keeper writes about the player's character can be shown after a turn. They are on by
+  default; `memory.cards` turns them back to silent.
+- Players can review, edit and delete their own character's memories from the reference profile.
+- A default status strip shows the current turn, story time, place, carried items and variables when a world's interface
+  pack provides no HUD or dock of its own.
+- Text benchmarks for out-of-character behaviour and memory recall. The story-row benchmark can resume from progress
+  files and traces, reports token use and helper time, and has six opt-in extended rows for long horizons, in-loop OOC
+  and lifecycle paths.
+
+### Changed
+
+- Character prompts use the world's `speech.examples` as voice examples, and `context.briefSectionTokens` can cap each
+  optional section of a character's brief.
+- Verified against DSH `0.3.0-rc.2`; the verified release list now includes it.
+
+### Fixed
+
+- The lore-conflict check no longer rejects a valid quote that names the entry it comes from.
+- Helper logs handle nested zstd streams.
+- Benchmark failures preserve their partial results, and a failed row no longer hides the results of the rows before it.
+
 ## 0.18.0 â€” 2026-12-14
 
 ### Changed

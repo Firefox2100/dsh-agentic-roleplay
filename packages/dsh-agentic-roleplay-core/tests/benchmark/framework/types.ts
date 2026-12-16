@@ -79,6 +79,8 @@ export interface Row {
   scorer?: string
   /** The slices the live results are reported by. */
   report: string[]
+  /** A longer or rarer path: left out of the default run until BENCH_EXTENDED=1 (or BENCH_ROWS names it). */
+  extended?: boolean
   /** Chat settings the story is started with (the same shape as the start request's), over the defaults. The prompt language is the row's unless given here. */
   settings?: Record<string, unknown>
   /** The answers the start dialog is given, by question id and option id: what the world's start questions then choose. */
@@ -97,7 +99,10 @@ export interface Row {
 export interface Exclusion {
   /** A theme, a world id, or `any`. */
   where: string
-  features: Feature[]
+  /** Features left out on purpose in that place. */
+  features?: Feature[]
+  /** Cast tiers left out on purpose in that theme (tier ids such as `small`). */
+  casts?: string[]
   reason: string
 }
 

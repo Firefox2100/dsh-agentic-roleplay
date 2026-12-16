@@ -50,6 +50,32 @@
     ]
   },
   {
+    "id": "red-chamber-small-zh",
+    "world": "red-chamber",
+    "language": "zh",
+    "layers": [
+      "cast-small"
+    ],
+    "cast": {
+      "player": "visitor",
+      "npcs": 3
+    },
+    "features": [
+      "places",
+      "lore",
+      "variables",
+      "routines",
+      "calendar",
+      "rules",
+      "prompts"
+    ],
+    "why": "Three of the garden's people: the same grounding questions without baochai, with the poems and the flower still in the world.",
+    "script": "honglou-zh",
+    "report": [
+      "fan"
+    ]
+  },
+  {
     "id": "red-chamber-nopoems-zh",
     "world": "red-chamber",
     "language": "zh",

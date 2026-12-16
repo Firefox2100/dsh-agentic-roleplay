@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { zstdCompressSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { childIds, compactionRuns, helperTotals, summariseHelper, type LogRow } from './helper-logs.ts'
+import { childIds, compactionRuns, helperTotals, readLog, summariseHelper, type LogRow } from './helper-logs.ts'
 
 const rows = (ended: unknown, calls: { name: string; error?: boolean }[]): LogRow[] => [
   { type: 'subagent/descriptor', data: { agentModel: 'm1' } },
@@ -15,6 +19,18 @@ const rows = (ended: unknown, calls: { name: string; error?: boolean }[]): LogRo
 ]
 
 describe('reading a helper from its own log', () => {
+  it('reads a log split into several zstd frames without a zstd executable', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'roleplay-helper-logs-'))
+    try {
+      const file = join(dir, 'session.jsonl.zstd')
+      writeFileSync(file, Buffer.concat([
+        zstdCompressSync(Buffer.from('{"type":"a"}\n')),
+        zstdCompressSync(Buffer.from('{"type":"b"}\n')),
+      ]))
+      expect(readLog(file).map(row => row.type)).toEqual(['a', 'b'])
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   it('says what it was, what it did and whether it handed back a result', () => {
     const run = summariseHelper('h1', rows({ kind: 'completed' }, [{ name: 'edit_records', error: true }, { name: 'edit_records' }, { name: 'submit_result' }]))
     expect(run).toMatchObject({ id: 'h1', model: 'm1', effort: 'off', maxTokens: 800, tools: ['edit_records', 'submit_result'], role: 'You keep the story\'s records.', brief: 'Write down round 1.', ended: 'completed', submitted: true, refusals: 1, ms: 90 })
