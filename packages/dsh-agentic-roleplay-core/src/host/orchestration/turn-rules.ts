@@ -143,6 +143,23 @@ export function rollProblems(outcomes: readonly Outcome[], store: TurnStore, sta
   return problems
 }
 
+/**
+ * A move in a legal out-of-character command is carried out by that command, even when the character knows no way.
+ * The player has changed the story itself; the game master has already said it should happen. A local model was seen
+ * resending the same call until the turn was stopped (the same failure as `mendRolls`), so fill the flag in when the
+ * only obstacle is that the character knows no way. An unknown destination is still refused because `ignore_exits`
+ * cannot make a place known.
+ */
+export function mendOocMoves(outcomes: readonly Outcome[], store: TurnStore, state: Pick<TurnState, 'ooc'>): readonly Outcome[] {
+  if (state.ooc === undefined || state.ooc.question === true || state.ooc.ruling?.legal !== true) return outcomes
+  return outcomes.map((outcome) => {
+    if (outcome.moveTo === undefined || outcome.moveTo.ignoreExits === true || outcome.result === 'failed') return outcome
+    const checked = store.checkMove(outcome.character, outcome.moveTo)
+    if (checked.ok || !checked.problems.some(problem => problem.startsWith('there is no way from'))) return outcome
+    return { ...outcome, moveTo: { ...outcome.moveTo, ignoreExits: true } }
+  })
+}
+
 /** Why a character cannot go where the outcome sends it, if it cannot: the game master hears it before the round is recorded. */
 export function moveProblems(outcome: Outcome, store: TurnStore): string[] {
   if (outcome.moveTo === undefined) return []
@@ -152,12 +169,14 @@ export function moveProblems(outcome: Outcome, store: TurnStore): string[] {
   return checked.problems.map(problem => `${outcome.character}: cannot go to ${outcome.moveTo?.location}: ${problem}${problem.startsWith('there is no way from') ? `. ${wayOut(store, outcome.character)}` : ''}`)
 }
 
-/** What to do about a destination the map has no way to: go by the ways it has, or say that the story carries the character there regardless (found live: eleven variants of one refused move until the turn was stopped). */
+/** What to do about a destination the character knows no way to: go by the ways it knows, or say that the story carries the character there regardless (found live: eleven variants of one refused move until the turn was stopped). */
 function wayOut(store: TurnStore, characterKey: string): string {
   const character = store.story.characters.getBySourceId(characterKey)
   const from = character === undefined ? undefined : store.story.placements.get('character', character.id)?.locationId
-  const leads = from === undefined ? [] : [...new Set(store.story.locations.allExits().filter(exit => exit.fromId === from && exit.state === 'open').flatMap(exit => store.story.locations.get(exit.toId)?.name ?? []))]
-  return `${leads.length === 0 ? 'No open way leaves where it is' : `From where it is the open ways lead to: ${leads.join(', ')}`}. Send it to one of those first, or, when the story itself carries it there (a short cut the map does not list, a ride, a fall), set ignore_exits true on moves_to.`
+  const leads = from === undefined || character === undefined ? [] : [...new Set(store.story.locations.allExits()
+    .filter(exit => exit.fromId === from && exit.state === 'open' && store.story.knowledge.knows(character.id, 'location', exit.toId))
+    .flatMap(exit => store.story.locations.get(exit.toId)?.name ?? []))]
+  return `${leads.length === 0 ? 'It knows no open way from where it is' : `From where it is it knows open ways to: ${leads.join(', ')}`}. Send it along a way it knows first, or, when the story itself carries it there (a short cut the map does not list, a ride, a fall), set ignore_exits true on moves_to.`
 }
 
 /** Why what the outcomes do with things cannot be done, if it cannot: tried in order, each seeing what the one before did. */

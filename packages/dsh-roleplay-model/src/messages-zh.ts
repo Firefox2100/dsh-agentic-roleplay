@@ -319,6 +319,8 @@ const ZH: Readonly<Record<string, string>> = {
   'It is now {time}.': '现在是{time}。',
   'The story goes on.': '故事继续。',
   'This turn ended without an answer. Send it again, rephrase it, or take the story back one turn.': '这个回合没有得到回应。请重新发送、换个说法，或把故事回退一个回合。',
+  'The turn was stopped because it kept repeating a call that could not succeed. Try a different action, rephrase, or take the story back one turn.': '这个回合因为反复调用一个不可能成功的操作而中止。请换一个行动、重新措辞，或把故事回退一个回合。',
+  'Stop calling `{tool}`; it cannot succeed. Finish this turn now: do not repeat the refused call. Record what remains using the tools that still work, or say briefly what is left.': '不要再调用 `{tool}`，它不会成功。现在结束这个回合：不要重复被拒绝的调用。用仍然可用的工具记录还能记录的事，或者简要说明还剩什么。',
   'Of that background, only you and a small circle know these: do not tell anyone outside it just because they ask; tell it only if you choose to, for a reason that fits you: ': '以上背景中，下面这些只有你和一小圈人知道：不要只因为别人问就告诉圈子外的人；只有在你自己有符合你性格的理由、并且愿意时才说：',
   'Your first reply was sent back: {reason}. Answer again.': '你的第一次回答被退回了：{reason}。请重新回答。',
 }

@@ -66,6 +66,12 @@ describe('selectFoldRange', () => {
     expect(selectFoldRange({ events, nodes, retainTokens: 1 })).toBeNull()
   })
 
+  it('skips a prefix thinner than the minimum fold size', () => {
+    const { events, nodes } = conversation(6)
+    expect(selectFoldRange({ events, nodes, retainTokens: 1000, minTokens: 1300 })).toBeNull()
+    expect(selectFoldRange({ events, nodes, retainTokens: 1000, minTokens: 1200 })?.uptoTurn).toBe(3)
+  })
+
   it('works when the opening turn has no player message', () => {
     seq = 0
     const events: SessionEvent[] = [event('system/message'), event('turn/start', { turn: 1 }), event('assistant/message'), event('tool/result'), event('turn/end', { turn: 1 })]

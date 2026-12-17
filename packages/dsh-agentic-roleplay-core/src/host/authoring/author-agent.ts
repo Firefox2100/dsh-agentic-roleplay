@@ -1,11 +1,12 @@
 import { promptFor } from '../prompts/access.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ObjectJsonSchema, ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { characterKey, createTools, describeHolder, itemKey, lintWorld, locationKey, parseRecordsEdit, type LintFinding } from '@dsh-agentic-roleplay/state'
+import { characterKey, createTools, describeHolder, itemKey, lintWorld, locationKey, parseRecordsEdit, type LintFinding, type RecordsEdit, type Session } from '@dsh-agentic-roleplay/state'
 import { zoneOf } from '../clock/story-clock.ts'
 import { estimateAnswer } from '../agents/budget.ts'
 import { childModel, childSampling, childTrace, runChild } from '../agents/child.ts'
 import type { Author, ConsolidateJob, ConsolidateReport, CreateJob, CreateReport, TurnStore } from '../orchestration/boundaries.ts'
+import { observeSurroundings } from '../orchestration/observation.ts'
 
 /** How many calls of the tools of other plugins the author may make on top of its own budget. */
 const EXTERNAL_CALLS = 10
@@ -42,6 +43,22 @@ export function placedWhereThePlayerIs(args: Record<string, unknown>, store: Pic
   return { ...args, characters }
 }
 
+/**
+ * A character an authoring edit moves or places takes in where it now stands: the place, the ways out of it,
+ * and what is visible there. Without this, a character moved by a world edit in the middle of a turn can be
+ * asked to travel over ways it has never seen.
+ */
+export function observeEditedCharacters(store: { story: Pick<Session, 'placements' | 'locations' | 'items' | 'knowledge' | 'characters'> }, edit: Pick<RecordsEdit, 'characters' | 'moves'>, turn: number): void {
+  const keys = new Set([
+    ...(edit.moves ?? []).map(move => move.character),
+    ...(edit.characters ?? []).map(character => character.key),
+  ])
+  for (const key of keys) {
+    const character = store.story.characters.getBySourceId(key)
+    if (character !== undefined) observeSurroundings(store.story, character.id, turn)
+  }
+}
+
 function authorTools(job: { chat: string; store: TurnStore; turn: number }, work: Work, mode: 'create' | 'consolidate', limits: { perTurn: number }): ToolDefinition[] {
   const link = { session: job.store.story, turn: job.turn, policy: job.store.settings().memory, queryVector: job.store.queryVector, timeZone: zoneOf(job.store.settings().clock) }
   const keys = job.store.story.characters.list().map(characterKey)
@@ -70,6 +87,7 @@ function authorTools(job: { chat: string; store: TurnStore; turn: number }, work
           const again = madeAgain(args as Record<string, unknown>, work)
           if (again.length > 0) throw new Error(`${again.join(', ')} ${again.length === 1 ? 'is' : 'are'} already made in this run: do not make ${again.length === 1 ? 'it' : 'them'} again. A later edit_world call leaves ${again.length === 1 ? 'it' : 'them'} out and only adds what is still missing (relationships, ways, moves); when nothing is missing, call submit_result with outcome created.`)
           const result = await tool.execute(placedWhereThePlayerIs(args as Record<string, unknown>, job.store), exec) as { character_keys?: string[]; place_keys?: string[]; item_keys?: string[]; variable_keys?: string[]; trigger_keys?: string[] }
+          observeEditedCharacters(job.store, edit, job.turn)
           for (const key of result.character_keys ?? []) work.created.push({ kind: 'character', key })
           for (const key of result.place_keys ?? []) work.created.push({ kind: 'place', key })
           for (const key of result.item_keys ?? []) work.created.push({ kind: 'item', key })

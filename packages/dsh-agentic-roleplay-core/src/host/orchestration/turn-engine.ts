@@ -21,7 +21,7 @@ import { unknownNames, unknownProblem } from './situation-check.ts'
 import { hiddenFrom } from '../decisions/extras.ts'
 import { foldSpeakerLabels, repeatsEarlier } from './turn-text.ts'
 import type { Attempt, RawSegment, TurnState } from './turn-state.ts'
-import { ROLL_FIRST, checkOutcomes, explainPhase, judgeDue, mendRolls, oocBlock, previewDue, rollDue } from './turn-rules.ts'
+import { ROLL_FIRST, checkOutcomes, explainPhase, judgeDue, mendOocMoves, mendRolls, oocBlock, previewDue, rollDue } from './turn-rules.ts'
 import { ReflectionRefusedError } from '../sessions/errors.ts'
 import type { RunRecall } from '../../shared/activity.ts'
 import type { RecallPreview, RecallPreviewCharacter, RecallPreviewRequest } from '../../shared/recall-preview.ts'
@@ -400,7 +400,7 @@ export class TurnEngine {
 
   /**
    * What an out-of-character command decrees, as one round of its own: outcomes for any characters, asked or not, each checked like any other
-   * (moves over open ways unless the game master says the story carries them, things that exist and can be reached, what is tracked), applied and recorded.
+   * (moves over open ways unless the game master says the story carries them — a legal out-of-character command carries its own move when the character knows no way — things that exist and can be reached, what is tracked), applied and recorded.
    * What a character is decreed to do is recorded as forced: it is what happened to it, not what it chose.
    * @throws {Error} when the command was not ruled legal, the limit of rounds is reached, or an outcome is not acceptable.
    */
@@ -412,7 +412,8 @@ export class TurnEngine {
     if (state.rounds >= limit) throw new Error(`${state.rounds} round${state.rounds === 1 ? '' : 's'} were already decreed for this command, which is the most this chat allows: deliver the output with narrate`)
     state.cast = store.cast()
     if (outcomes.length === 0) throw new Error('decree at least one outcome')
-    checkOutcomes({ reports: [], failures: [] }, outcomes, store, undefined, state.cast, state)
+    const decreed = mendOocMoves(outcomes, store, state)
+    checkOutcomes({ reports: [], failures: [] }, decreed, store, undefined, state.cast, state)
     if (elapsedSeconds !== undefined) state.elapsed = this.elapsedChecked(owner, elapsedSeconds)
     state.situation = `By the player's out-of-character command (${state.ooc?.request ?? ''}), the game master decreed:`
     state.recalled.clear()
@@ -421,7 +422,7 @@ export class TurnEngine {
       const member = state.cast.find(candidate => candidate.key === outcome.character)
       return member === undefined ? [] : [{ character: member.key, name: member.character.name, intent: outcome.summary, commitment: 'high', ...(member.character.control === 'player' ? {} : { forced: true as const }) }]
     })
-    state.first = { reports, failures: [], outcomes: [...outcomes] }
+    state.first = { reports, failures: [], outcomes: [...decreed] }
     return recordRound(this.storeOf(owner), owner, state, round => this.fire(owner, round))
   }
 

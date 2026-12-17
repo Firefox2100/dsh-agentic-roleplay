@@ -32,6 +32,17 @@ was published from a tree whose version was never committed, so it has no tag.
 - The lore-conflict check no longer rejects a valid quote that names the entry it comes from.
 - Helper logs handle nested zstd streams.
 - Benchmark failures preserve their partial results, and a failed row no longer hides the results of the rows before it.
+- Characters moved by a world-authoring edit take in the place they arrive at, so they know its ways out. A refused
+  move names only open ways to places the character knows.
+- A legal out-of-character command that moves a character over a way it does not know now carries the move itself
+  (the missing `ignore_exits` is filled in), so a local model that keeps omitting the flag no longer ends the turn
+  without an answer.
+- A character travelling to a known place routes over the open ways between known places, so a game master no longer
+  has to work out each hop or the character's per-exit knowledge.
+- An agent that keeps repeating a refused call is steered once to finish the turn, then stopped as a hook rather than
+  as a player action; the stopped-turn note says it was the repeat guard.
+- A compaction window too small to yield a shorter summary is skipped, and DSH's refusal to fold a summary that is
+  not smaller no longer fails the turn.
 
 ## 0.18.0 — 2026-12-14
 

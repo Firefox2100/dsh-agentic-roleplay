@@ -57,7 +57,7 @@ A reflection starts by itself when `reflection.everyTurns` turns have passed sin
 
 Character relationships are directional profiles. No outgoing profile means the other character is a stranger. Meeting someone creates an acquaintance edge when appropriate.
 
-Knowledge of locations, items, exits and lore is an explicit closed-world graph. No edge means unknown. A knowledge edge identifies an entity; it does not reveal its current location, owner, contents or condition. Navigation intended by a character uses only its known map.
+Knowledge of locations, items, exits and lore is an explicit closed-world graph. No edge means unknown. A knowledge edge identifies an entity; it does not reveal its current location, owner, contents or condition. Navigation intended by a character stays on its known map: it may travel only to a place it knows and through places it knows, while the engine works out the open ways between them, so the individual exits do not have to be known one by one.
 
 Relationships and knowledge answer different questions. A relationship describes how one person regards another. Entity knowledge says that the person can identify something at all. Perceptions and beliefs then hold what the person has experienced or concluded about it.
 

@@ -14,7 +14,7 @@ prompt. This page lists both, so a world author or a maintainer knows what can b
 |---|---|
 | Output | Every utterance a character gave appears exactly once in the narration, none is invented, and they come in the order of their rounds. The third failed attempt is corrected by code and marked repaired. |
 | Language | Narration and a character's answer written in the other script than the chat's language, and lowercase English words left in Chinese text, are refused with the language named. Only English and Chinese are told apart; very short texts pass. |
-| Knowledge | A character is shown only what it knows: a missing edge means it does not know the entity. Intended movement goes only through known destinations and known directed exits. |
+| Knowledge | A character is shown only what it knows: a missing edge means it does not know the entity. Intended movement goes only to known destinations and through known places; the engine routes over the open ways between them. |
 | Movement | Locked and blocked exits refuse a move and name the blocking exit. Only the story's own decree (`ignore_exits`) goes through them. |
 | Things | A thing must be reachable (not hidden, closed or locked), a key must be in hand, a wearable fits its own slot and the slot's capacity, and a container cannot hold itself. |
 | Dice | The code rolls and reads the band; the game master never interprets a number. When the judgement flags an attempt as uncertain and the agent has dice, activation is refused until a roll exists, and an outcome for a rolled character must cite that roll. |

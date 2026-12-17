@@ -60,7 +60,13 @@ export function planMove(context: MoveContext, characterId: number, move: Move):
   return { ok: true, plan: { from, to: move.to, via: way.map(exit => exit.toId), ...(times.every(time => time !== undefined) ? { travelSeconds: times.reduce<number>((sum, time) => sum + time!, 0) } : {}) } }
 }
 
-/** Plan only through places and directed ways this character knows; forced movement remains the authoritative planner's job. */
+/**
+ * Plan a route the character can take to a place it knows. The route itself is geography: the
+ * engine walks open exits rather than making the game master work out each hop. Only places the
+ * character knows may be entered; a character that knows the destination but not the way there
+ * is not sent through a place it has never heard of. Forced movement remains the authoritative
+ * planner's job.
+ */
 export function planKnownMove(context: KnownMoveContext, characterId: number, move: Move): ReturnType<typeof planMove> {
   // a character in no place yet is being placed, not travelling: there is nothing it could know the way from
   const placed = context.placements.get('character', characterId) !== undefined
@@ -68,7 +74,7 @@ export function planKnownMove(context: KnownMoveContext, characterId: number, mo
   if (move.ignoreExits === true) return planMove(context, characterId, move)
   return planMove({
     placements: context.placements,
-    locations: { get: id => context.locations.get(id), allExits: () => context.locations.allExits().filter(exit => context.knowledge.knows(characterId, 'exit', exit.id)) },
+    locations: { get: id => context.locations.get(id), allExits: () => context.locations.allExits().filter(exit => context.knowledge.knows(characterId, 'location', exit.toId)) },
   }, characterId, move)
 }
 

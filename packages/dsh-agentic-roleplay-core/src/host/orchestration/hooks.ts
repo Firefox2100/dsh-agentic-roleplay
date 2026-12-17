@@ -197,7 +197,12 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     // A turn that ends with nothing delivered (the loop guard stopped the game master, the model failed, the person stopped it) leaves the player's message unanswered: say so, so that it is not silence.
     if (store !== undefined && event.data.reason.kind !== 'completed' && !turn.some(entry => entry.type === 'tool/result' && JSON.stringify(entry.data).includes('<roleplay-output>'))) {
       const tr = translator(languageOf(store.settings().prompts.language))
-      store.addNote('stopped', start.data.turn, [tr('This turn ended without an answer. Send it again, rephrase it, or take the story back one turn.')])
+      const cause = event.data.reason.kind === 'aborted' ? event.data.reason.reason : undefined
+      const guarded = cause?.kind === 'hook' && cause.reason === 'repeat-guard'
+      const stopped = guarded
+        ? tr('The turn was stopped because it kept repeating a call that could not succeed. Try a different action, rephrase, or take the story back one turn.')
+        : tr('This turn ended without an answer. Send it again, rephrase it, or take the story back one turn.')
+      store.addNote('stopped', start.data.turn, [stopped])
     }
     store?.recordUsage?.(start.data.turn, tokensOf(turn), Math.max(0, event.time - start.time))
     try { store?.recordTrace?.(start.data.turn, { ...masterTrace(turn), endedAt: event.time }) } catch (error) { ctx.logger.warn(`roleplay: the trace of turn ${start.data.turn} could not be kept: ${error instanceof Error ? error.message : String(error)}`) }

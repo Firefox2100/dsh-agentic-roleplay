@@ -1638,7 +1638,7 @@ describe('a turn with the real agent loop', () => {
         const agent = await chat(`session-${id}`, adapter)
         agent.followup(say('I open the vault door.'))
         await agent.whenIdle()
-        await vi.waitFor(() => { expect((session.metadata.getValue('notes') as { kind: string; lines: string[] }[]).find(note => note.kind === 'stopped')?.lines[0]).toContain('without an answer') }, { timeout: 5000 })
+        await vi.waitFor(() => { expect((session.metadata.getValue('notes') as { kind: string; lines: string[] }[]).find(note => note.kind === 'stopped')?.lines[0]).toContain('kept repeating a call that could not succeed') }, { timeout: 5000 })
         expect(session.metadata.get().turns).toBe(0)
       })
 

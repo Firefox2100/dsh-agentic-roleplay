@@ -14,7 +14,7 @@ import { liveSettings } from '../sessions/settings.ts'
 import { composeSummary, foldSummaries, type Chronicler } from './chronicle.ts'
 import { promptFor } from '../prompts/access.ts'
 import { childChronicler } from './chronicler.ts'
-import { selectFoldRange } from './range.ts'
+import { MIN_FOLD_TOKENS, selectFoldRange } from './range.ts'
 
 /** What the next summary has to cover; set by the engine just before it asks DSH to fold a range. */
 interface Fold {
@@ -60,6 +60,7 @@ export class RoleplayCompaction extends BasicCompactionEngine {
   static override inject = [...BasicCompactionEngine.inject, 'roleplayState', 'roleplayRoot', 'subagents']
 
   private readonly folds = new Map<SessionId, Fold>()
+  private readonly thinFolds = new Set<SessionId>()
 
   constructor(ctx: Context, config: ConstructorParameters<typeof BasicCompactionEngine>[1] = {}) {
     super(ctx, config)
@@ -78,11 +79,21 @@ export class RoleplayCompaction extends BasicCompactionEngine {
     const limit = await this.limitOf(agent, context, signal)
     if (trigger === 'pressure' && measurement.totalTokens < limit) return null
     const events = agent.session.snapshotEvents()
-    const range = selectFoldRange({ events, nodes: measurement.nodes, retainTokens: Math.round(limit * context.retainRatio) })
+    const range = selectFoldRange({ events, nodes: measurement.nodes, retainTokens: Math.round(limit * context.retainRatio), minTokens: MIN_FOLD_TOKENS })
     if (range === null) return null
     this.folds.set(agent.session.id, { uptoTurn: range.uptoTurn, folder, id })
     try {
       return await this.compactRegion(range.start, range.end, agent, signal)
+    } catch (error) {
+      // DSH refuses a summary that is not smaller than the messages it replaces. On a very small
+      // fold that is a lost summary call, not a reason to fail the turn; the next window can grow.
+      const message = error instanceof Error ? error.message : String(error)
+      if (!message.includes('summary is not smaller than the shadowed content')) throw error
+      if (!this.thinFolds.has(agent.session.id)) {
+        this.thinFolds.add(agent.session.id)
+        this.ctx.logger.warn(`roleplay: a compaction window was too small to fold; keeping the conversation whole this time: ${message}`)
+      }
+      return null
     } finally {
       this.folds.delete(agent.session.id)
     }

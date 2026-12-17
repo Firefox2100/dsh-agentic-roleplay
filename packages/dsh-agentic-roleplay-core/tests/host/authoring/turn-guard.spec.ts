@@ -121,7 +121,7 @@ describe('a call made again and again', () => {
 
   it('is refused for the rest of the turn once it failed six times in a row, whatever the arguments (a model walking through ids that do not exist)', async () => {
     const { call, result, step } = installed('en')
-    const { agent, cancelled } = agentOf([])
+    const { agent, cancelled, steered } = agentOf([])
     for (let id = 132; id < 138; id += 1) {
       expect((await call(agent, 'card_read', { piece: `entry:${id}` })).kind).toBe('allow')
       result(agent, 'card_read', true)
@@ -134,7 +134,10 @@ describe('a call made again and again', () => {
     for (let n = 0; n < 4; n += 1) await call(agent, 'card_read', { piece: `entry:${200 + n}` })
     expect(cancelled).toEqual([])
     await call(agent, 'card_read', { piece: 'entry:999' })
-    expect(cancelled).toEqual([{ kind: 'user' }])
+    expect(steered).toHaveLength(1)
+    expect(cancelled).toEqual([])
+    await call(agent, 'card_read', { piece: 'entry:1000' })
+    expect(cancelled).toEqual([{ kind: 'hook', reason: 'repeat-guard' }])
     await step(agent, 1)
     expect((await call(agent, 'card_read', { piece: 'entry:1' })).kind).toBe('allow')
   })
@@ -150,14 +153,17 @@ describe('a call made again and again', () => {
     expect((await call(agent, 'card_read', { piece: 'entry:1000' })).kind).toBe('allow')
   })
 
-  it('ends the turn when the assistant goes on after being refused five times', async () => {
-    const { agent, cancelled } = agentOf([])
+  it('steers, then ends the turn when the assistant goes on after being refused five times', async () => {
+    const { agent, cancelled, steered } = agentOf([])
     const { call } = installed('en')
     for (let n = 1; n <= 3 + 5; n += 1) await call(agent, 'create_world_element', { key: 'rv' })
     expect(cancelled).toEqual([])
     const refused = await call(agent, 'create_world_element', { key: 'rv' })
     expect(refused.kind).toBe('deny')
-    expect(cancelled).toEqual([{ kind: 'user' }])
+    expect(steered).toHaveLength(1)
+    expect(cancelled).toEqual([])
+    await call(agent, 'create_world_element', { key: 'rv' })
+    expect(cancelled).toEqual([{ kind: 'hook', reason: 'repeat-guard' }])
   })
 
   it('is left alone in a chat that is not an authoring chat, and in a helper', async () => {

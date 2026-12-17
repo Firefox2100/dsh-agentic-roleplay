@@ -110,16 +110,26 @@ describe('moving', () => {
     expect(store.planKnownMove(drifter.id, { to: place('bar').id })).toMatchObject({ ok: true })
   })
 
-  it('plans a character\'s intended route only over places and directed exits it knows', () => {
+  it('plans a character\'s route to a place it knows over whatever open ways connect them', () => {
     const alice = idOf('alice')
     const bar = place('bar')
-    const street = place('street')
     expect(store.planKnownMove(alice, { to: bar.id })).toEqual({ ok: false, problems: [`the character does not know place ${bar.id}`] })
     store.knowledge.learn(alice, 'location', bar.id, 2)
-    expect(store.planKnownMove(alice, { to: bar.id })).toEqual({ ok: false, problems: ['there is no way from Main Street to The Bar'] })
-    store.knowledge.learn(alice, 'exit', store.locations.getExit(street.id, bar.id)!.id, 2)
     expect(store.planKnownMove(alice, { to: bar.id })).toMatchObject({ ok: true, plan: { via: [bar.id] } })
     expect(store.planKnownMove(alice, { to: place('quarry').id, ignoreExits: true })).toMatchObject({ ok: true })
+  })
+
+  it('walks a multi-hop route through known places without knowing each exit', () => {
+    const alice = idOf('alice')
+    store.edit({ turn: 1, places: [
+      { key: 'lane', name: 'Lane', parent: 'town', exits: [{ to: 'street' }, { to: 'garret' }] },
+      { key: 'garret', name: 'Garret', parent: 'town' },
+    ] })
+    const lane = place('lane')
+    const garret = place('garret')
+    store.knowledge.learn(alice, 'location', lane.id, 2)
+    store.knowledge.learn(alice, 'location', garret.id, 2)
+    expect(store.planKnownMove(alice, { to: garret.id })).toMatchObject({ ok: true, plan: { via: [lane.id, garret.id] } })
   })
 
   it('refuses a way that is locked, saying where and why, and one that does not exist', () => {

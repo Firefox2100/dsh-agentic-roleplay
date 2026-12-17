@@ -51,7 +51,7 @@ export function describe(character: Character, tr: Translate): string {
     character.pronouns === undefined ? undefined : tr('pronouns: {value}', { value: character.pronouns }),
   ].filter(fact => fact !== undefined)
   if (facts.length > 0) lines.push(facts.join(tr('; ')) + tr('.'))
-  const examples = character.speech.examples.map(example => example.trim()).filter(example => example !== '')
+  const examples = (character.speech.examples ?? []).map(example => example.trim()).filter(example => example !== '')
   const voice = [character.speech.style.trim(), ...examples.map(example => `- ${example}`)].filter(text => text !== '').join('\n')
   for (const [label, text] of [
     ['Summary', character.summary], ['Personality', character.personality],

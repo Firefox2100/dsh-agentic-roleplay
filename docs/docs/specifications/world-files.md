@@ -119,7 +119,7 @@ An optional object on the character records the non-character entities it knows 
 | `exits` | list of objects | `[]` | Directed routes it knows, each `{ "from": "<place id>", "to": "<place id>" }`. The matching authored exit must exist. Visible exits at its starting place are learned automatically. |
 | `lore` | list of strings | `[]` | Lore ids the character knows. Only these canonical entries are available to that character's lore lookup. |
 
-Knowledge is not transitively expanded: knowing a place does not reveal its exits or contents, and knowing an item does not reveal where it is. Relationships remain the corresponding character-to-character knowledge edges.
+Knowledge is not transitively expanded: knowing a place does not reveal its exits or contents, and knowing an item does not reveal where it is. Travel to a known place may pass through open ways between known places whose individual exits the character has not observed. Relationships remain the corresponding character-to-character knowledge edges.
 
 ## `factions/<folder>/faction.json`
 
