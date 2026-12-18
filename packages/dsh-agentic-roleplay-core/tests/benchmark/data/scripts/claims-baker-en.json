@@ -77,12 +77,12 @@
     },
     {
       "type": "claim-recorded",
-      "text": "mud",
+      "text": ["mud", "boot", "clay"],
       "by": "holmes"
     },
     {
       "type": "claim-linked",
-      "text": "mud"
+      "text": ["mud", "boot", "clay"]
     }
   ]
 }

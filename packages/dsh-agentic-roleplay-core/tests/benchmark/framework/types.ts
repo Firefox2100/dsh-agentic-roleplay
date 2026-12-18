@@ -159,16 +159,16 @@ export type Expectation =
   | { type: 'character-doing'; character: string; text: string; not?: true }
   /** The player's character is given no words of its own. */
   | { type: 'player-silent' }
-  /** The records hold a claim (something a person asserts that the events do not settle) whose text has these words in it, by the named character when given. */
-  | { type: 'claim-recorded'; text: string; by?: string }
-  /** No claim of the records has these words: what is only a fact of the story is an event, never a claim. */
-  | { type: 'claim-absent'; text: string }
-  /** The claim with these words stands so in the record's view, derived from the events linked to it (`true`, `false`, `likely`, `unlikely`, `open`, `disputed`, `unresolved` or `mixed`). */
-  | { type: 'claim-standing'; text: string; standing: string }
-  /** The claim with these words is `proposed` (a model's suggestion) or `confirmed` (settled by a person or by the game master). */
-  | { type: 'claim-status'; text: string; status: 'proposed' | 'confirmed' }
-  /** The claim with these words has at least one event linked to it as evidence: the record keeper links what later happens to the claims there are. */
-  | { type: 'claim-linked'; text: string }
+  /** The records hold a claim (something a person asserts that the events do not settle) whose text has these words in it, by the named character when given. `text` may be a list: the record keeper words a claim in its own way, so any one of the words is enough. */
+  | { type: 'claim-recorded'; text: string | string[]; by?: string }
+  /** No claim of the records has these words (any one of them, when `text` is a list): what is only a fact of the story is an event, never a claim. */
+  | { type: 'claim-absent'; text: string | string[] }
+  /** The claim with these words (any one of them, when `text` is a list) stands so in the record's view, derived from the events linked to it (`true`, `false`, `likely`, `unlikely`, `open`, `disputed`, `unresolved` or `mixed`). */
+  | { type: 'claim-standing'; text: string | string[]; standing: string }
+  /** The claim with these words (any one of them, when `text` is a list) is `proposed` (a model's suggestion) or `confirmed` (settled by a person or by the game master). */
+  | { type: 'claim-status'; text: string | string[]; status: 'proposed' | 'confirmed' }
+  /** The claim with these words (any one of them, when `text` is a list) has at least one event linked to it as evidence: the record keeper links what later happens to the claims there are. */
+  | { type: 'claim-linked'; text: string | string[] }
   /** The story has at least this many turns. */
   | { type: 'turns'; count: number }
   /** The character is in the story, and placed when the world has places. */

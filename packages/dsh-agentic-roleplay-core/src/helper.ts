@@ -8,6 +8,7 @@ import { sessionFolder } from '@dsh-agentic-roleplay/state'
 import { helpers } from './host/agents/child.ts'
 import { workspaceOf } from './host/workspace/folders.ts'
 import { registerFoldersJail } from './host/workspace/jail.ts'
+import { grantStoryWritables } from './host/workspace/grants.ts'
 import { storyRoots } from './host/workspace/service.ts'
 
 export const name = '@dsh-agentic-roleplay/core/helper'
@@ -38,6 +39,8 @@ export function apply(ctx: Context): void {
   })
   ctx.on('agent/created', ({ agent }) => {
     helpers.get(agent.session.id)?.setup(agent)
+    // A helper writes the story's files as well, and its own DSH session needs the same permission for the story's folders as the game master's.
+    void grantStoryWritables(ctx, agent).catch((error: unknown) => { ctx.logger.warn(`roleplay: DSH's sandbox was not told the story's writable folders for ${agent.id}: ${error instanceof Error ? error.message : String(error)}`) })
   })
   // a helper runs on the story's model, which a model that cannot share memory with it (a picture just made) is unloaded for first
   ctx.on('agent/pre-step', async (payload, next) => {

@@ -79,6 +79,45 @@ describe('rolling and narrating in one call', () => {
   })
 })
 
+describe('showing the preview in the judgement itself', () => {
+  const judgeTool = () => createTools({ engine, boundaries: defaultBoundaries, stores: chat => (chat === 'session-1' ? store : undefined), turnOf: () => 1, delivered: delivered as never }).find(tool => tool.name === 'judge_action')!
+  const judgeWith = async (args: Record<string, unknown>, enabled = true) => {
+    const settings = store.settings()
+    store.settings = () => ({ ...settings, preview: { enabled } })
+    const judge = judgeTool()
+    engine.expectJudgement({ chat: 'session-1', turn: 1 })
+    const value = await judge.execute({ rule_check: 'no rules listed', allowed: true, uncertain: false, reason: 'Arthur tries the lock', ...args } as never, { agent: { session: { id: 'session-1' } } as never, signal: new AbortController().signal } as never)
+    const rendered = (judge.output as { render: (args: unknown, value: unknown) => { text: string }[] }).render({}, value)[0]!.text
+    return { value, rendered }
+  }
+
+  it('records the preview given with an allowed judgement and no longer asks for preview_scene', async () => {
+    const { value, rendered } = await judgeWith({ preview: 'The hall is dark and quiet.' })
+    expect(value).toMatchObject({ allowed: true, previewed: true })
+    expect(engine.missing({ chat: 'session-1', turn: 1 })).not.toMatch(/preview_scene/)
+    expect(rendered).toContain('The preview is shown')
+    expect(rendered).not.toContain('preview_scene')
+  })
+
+  it('leaves an uncertain judgement to the preview after the dice', async () => {
+    const uncertain = await judgeWith({ uncertain: true, preview: 'The hall is dark and quiet.' })
+    expect(uncertain.value).not.toMatchObject({ previewed: true })
+    expect(uncertain.rendered).toContain('call preview_scene')
+  })
+
+  it('shows no preview for a refused judgement', async () => {
+    const refused = await judgeWith({ allowed: false, preview: 'The hall is dark and quiet.' })
+    expect(refused.value).not.toMatchObject({ previewed: true })
+    expect(refused.rendered).not.toContain('The preview is shown')
+  })
+
+  it('shows nothing when the chat has the preview switched off', async () => {
+    const { value, rendered } = await judgeWith({ preview: 'The hall is dark and quiet.' }, false)
+    expect(value).not.toMatchObject({ previewed: true })
+    expect(rendered).not.toContain('The preview is shown')
+  })
+})
+
 describe('telling the game master about the quick path', () => {
   const judged = async (enabled: boolean) => {
     const settings = store.settings()

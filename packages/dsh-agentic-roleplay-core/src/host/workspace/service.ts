@@ -17,6 +17,8 @@ export interface FoldersDeps {
   root(): string
   /** The folder of a story's files; refuses an id that names no story. */
   sessionFolder(id: string): string
+  /** Told after the folders changed, so that what the live chats were granted follows them. */
+  changed?(id: string): Promise<void>
 }
 
 /** The folders of one story, for the page that shows and changes them. */
@@ -33,6 +35,7 @@ export class StoryFoldersService {
   async set(id: string, folders: readonly StoryFolder[]): Promise<FoldersStatus> {
     const folder = this.deps.sessionFolder(id)
     await writeFolders(folder, folders, this.deps.root())
+    await this.deps.changed?.(id)
     return await this.status(id)
   }
 }

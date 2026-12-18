@@ -126,6 +126,11 @@ export interface ChildSampling extends Partial<Record<SharedSamplingKey, number>
   toolChoice?: 'auto' | 'required'
   /** The most tokens one request may produce; used when the task sets none of its own. */
   maxTokens?: number
+  /**
+   * The chat's ceiling for this kind of helper, kept only when {@link maxTokens} came from an estimate of the answer:
+   * a helper that thinks is let use all of it, for its thinking is taken from the same limit as its answer.
+   */
+  ceiling?: number
   /** Further top-level fields of the request body, for what an endpoint accepts beyond the OpenAI API (the constrained reply of a structured child is one). */
   body?: Record<string, unknown>
   /** Where the request stands when the model is busy: what the player waits for in the turn (the characters, a thing made up on the spot) goes first, the records and the suggestions after. */
@@ -140,7 +145,7 @@ export type ChildKind = 'characters' | 'suggestions' | 'authoring' | 'records'
  */
 export function childSampling(settings: { sampling: Record<ChildKind, number> & Record<SharedSamplingKey, number> & { tools: 'auto' | 'required'; maxTokens: number; shortMaxTokens: number; headroom: number } }, kind: ChildKind, estimate?: number, priority?: ChildSampling['priority']): ChildSampling {
   const ceiling = kind === 'characters' || kind === 'suggestions' ? settings.sampling.shortMaxTokens : settings.sampling.maxTokens
-  return { temperature: settings.sampling[kind], ...(kind === 'characters' ? sharedSamplingOf(settings.sampling) : {}), toolChoice: settings.sampling.tools, maxTokens: estimate === undefined ? ceiling : Math.min(ceiling, outputBudget(estimate, settings.sampling.headroom)), priority: priority ?? (kind === 'characters' || kind === 'authoring' ? 'foreground' : 'background') }
+  return { temperature: settings.sampling[kind], ...(kind === 'characters' ? sharedSamplingOf(settings.sampling) : {}), toolChoice: settings.sampling.tools, maxTokens: estimate === undefined ? ceiling : Math.min(ceiling, outputBudget(estimate, settings.sampling.headroom)), ...(estimate === undefined ? {} : { ceiling }), priority: priority ?? (kind === 'characters' || kind === 'authoring' ? 'foreground' : 'background') }
 }
 
 const briefOf = (prompt: string): { brief?: BriefSection[] } => { const brief = briefSections(prompt); return brief.length > 1 ? { brief } : {} }
@@ -269,6 +274,27 @@ export async function supportedEffort(task: Pick<ChildTask, 'parent' | 'signal' 
   } catch { return level }
 }
 
+/** Whether a thinking level lets the model think: any level but none (`''` and `'off'` name none). */
+export function thinksAt(level: string | undefined): boolean {
+  return level !== undefined && level !== '' && level !== 'off'
+}
+
+/**
+ * The thinking level a child's requests end up with: the level accepted for it when it names one, else the chat's own level when it runs on the chat's
+ * route, else the model's configured default (its route differs from the chat's, so the chat's level is dropped). Used to tell whether the child's
+ * answer shares its output limit with its thinking.
+ */
+export async function thinkingEffort(task: Pick<ChildTask, 'parent' | 'signal' | 'model'>, reasoningEffort: string | undefined): Promise<string | undefined> {
+  if (reasoningEffort !== undefined && reasoningEffort !== '') return reasoningEffort
+  const route = task.parent.model?.current()
+  if (task.model === undefined) return route?.reasoningEffort
+  if (route?.provider === task.model.provider && route.model === task.model.model) return route.reasoningEffort
+  try {
+    const info = await task.parent.ctx.llm.resolveModelInfo(task.model.provider, task.model.model, task.signal)
+    return info.reasoning?.defaultEffort
+  } catch { return undefined }
+}
+
 /**
  * A JSON text that was cut off, closed after the last whole entry it holds: what a reply that ran into its limit in the middle of a long list still says. Nothing when no such cut makes it JSON.
  */
@@ -334,6 +360,9 @@ const cut = (value: unknown, limit = MAX_RUN_TEXT): string => {
 async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
   const { parent, signal } = task
   const reasoningEffort = await supportedEffort(task)
+  const thinking = thinksAt(await thinkingEffort(task, reasoningEffort))
+  // A model that thinks spends the same output limit on its thinking first: the estimate of the answer is no budget for the request, its kind's ceiling is.
+  const sampling = task.sampling === undefined || !thinking || task.sampling.ceiling === undefined ? task.sampling : { ...task.sampling, maxTokens: task.sampling.ceiling }
   let submitted: { value: unknown } | undefined
   let reminders = 0
   let stopped: (() => void) | undefined
@@ -478,13 +507,13 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
   })
   const unlink = span === undefined ? undefined : tracer?.link(String(childId), span.ref)
   if (task.structured === true) {
-    const { toolChoice: _unused, ...rest } = task.sampling ?? {}
+    const { toolChoice: _unused, ...rest } = sampling ?? {}
     samplings.set(childId, { ...rest, body: { ...rest.body, response_format: { type: 'json_schema', json_schema: { name: 'result', strict: true, schema: task.result } } } })
-  } else if (task.sampling !== undefined) samplings.set(childId, task.sampling)
+  } else if (sampling !== undefined) samplings.set(childId, sampling)
   try {
     const subagents = parent.ctx.get('subagents')
     if (subagents === undefined) throw new Error('the sub-agent service is not loaded')
-    const options = childOptions({ ...task, ...(reasoningEffort === undefined ? { reasoningEffort: '' } : { reasoningEffort }) })
+    const options = childOptions({ ...task, ...(sampling === undefined ? {} : { sampling }), ...(reasoningEffort === undefined ? { reasoningEffort: '' } : { reasoningEffort }) })
     const activation = await subagents.startActivation({
       provider: 'spawn',
       label: 'roleplay helper',
@@ -519,7 +548,7 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
     span?.end({ ...submitted === undefined ? {} : { output: submitted.value }, metadata: { calls: stats.calls, tokens: stats.tokens ?? NO_TOKENS } })
   }
   if (signal.aborted) throw new ChildResultError('cancelled', { key: 'cancelled' })
-  if (rambled && submitted === undefined) { const limit = task.maxTokens ?? task.sampling?.maxTokens; throw new ChildResultError(limit === undefined ? `the agent wrote text up to the limit of its model and never called ${SUBMIT_TOOL}, and was stopped` : `the agent wrote text up to the limit of ${limit} tokens and never called ${SUBMIT_TOOL}, and was stopped`, { key: 'tokenLimit', ...(limit === undefined ? {} : { limit }), tool: SUBMIT_TOOL }) }
+  if (rambled && submitted === undefined) { const limit = task.maxTokens ?? sampling?.maxTokens; throw new ChildResultError(limit === undefined ? `the agent wrote text up to the limit of its model and never called ${SUBMIT_TOOL}, and was stopped` : `the agent wrote text up to the limit of ${limit} tokens and never called ${SUBMIT_TOOL}, and was stopped`, { key: 'tokenLimit', ...(limit === undefined ? {} : { limit }), tool: SUBMIT_TOOL }) }
   if (hidden && submitted === undefined) throw new Error(ANSWERED_IN_THINKING)
   if (overran && submitted === undefined) {
     if (refusals >= MAX_RESULT_REFUSALS) throw new ChildResultError(`the result was refused ${refusals} times and the agent was stopped; the last reason: ${lastRefusal}`, { key: 'resultRefused', count: refusals, reason: lastRefusal })

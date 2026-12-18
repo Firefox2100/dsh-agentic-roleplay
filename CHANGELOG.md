@@ -26,9 +26,20 @@ was published from a tree whose version was never committed, so it has no tag.
 - Character prompts use the world's `speech.examples` as voice examples, and `context.briefSectionTokens` can cap each
   optional section of a character's brief.
 - Verified against DSH `0.3.0-rc.2`; the verified release list now includes it.
+- The story presets (game master and helper) mount the file tools (`tool-fs`, `tool-fs-search`) in their own scope, so the file tools a world's `tools` switches enable (`read`, `write`, `edit`, `apply_patch`, `glob`, `grep`, `read_image`) work again under DSH 0.3's preset-scoped tool registry. `/tools` lists the story presets' file tools, and the tool switches reach them.
+- A turn no longer waits for the previous turn's background work when the chat's route sits behind a DSH concurrency group that gives it a free place: with `background.concurrent` off, the wait is skipped when a group naming the route has a free place, serves more than one call and has no foreground request queued. Characters asked at once are capped at the smallest `max` of the route's concurrency groups, and suggestions for a delivered turn are written when the player's notes are next read rather than at delivery. A helper's trace event now carries `startedAt` and `endedAt`, and the turn's query vector is made while the per-character recalls begin.
+- Calibration skips concurrency levels above the selected route's concurrency-group limit instead of timing requests that could only wait for their turn.
+- The game master can show the scene's opening preview in the same `judge_action` call that allows a certain action (`preview`), saving a model round trip; `preview_scene` remains for a turn with no judgement before it and for an uncertain attempt, where the preview still comes after the dice.
 
 ### Fixed
 
+- A tool the repeat guard refused after six failed calls can be called again once another call succeeds: a successful call is progress and ends the run of failures, so a game master that looked the ways up with another tool is not left blocked from `resolve_round` and `narrate` for the rest of the turn.
+- The claims pass prompt says that a line which agrees with a recorded claim but adds a new detail, distinction, prediction or reason of its own does make a new claim, so that part is recorded instead of being dismissed as agreement.
+- The game master prompt now says that, once judge_action lets an attempt work, the player's character's outcome carries exactly what the player's message states: no step the player did not write (a delivery the message only prepared for is not made), and another character's warning, plea or offer does not cancel the action or stop or turn back the player's character unless the player's message says so.
+- The wait instruction leaves the player's character where the player's last message put it and forbids moving it, giving it work or narrating it setting off on its own when the player only let time pass.
+- A helper on a model that thinks now gets its kind's full token ceiling for the request when its budget came from an estimate of the answer: thinking is paid from the same output limit, so the answer-only estimate was spent before the answer and helpers were cut off (structured helpers ended the turn with a length stop).
+- Story agents get the story folder (worlds, sessions, media and character folders) registered as writable with DSH's sandbox policy, so a file tool can write where a world's tool switches allow.
+- A character made up without an explicit place goes to the one new place the same edit makes when there is exactly one, and only otherwise to where the player's character stands. The world author prompt asks for the place to be named and explains the fallback.
 - The lore-conflict check no longer rejects a valid quote that names the entry it comes from.
 - Helper logs handle nested zstd streams.
 - Benchmark failures preserve their partial results, and a failed row no longer hides the results of the rows before it.

@@ -10,7 +10,7 @@ type Chat = { calls: Map<string, number>; failures: Map<string, number>; refused
  * Keeps an agent that is stuck from going on (found live: an assistant made one create-and-list pair 47 times in a review, a game master repeated one refused round resolution,
  * a review read entry 132, 133 ... 4000 of a card that has fewer):
  * - past `limit` identical calls in one turn the call is refused with a word that sends it on;
- * - past `FAILING_RUN` failures of one tool in a row, with whatever arguments, the tool is refused for the rest of the turn;
+ * - past `FAILING_RUN` failures of one tool in a row, with whatever arguments, the tool is refused for the rest of the turn unless a call succeeds: a call that worked is progress, so the run of failures is over and the count starts again;
  * - a tool that has a format guide (`guideOf`) and keeps failing is refused once, with the guide named, until the guide was loaded with the skill tool, and the stop at `FAILING_RUN` names it too: telling a model to stop guessing does not tell it what is right;
  * - when the model goes on regardless the turn is ended.
  * The counts start over at the first step of every turn.
@@ -73,7 +73,13 @@ export function guardRepeatedCalls(ctx: Context, languageOf: (exec: ToolExecutio
   ctx.on('tools/result', (exec, result) => {
     const state = exec.agent === undefined ? undefined : chats.get(exec.agent.session.id)
     if (state === undefined) return
-    const failures = result.isError ? (state.failures.get(exec.name) ?? 0) + 1 : 0
-    state.failures.set(exec.name, failures)
+    // A call that worked is progress (found live: a game master was refused `resolve_round`
+    // after six rejected moves, read the ways with `get_location`, then could not call
+    // `resolve_round` again — nor `narrate`, which needs the round resolved).
+    if (!result.isError) {
+      state.failures.clear()
+      return
+    }
+    state.failures.set(exec.name, (state.failures.get(exec.name) ?? 0) + 1)
   })
 }

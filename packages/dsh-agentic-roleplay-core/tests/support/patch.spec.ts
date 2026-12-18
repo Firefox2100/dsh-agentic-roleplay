@@ -58,6 +58,17 @@ describe('the bundle patch and the code it installs', () => {
     }
   })
 
+  it('mounts the file tools the story presets hand to story agents through the tool switches', () => {
+    for (const preset of [AGENT_PRESET, HELPER_PRESET]) {
+      const at = patch.indexOf(`- id: preset-${preset}\n`)
+      expect(at, `preset ${preset} is missing from the bundle`).toBeGreaterThanOrEqual(0)
+      const next = patch.indexOf('\n    - id: ', at + 1)
+      const section = patch.slice(at, next < 0 ? undefined : next)
+      expect(section, `preset ${preset} mounts the file tools?`).toContain("name: '@deepseek-ai/dsh-tool-fs'")
+      expect(section, `preset ${preset} mounts the file search tools?`).toContain("name: '@deepseek-ai/dsh-tool-fs-search'")
+    }
+  })
+
   it('leaves the profile its own orientation text, and only raises the sub-agent ceiling', () => {
     expect(patch, 'disabling harness-dev-context would take it away from every session in the profile').not.toMatch(
       /harness-dev-context[\s\S]{0,80}disabled: true/,

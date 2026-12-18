@@ -83,7 +83,7 @@ title: 配置参考
 | `authoring.consolidateAfter` | 3 | 待处理创作实体达到此数时整理 |
 | `clock.mode` / `clock.timeZone` | `simulated` / 空 | 故事时间模式（`simulated` 或 `real`）及其 IANA 时区。开始会话时，现实时间留空则使用主机时区；模拟时间留空则依次使用世界时区和 UTC |
 | `clock.roundSeconds` / `clock.maxSkipDays` | 30 / 30 | 模拟时间中一轮的默认秒数，以及一次时钟推进最多跨过的天数 |
-| `background.concurrent` | `false` | 允许后台工作与下一回合重叠，而不是先完成再开始 |
+| `background.concurrent` | `false` | 允许后台工作与下一回合重叠，而不是先完成再开始。命名该 route 的 DSH 并发组有空位时，即使关闭也允许回合在后台工作仍在运行时开始 |
 | `autonomy.enabled` / `autonomy.messages` | `false` / `true` | 你不在时故事继续（仅真实时钟），以及角色可以给你发消息 |
 | `autonomy.maxUnanswered` | 3 | 角色自行连续做的事达到这个数而你没有任何消息时，不再运行任何东西 |
 | `autonomy.idleMinutes` / `autonomy.messageGapMinutes` | 15 / 180 | 你至少离开多少分钟后角色才会行动，以及同一角色两条消息之间的最短间隔（分钟） |

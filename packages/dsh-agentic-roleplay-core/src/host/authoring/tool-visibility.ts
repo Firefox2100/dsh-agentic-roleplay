@@ -10,6 +10,7 @@ import { PRESET_FILE } from '../import/preset-tools.ts'
 import { UPDATE_FOLDER } from '../import/card-tools.ts'
 import { importPhase, isReviewing } from '../import/run-import.ts'
 import type { Phase } from '../import/run-import.ts'
+import { noteOwnTools } from '../tools/external.ts'
 import { AgentTools } from '../tools/agent-tools.ts'
 
 /** The kinds of tool the visibility of an authoring chat's tools follows; every other tool is always offered. */
@@ -79,6 +80,7 @@ const FACTS_FOR_MS = 400
  * wherever they may have changed (see `AgentTools`), and returned so that the caller can do that.
  */
 export function registerWithVisibility(ctx: Context, tools: readonly ToolDefinition[], deps: { worldDirectory: (world: string) => Promise<string | undefined>; hiding: (world: string) => ToolHiding }): AgentTools {
+  noteOwnTools(tools)
   const recent = new Map<string, { at: number; facts: Promise<WorldFacts> }>()
   const factsOf = (directory: string): Promise<WorldFacts> => {
     const found = recent.get(directory)

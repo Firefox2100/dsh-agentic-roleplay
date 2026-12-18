@@ -31,6 +31,7 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 | 会话事件 | 读取 `turn/start`、`user/message`、`tool/result`；通过 `ctx.sessionPersistence` 写开场回合 | `compaction/range.ts`、`agent/opening.ts` |
 | 单独的会话（读取开场） | `Session.fromData` + `ArraySessionData`（`@deepseek-ai/dsh-session-data`），绑定到 `ctx.sessionData`；DSH 通过这个服务读会话状态，而不是从数组里读 | `host/agent/detached.ts`、`host/agent/agent-sessions.ts` |
 | 媒体 | 在智能体自己的 context 上：`ctx.llm.resolveModelInfo`（这条路由能不能读图）与 `ctx.llm.stream`（生成说明文字）；`ctx.attachments` 及其 `AttachmentStore.saveImage` 把图片放到模型能看到的位置 | `host/images/interpreter.ts`、`host/images/worth.ts` |
+| 文件工具的 DSH 沙盒 | `ctx.sandboxPolicy.registerWritableRoot(session, directory)`，给主持人的会话和每个助手的自己的会话；在 `agent/created` 以及故事的文件夹改动之后重新授予。授予只存在于运行期（DSH 在恢复或分支后不保留）。没有它，DSH 的文件工具会拒绝写入故事在角色扮演根目录之外得到的文件夹 | `host/workspace/grants.ts` |
 
 预设的插件包括 persona、本项目的两个插件和 `compaction` 组。`BasicCompactionEngine` 是 `@deepseek-ai/dsh-compaction-basic` 的默认导出，只覆盖其文档列出的钩子。
 

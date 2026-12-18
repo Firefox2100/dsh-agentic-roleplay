@@ -4,7 +4,7 @@ import type { ObjectJsonSchema, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { MAX_TRACE_MISSING } from '../../shared/trace.ts'
 import { MAX_RUN_RECALLED, type RunRecall } from '../../shared/activity.ts'
 import { estimateAnswer } from '../agents/budget.ts'
-import { charactersGiven } from '../tools/external.ts'
+import { charactersGiven, presetScopeOf } from '../tools/external.ts'
 import { toolEnabled } from '../../shared/tools.ts'
 import { childModel, childSampling, childTrace, runChild } from '../agents/child.ts'
 import { MAX_OOC_ANSWER } from '../../shared/ooc.ts'
@@ -30,7 +30,7 @@ export function characterRunner(deps: { parent: Agent; boundaries: () => Boundar
       ? createCharacterTools(() => ({ session: deps.store.story, turn: request.turn, policy: settings.memory, queryVector: deps.store.queryVector }), request.member.character.id).filter(tool => toolEnabled(settings.tools, 'characters', tool.name)).map(tool => notingEmpty(tool, deps.store, request.turn, request.member.character.name))
       : []
     const background = (request.background?.length ?? 0) === 0 && request.backgroundChecked !== 'sure' && (request.knowledge?.lore.length ?? 0) > 0 && tools.some(tool => tool.name === 'recall_my_lore')
-    const external = charactersGiven(deps.parent.ctx.tools, settings.tools, request.away === true)
+    const external = charactersGiven(deps.parent.ctx.tools, settings.tools, request.away === true, presetScopeOf(deps.parent))
     const folders = external.length === 0 ? undefined : await deps.store.folders?.().then(roots => foldersLine(roots, languageOf(settings.prompts.language)))
     const named = request.member.character.tier === 'background' && settings.models.background.trim() !== '' ? settings.models.background : settings.models.characters
     const said = request.away === true ? [] : [...new Set([...ownLines(deps.store, request.member.character), ...(deps.store.delivered?.(request.member.key) ?? [])])]

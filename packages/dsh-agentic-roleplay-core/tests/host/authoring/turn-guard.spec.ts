@@ -153,6 +153,19 @@ describe('a call made again and again', () => {
     expect((await call(agent, 'card_read', { piece: 'entry:1000' })).kind).toBe('allow')
   })
 
+  it('lets the refused tool be called again after another call succeeds', async () => {
+    const { call, result } = installed('en')
+    const { agent } = agentOf([])
+    for (let id = 132; id < 138; id += 1) {
+      expect((await call(agent, 'card_read', { piece: `entry:${id}` })).kind).toBe('allow')
+      result(agent, 'card_read', true)
+    }
+    expect((await call(agent, 'card_read', { piece: 'entry:138' })).kind).toBe('deny')
+    expect((await call(agent, 'card_search', { query: 'entry' })).kind).toBe('allow')
+    result(agent, 'card_search', false)
+    expect((await call(agent, 'card_read', { piece: 'entry:138' })).kind).toBe('allow')
+  })
+
   it('steers, then ends the turn when the assistant goes on after being refused five times', async () => {
     const { agent, cancelled, steered } = agentOf([])
     const { call } = installed('en')

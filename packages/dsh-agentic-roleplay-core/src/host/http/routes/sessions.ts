@@ -317,7 +317,7 @@ export function sessionsRoutes({ imageCopies, sessions, externalTools, redundant
       },
     },
     '/tools': {
-      GET: async (_req, res) => { sendJson(res, 200, { tools: externalTools?.() ?? [] }) },
+      GET: async (_req, res) => { sendJson(res, 200, { tools: (await externalTools?.()) ?? [] }) },
     },
     '/sessions/settings': {
       GET: async (_req, res, url) => {

@@ -37,6 +37,27 @@ describe('deployment calibration', () => {
     await rm(root, { recursive: true, force: true })
   })
 
+  it('does not measure more requests at once than the route may run', async () => {
+    const llm = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async () => ({ provider: 'local', id: 'model', name: 'Model', context: { contextWindow: 65536 } }),
+      stream: async function * () {
+        yield { type: 'text-delta', index: 0, text: 'one' }
+        yield { type: 'finish', reason: 'stop' }
+      },
+    }
+    const root = await mkdtemp(join(tmpdir(), 'calibration-'))
+    const file = join(root, 'latest.json')
+    const service = new Calibrations(llm as never, () => file, () => Date.now(), route => route === 'local' ? 2 : undefined)
+    service.start({ provider: 'local', model: 'model', mode: 'quick' })
+    await vi.waitFor(() => { expect(service.status().state).toBe('done') })
+    const status = service.status()
+    const concurrency = status.state === 'done' ? status.report.samples.filter(sample => sample.kind === 'concurrency').map(sample => sample.concurrency).sort() : []
+    expect(concurrency).toEqual([1, 2, 2])
+    await rm(root, { recursive: true, force: true })
+  })
+
   it('stops an in-flight request and records the stopped state', async () => {
     let release: (() => void) | undefined
     const llm = {

@@ -31,6 +31,7 @@ const DSH_PACKAGES = [
   'dsh-host-webserver',
   'dsh-tool-registry-native',
   'dsh-compaction-basic',
+  'dsh-sandbox-policy',
 ]
 
 /**
@@ -126,5 +127,11 @@ describe('the DSH interfaces this bundle is registered against', () => {
     const scope = declaration('dsh-scope')
     expect(scope, 'the unloader races rawDispose, which unwinds exactly what the agent registered').toContain('rawDispose')
     expect(scope, 'and falls back to dispose()').toMatch(/dispose\(\): Promise<void>/)
+  })
+
+  it('still lets a plugin tell the sandbox that one session may write in a folder outside its working folder', () => {
+    const sandbox = declaration('dsh-sandbox-policy')
+    expect(sandbox, 'host/workspace/grants.ts grants the story\'s writable folders to each agent\'s session').toMatch(/registerWritableRoot\(session: Session, directory: string\): \(\) => void/)
+    expect(sandbox, 'ctx.sandboxPolicy is the service it is called on').toMatch(/\bsandboxPolicy:\s*SandboxPolicyService\b/)
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { childModel, childSampling, isUnfinishedCall, supportedEffort, enforcedSchema } from '../../../src/host/agents/child.ts'
+import { childModel, childSampling, isUnfinishedCall, supportedEffort, enforcedSchema, thinksAt, thinkingEffort } from '../../../src/host/agents/child.ts'
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
 
 describe('childModel', () => {
@@ -50,6 +50,12 @@ describe('childSampling', () => {
     expect(childSampling({ sampling: { ...DEFAULT_SETTINGS.sampling, headroom: 3 } }, 'characters', 401).maxTokens).toBe(1210)
     expect(childSampling(DEFAULT_SETTINGS, 'records', 5000).maxTokens).toBe(8000)
   })
+
+  it('remembers the ceiling of its kind when an estimate set the budget, so that a thinking helper can be let use all of it', () => {
+    expect(childSampling(DEFAULT_SETTINGS, 'characters', 400)).toMatchObject({ maxTokens: 800, ceiling: 2000 })
+    expect(childSampling(DEFAULT_SETTINGS, 'records', 5000)).toMatchObject({ maxTokens: 8000, ceiling: 8000 })
+    expect(childSampling(DEFAULT_SETTINGS, 'characters')).not.toHaveProperty('ceiling')
+  })
 })
 
 describe('isUnfinishedCall', () => {
@@ -73,5 +79,36 @@ describe('supportedEffort', () => {
     expect(await supportedEffort({ parent: parentWith(undefined), signal, model: { provider: 'p', model: 'm' }, reasoningEffort: 'off' })).toBeUndefined()
     expect(await supportedEffort({ parent: parentWith(['high']), signal, model: { provider: 'p', model: 'm' }, reasoningEffort: 'off' })).toBeUndefined()
     expect(await supportedEffort({ parent: parentWith(undefined, true), signal, model: { provider: 'p', model: 'm' }, reasoningEffort: 'off' })).toBe('off')
+  })
+})
+
+describe('thinksAt', () => {
+  it('counts every level but none as thinking', () => {
+    expect(thinksAt('off')).toBe(false)
+    expect(thinksAt('')).toBe(false)
+    expect(thinksAt(undefined)).toBe(false)
+    expect(thinksAt('medium')).toBe(true)
+    expect(thinksAt('high')).toBe(true)
+  })
+})
+
+describe('thinkingEffort', () => {
+  const parent = (selected: { provider: string; model: string; reasoningEffort?: string } | undefined, defaultEffort?: string) => ({ model: { current: () => selected }, ctx: { llm: { resolveModelInfo: () => Promise.resolve(defaultEffort === undefined ? {} : { reasoning: { efforts: [], defaultEffort } }) } } }) as never
+  const signal = new AbortController().signal
+
+  it('keeps the level the child is given', async () => {
+    expect(await thinkingEffort({ parent: parent(undefined), signal }, 'high')).toBe('high')
+  })
+
+  it('follows the chat\'s own level when the child runs on the chat\'s route', async () => {
+    expect(await thinkingEffort({ parent: parent({ provider: 'p', model: 'm', reasoningEffort: 'medium' }), signal }, undefined)).toBe('medium')
+  })
+
+  it('asks the model\'s default on another route', async () => {
+    expect(await thinkingEffort({ parent: parent({ provider: 'p', model: 'm', reasoningEffort: 'medium' }, 'high'), signal, model: { provider: 'q', model: 'n' } }, undefined)).toBe('high')
+  })
+
+  it('says nothing when neither the chat nor the model names a level', async () => {
+    expect(await thinkingEffort({ parent: parent(undefined), signal }, undefined)).toBeUndefined()
   })
 })

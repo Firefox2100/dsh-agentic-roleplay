@@ -17,6 +17,14 @@
             config:
               prefix: ''
               suffix: ''
+          # File tools, granted per chat by the tool switches: off unless a
+          # story or a world switches them on for an agent.
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
           - id: orchestration
             name: '@dsh-agentic-roleplay/core/orchestration'
           # Folds the oldest turns of a long conversation into summaries written
@@ -42,6 +50,15 @@
             config:
               prefix: ''
               suffix: ''
+          # The helpers that characters and supporting agents run as carry the
+          # same file tools; each child is allowed only the ones its task was
+          # given, so the switches stay the one place a tool is granted.
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
           - id: helper
             name: '@dsh-agentic-roleplay/core/helper'
     # File tools are jailed to interface packs and writes require approval.

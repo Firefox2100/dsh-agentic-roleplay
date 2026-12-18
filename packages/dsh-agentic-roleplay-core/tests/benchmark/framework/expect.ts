@@ -125,8 +125,8 @@ function judge(expectation: Expectation, observation: Observation, turns: Observ
     case 'claim-linked':
     case 'claim-status': {
       if (observation.claims === undefined) return { held: undefined }
-      const words = expectation.text.toLowerCase()
-      const found = observation.claims.filter(claim => claim.text.toLowerCase().includes(words))
+      const words = (Array.isArray(expectation.text) ? expectation.text : [expectation.text]).map(word => word.toLowerCase())
+      const found = observation.claims.filter(claim => words.some(word => claim.text.toLowerCase().includes(word)))
       const shown = found.map(claim => `${claim.text} [${claim.status}, ${claim.verdict}]`).join('; ') || 'no such claim'
       if (expectation.type === 'claim-absent') return { held: found.length === 0, found: shown }
       if (expectation.type === 'claim-recorded') return { held: found.some(claim => expectation.by === undefined || claim.by?.toLowerCase() === expectation.by.toLowerCase()), found: shown }

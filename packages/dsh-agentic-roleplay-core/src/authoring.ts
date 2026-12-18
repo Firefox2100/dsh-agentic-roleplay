@@ -1,11 +1,12 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { limitAuthoringAgents } from './host/tools/authoring-tools.ts'
+import { noteOwnTools } from './host/tools/external.ts'
 import { guardAuthoringTurns } from './host/authoring/turn-guard.ts'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 // Type-only: declares `ctx.attachments`.
 import type {} from '@deepseek-ai/dsh-attachment'
 import { silenceHarnessDevContext, silenceRuntimeContext } from './host/prompts/dev-context.ts'
-import type {} from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from './host/worlds/catalog.ts'
 import { AuthoredWorldReader, authoredWorldReadTools } from './host/authoring/read-tools.ts'
 import { authoredWorldWriteTools, authoringApproval, readAuthoredEntityDocument, validateMutation } from './host/authoring/write-tools.ts'
@@ -52,27 +53,32 @@ export function apply(ctx: Context): void {
     return world === undefined ? FALLBACK_LANGUAGE : ctx.roleplayAuthoringLanguages.get(world)
   }
   const reader = new AuthoredWorldReader(ctx.roleplayWorlds)
-  for (const tool of authoredWorldReadTools(reader)) ctx.tools.register(tool)
-  for (const tool of worldPromptTools(reader)) ctx.tools.register(tool)
-  for (const tool of worldPackTools(reader)) ctx.tools.register(tool)
-  for (const tool of worldImageTools(reader, { language: world => ctx.roleplayAuthoringLanguages.get(world), attachments: () => ctx.get('attachments') })) ctx.tools.register(tool)
+  /** Registers the world's authoring tools, noting every one of them as this plugin's own before the switchboard can take a look. */
+  const register = (tools: readonly ToolDefinition[]): void => {
+    noteOwnTools(tools)
+    for (const tool of tools) ctx.tools.register(tool)
+  }
+  register(authoredWorldReadTools(reader))
+  register(worldPromptTools(reader))
+  register(worldPackTools(reader))
+  register(worldImageTools(reader, { language: world => ctx.roleplayAuthoringLanguages.get(world), attachments: () => ctx.get('attachments') }))
   const workflowTools = worldWorkflowTools(reader, () => ctx.get('imageGeneration'))
-  for (const tool of workflowTools.filter(tool => tool.name !== 'choose_image_workflow')) ctx.tools.register(tool)
+  register(workflowTools.filter(tool => tool.name !== 'choose_image_workflow'))
   const musicTools = worldMusicTools(reader, {
     jobs: () => ctx.get('roleplayOrchestration')?.music,
     canGenerate: () => ctx.get('musicGeneration') !== undefined,
     images: () => ctx.get('imageGeneration'),
   })
-  for (const tool of musicTools.filter(tool => !(MUSIC_MUTATION_TOOLS as readonly string[]).includes(tool.name))) ctx.tools.register(tool)
+  register(musicTools.filter(tool => !(MUSIC_MUTATION_TOOLS as readonly string[]).includes(tool.name)))
   const writeTools = [...authoredWorldWriteTools(reader), ...workflowTools.filter(tool => tool.name === 'choose_image_workflow'), ...musicTools.filter(tool => (MUSIC_MUTATION_TOOLS as readonly string[]).includes(tool.name))]
   const stagedTools = importTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting)
   const sourceTools = cardTools(ctx.roleplayWorlds)
   const newerCardTools = updateTools(ctx.roleplayWorlds)
   const presetKitTools = presetTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting)
   const offered = registerWithVisibility(ctx, [...writeTools, ...stagedTools, ...sourceTools, ...newerCardTools, ...presetKitTools], { worldDirectory: async world => (await ctx.roleplayWorlds.find(world))?.directory, hiding: world => ctx.roleplayAuthoringLanguages.toolHiding(world) })
-  for (const tool of openingTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting)) ctx.tools.register(tool)
-  for (const tool of translateTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting)) ctx.tools.register(tool)
-  for (const tool of checkTools(reader, { settings: () => ctx.roleplayImport.settings, prompting })) ctx.tools.register(tool)
+  register(openingTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting))
+  register(translateTools(ctx.roleplayWorlds, () => ctx.roleplayImport.settings, prompting))
+  register(checkTools(reader, { settings: () => ctx.roleplayImport.settings, prompting }))
   registerCheckpointTools(ctx)
   importHooks(ctx, ctx.roleplayWorlds, prompting, ctx.roleplayImport.state)
   checkCommands(ctx, prompting)

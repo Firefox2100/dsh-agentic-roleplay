@@ -83,7 +83,7 @@ These defaults are copied into a new story's `settings.json`. A world or preset 
 | `authoring.consolidateAfter` | 3 | Pending authored entities that trigger consolidation |
 | `clock.mode` / `clock.timeZone` | `simulated` / empty | Story-time mode (`simulated` or `real`) and its IANA time zone. At session start, an empty zone uses the host zone for real time, or the world's zone and then UTC for simulated time |
 | `clock.roundSeconds` / `clock.maxSkipDays` | 30 / 30 | Default simulated round duration and maximum days in one clock advance |
-| `background.concurrent` | `false` | Let background work overlap the next turn instead of completing first |
+| `background.concurrent` | `false` | Let background work overlap the next turn instead of completing first. A DSH concurrency group naming the route that has a free place also lets a turn start while background work runs |
 | `offstage.perTurn` / `offstage.perCharacter` | 2 / 1 | Due off-stage characters per turn, and actions allowed for each |
 | `offstage.joint` / `offstage.summary` | `true` / `true` | Process overlapping situations together, and produce the *Meanwhile* summary |
 | `autonomy.enabled` / `autonomy.messages` | `false` / `true` | The story goes on while you are away (real clock only), and characters may write to you |

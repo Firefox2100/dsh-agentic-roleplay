@@ -35,6 +35,9 @@ export class RoleplayOrchestration extends Service {
   /** Resolves once nothing of the chat writes to its story in the background (the records, the made-up things, the characters away, the suggestions); there while the orchestration is. */
   quiesce: (chat: string) => Promise<void> = () => Promise.resolve()
 
+  /** The player is looking at what to offer them next: make the suggestions of the chat's last delivered turn now, in the background; there while the orchestration is. */
+  wantSuggestions: (chat: string) => void = () => undefined
+
   /** Stops everything a chat has in flight in the background and waits for it; there while the orchestration is. */
   halt: (chat: string) => Promise<void> = () => Promise.resolve()
 

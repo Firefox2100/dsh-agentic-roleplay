@@ -8,7 +8,7 @@ import { FIELD_TOKENS, tokensOf } from '../agents/budget.ts'
 import { KEEPER_MINUTES } from '../agents/limits.ts'
 import { childModel, childSampling, childTrace, runChild } from '../agents/child.ts'
 import { wrongLanguage } from '../translate/language.ts'
-import { externalGiven } from '../tools/external.ts'
+import { externalGiven, presetScopeOf } from '../tools/external.ts'
 import { toolEnabled } from '../../shared/tools.ts'
 import { canonicalLabel, canonicalTags, labelUsage, tagUsage } from '../memory/tags.ts'
 import { referent } from './referent.ts'
@@ -213,7 +213,7 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
         persona: promptFor(parent, 'roleplay/record-keeper', job.store.settings().prompts.language, { claims: promptFor(parent, keeperClaimsPrompt(memory.claims), job.store.settings().prompts.language) }),
         prompt: describePrompt(job, memory),
         tools: keeperTools(job, memory, progress),
-        external: externalGiven(parent.ctx.tools, job.store.settings().tools, 'records'),
+        external: externalGiven(parent.ctx.tools, job.store.settings().tools, 'records', presetScopeOf(parent)),
         result: RESULT,
         beforeSubmit: () => {
           if (progress.edits === 0 && !warned && job.store.story.records({ rounds: job.rounds.map(({ turn, round }) => ({ turn, round })) }).events.length === 0) {

@@ -7,6 +7,7 @@ import type { WorldCatalog } from '../worlds/catalog.ts'
 import type { WorldCheckpoints } from '../worlds/checkpoint-service.ts'
 import { AUTHORING_MUTATION_TOOLS } from './write-tools.ts'
 import { currentTurn } from '../orchestration/current-turn.ts'
+import { noteOwnTools } from '../tools/external.ts'
 import { languageOf as storyLanguageOf, translator } from 'dsh-roleplay-model'
 
 const output = { schema: { type: 'json' as const }, render: (_args: unknown, value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value, null, 1) }] }
@@ -67,7 +68,9 @@ export function checkpointHooks(ctx: Context, checkpoints: () => WorldCheckpoint
 
 /** The checkpoint tools and hooks, registered on the scope of the preset that authors a world. */
 export function registerCheckpointTools(ctx: Context): void {
-  for (const tool of checkpointTools(ctx.roleplayWorlds, () => ctx.roleplayCheckpoints)) ctx.tools.register(tool)
+  const tools = checkpointTools(ctx.roleplayWorlds, () => ctx.roleplayCheckpoints)
+  noteOwnTools(tools)
+  for (const tool of tools) ctx.tools.register(tool)
   checkpointHooks(ctx, () => ctx.roleplayCheckpoints, chat => {
     const world = authoredWorldOf(chat)
     return world === undefined ? undefined : ctx.roleplayAuthoringLanguages.get(world)

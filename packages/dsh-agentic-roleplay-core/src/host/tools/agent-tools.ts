@@ -3,6 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { SerialQueue } from '../serial.ts'
+import { noteOwnTools } from './external.ts'
 
 /** Whether an agent may call a tool now. */
 export type ToolCondition = (agent: Agent) => boolean | Promise<boolean>
@@ -25,6 +26,7 @@ export class AgentTools {
 
   /** Registers a tool that no agent has until its condition holds for that agent. */
   add(ctx: Context, tool: ToolDefinition, when: ToolCondition): void {
+    noteOwnTools([tool])
     ctx.effect(() => this.registry.register(tool), `roleplay: tool ${tool.name}`)
     this.entries.push({ name: tool.name, when })
   }

@@ -122,7 +122,10 @@ function scriptProblems(script: Script, row: Row, cast: readonly string[], files
     if (expectation.type === 'claim-standing' && !['true', 'false', 'likely', 'unlikely', 'open', 'disputed', 'unresolved', 'mixed'].includes(expectation.standing)) problems.push(`${at}: ${where} expects the standing "${expectation.standing}", which is not one a claim has`)
     if (expectation.type === 'claim-status' && !['proposed', 'confirmed'].includes(expectation.status)) problems.push(`${at}: ${where} expects the status "${expectation.status}", which is not one a claim has`)
     if (expectation.type === 'messages-at-most' && !(Number.isInteger(expectation.count) && expectation.count >= 0)) problems.push(`${at}: ${where} wants a count that is not a whole number of zero or more`)
-    if ('text' in expectation && expectation.text.trim() === '') problems.push(`${at}: ${where} expects an empty text`)
+    if ('text' in expectation) {
+      const words = Array.isArray(expectation.text) ? expectation.text : [expectation.text]
+      if (words.length === 0 || words.some(word => word.trim() === '')) problems.push(`${at}: ${where} expects an empty text`)
+    }
   }
   return problems
 }

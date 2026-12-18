@@ -11,7 +11,7 @@ import { chatSessionId } from './shared/chat.ts'
 import { doctorSessionOf } from './shared/doctor-chat.ts'
 import { keepBeforeEdit, undoLastEdit, type UndoDeps } from './host/agent/doctor-undo.ts'
 import { externalToolLimit } from './host/orchestration/hooks.ts'
-import { externalTools } from './host/tools/external.ts'
+import { externalTools, noteOwnTools } from './host/tools/external.ts'
 import { liveSettings } from './host/sessions/settings.ts'
 import { FALLBACK_LANGUAGE } from './host/prompts/library.ts'
 import type {} from './host/prompts/library.ts'
@@ -58,8 +58,12 @@ export function apply(ctx: Context): void {
     busy: id => { const agent = ctx.agents.get(SessionId(chatSessionId(id))); return agent !== undefined && agent.status !== 'idle' },
     halt: id => ctx.roleplayOrchestration.halt(chatSessionId(id)),
   }
-  for (const tool of createTools(resolve, { write: true }).filter(candidate => candidate.name === DOCTOR_TOOL)) ctx.tools.register(inTurn(tool, resolve, id => keepBeforeEdit(undo, id)))
-  ctx.tools.register(undoTool(undo))
+  const doctorTools = createTools(resolve, { write: true }).filter(candidate => candidate.name === DOCTOR_TOOL)
+  noteOwnTools(doctorTools)
+  for (const tool of doctorTools) ctx.tools.register(inTurn(tool, resolve, id => keepBeforeEdit(undo, id)))
+  const undoOnly = undoTool(undo)
+  noteOwnTools([undoOnly])
+  ctx.tools.register(undoOnly)
   ctx.on('tools/pre-execute', async (exec, next) => doctorApproval(exec) ?? await next())
   ctx.on('agent/created', ({ agent }) => {
     if (doctorSessionOf(agent.session.id) !== undefined && agent.session.header.origin !== 'subagent') externalToolLimit(agent, externalTools(agent.ctx.tools).map(tool => tool.name))

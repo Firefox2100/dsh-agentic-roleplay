@@ -552,19 +552,18 @@ describe('writing the records', () => {
     expect(quiet).toBe(true)
   })
 
-  it('waits for the suggestions of the turn before the next one when asked to', async () => {
+  it('asks for the suggestions of a turn only when the player looks for them, and the next turn does not wait for them', async () => {
     store.settings = () => ({ ...QUIET, suggestions: { count: 1 }, background: { concurrent: false } })
-    let release!: () => void
-    boundaries.suggester = { suggest: () => new Promise((done) => { release = () => { done([]) } }) }
+    const asked = vi.fn(() => new Promise<string[]>(() => undefined))
+    boundaries.suggester = { suggest: asked }
     await play()
     await engine.narrate(owner, hello)
-    let quiet = false
-    const waiting = engine.quiesce(owner.chat).then(() => { quiet = true })
-    await Promise.resolve()
-    expect(quiet).toBe(false)
-    release()
-    await waiting
-    expect(quiet).toBe(true)
+    expect(asked).not.toHaveBeenCalled()
+    engine.wantSuggestions(owner.chat)
+    expect(asked).toHaveBeenCalledTimes(1)
+    engine.wantSuggestions(owner.chat)
+    expect(asked).toHaveBeenCalledTimes(1)
+    await engine.quiesce(owner.chat, { skipOptional: true })
   })
 
   it('applies what the game master decided about each character at once, without the keeper', async () => {
@@ -1492,13 +1491,15 @@ describe('what the player could do next', () => {
   }
   const settled = () => new Promise(resolve => setTimeout(resolve, 5))
 
-  it('do not hold the output back: narrate is accepted at once and the lines are made afterwards, from what the player read', async () => {
+  it('are not asked for until the player looks at them, and never hold the output back or the next turn', async () => {
     let release!: (lines: string[]) => void
     const jobs: Parameters<Boundaries['suggester']['suggest']>[0][] = []
     boundaries.suggester = { suggest: (job) => { jobs.push(job); return new Promise((done) => { release = done }) } }
     const output = await deliver()
     expect(store.completed).toBe(1)
     expect(output).toEqual({ segments: [{ type: 'narration', text: 'Time passes.' }], repaired: false })
+    expect(jobs).toHaveLength(0)
+    engine.wantSuggestions('session-1')
     expect(jobs).toHaveLength(1)
     expect(jobs[0]).toMatchObject({ chat: 'session-1', turn: 1, count: 3, output })
     expect(store.notes()).toEqual([])
@@ -1510,6 +1511,7 @@ describe('what the player could do next', () => {
   it('are tidied: spaces collapse and lines are trimmed', async () => {
     boundaries.suggester = { suggest: () => Promise.resolve([`  ${three[0]}  `, three[1]!.replace(' ', '   '), `${three[2]}\n`]) }
     await deliver()
+    engine.wantSuggestions('session-1')
     await settled()
     expect(store.notes()[0]?.lines).toEqual(['Ask Alice about the key', 'Take the lantern', three[2]])
   })
@@ -1519,6 +1521,7 @@ describe('what the player could do next', () => {
     const suggest = vi.fn(() => Promise.resolve(three))
     boundaries.suggester = { suggest }
     await deliver()
+    engine.wantSuggestions('session-1')
     await settled()
     expect(suggest).not.toHaveBeenCalled()
     expect(store.notes()).toEqual([])
@@ -1528,6 +1531,7 @@ describe('what the player could do next', () => {
     const standbys = ['Look around carefully.', 'Wait and see what happens.', 'Ask what is going on.']
     boundaries.suggester = { suggest: () => Promise.resolve(['Same', 'same', 'Other']) }
     await deliver()
+    engine.wantSuggestions('session-1')
     await settled()
     expect(problems).toEqual([expect.stringMatching(/suggestions for turn 1 were not made: .*must differ/)])
     expect(store.notes()).toEqual([{ kind: 'suggestions', turn: 1, lines: standbys }])
@@ -1536,6 +1540,7 @@ describe('what the player could do next', () => {
     problems.length = 0
     boundaries.suggester = { suggest: () => Promise.reject(new Error('the model is down')) }
     await deliver()
+    engine.wantSuggestions('session-1')
     await settled()
     expect(problems).toEqual(['suggestions for turn 1 were not made: the model is down'])
     expect(store.notes()).toEqual([{ kind: 'suggestions', turn: 1, lines: standbys }])
@@ -1549,6 +1554,7 @@ describe('what the player could do next', () => {
       signal.addEventListener('abort', () => { cancelled = true; done([]) }, { once: true })
     }) }
     await deliver()
+    engine.wantSuggestions('session-1')
     engine.skip({ chat: 'session-1', turn: 2 })
     expect(cancelled).toBe(true)
     release(three)
@@ -1558,6 +1564,7 @@ describe('what the player could do next', () => {
 
   it('give nothing when the suggester has nothing to offer', async () => {
     await deliver()
+    engine.wantSuggestions('session-1')
     await settled()
     expect(store.notes()).toEqual([])
     expect(problems).toEqual([])

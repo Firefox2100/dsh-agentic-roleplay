@@ -27,9 +27,11 @@ import { RunawayThinking } from './runaway.ts'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { externalEnabled, toolEnabled } from '../../shared/tools.ts'
 import { foldersLine } from '../workspace/describe.ts'
-import { externalWithheld } from '../tools/external.ts'
+import { grantStoryWritables } from '../workspace/grants.ts'
+import { externalWithheld, presetScopeOf } from '../tools/external.ts'
 import { AgentTools } from '../tools/agent-tools.ts'
 import { describePacingAdvice, pacingAdvice, plotAuthorNeeded } from '../pacing/director.ts'
+import { roomForBackground } from './concurrency.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -119,7 +121,7 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
 
   /** The tools of the game master as the chat's settings say: its optional ones, and none of other plugins' that it was not given. */
   const applyLimit = (agent: Agent, store: TurnStore): void => {
-    externalToolLimit(agent, externalWithheld(agent.ctx.tools, store.settings().tools, 'gameMaster'))
+    externalToolLimit(agent, externalWithheld(agent.ctx.tools, store.settings().tools, 'gameMaster', presetScopeOf(agent)))
   }
   const settingsOfAgent = (agent: Agent) => stores(agent.session.id)?.settings()
   const offered = new AgentTools(ctx)
@@ -140,7 +142,14 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     const renewed = offered.update(agent)
     if (renewed !== undefined) void renewed.catch((error: unknown) => { ctx.logger.warn(`roleplay: the tools of ${agent.id} could not be renewed: ${error instanceof Error ? error.message : String(error)}`) })
   }
-  for (const agent of ctx.agents.list()) renewOffer(agent)
+  // The file tools must be able to write in the folders the story was given, which usually lie outside the roleplay root DSH confines a session to.
+  const grantWritableFolders = (agent: Agent): void => {
+    void grantStoryWritables(ctx, agent).catch((error: unknown) => { ctx.logger.warn(`roleplay: DSH's sandbox was not told the story's writable folders for ${agent.id}: ${error instanceof Error ? error.message : String(error)}`) })
+  }
+  for (const agent of ctx.agents.list()) {
+    renewOffer(agent)
+    if (ownerOf(agent, 0) !== undefined) grantWritableFolders(agent)
+  }
 
   const runaway = new RunawayThinking()
   const turns = deps.traces ?? new TurnTraces(() => tracerOf(ctx))
@@ -167,6 +176,7 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     // The tools are in place before the first request: one added afterwards changes the request's tool list and with it the start of the prompt, which is what a server's cache is keyed on.
     renewOffer(agent)
     applyLimit(agent, store)
+    grantWritableFolders(agent)
     registerAgentCommands(ctx, agent, worldCommands(intents, store.commands?.() ?? []))
   })
 
@@ -263,24 +273,30 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
       .filter(message => message.source.kind === 'user')
       .flatMap(message => message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])))
       .join('\n')
-    if (!store.settings().background.concurrent) await engine.quiesce(owner.chat, { skipOptional: true })
+    // what the player's message was meant to do is told by the command that sent it, never by its words
+    const intent = intents.take(payload.messages.filter(message => message.source.kind === 'user').map(message => String(message.id)))
+    const ooc = intent?.kind === 'ooc' ? intent : undefined
+    const dream = intent?.kind === 'dream' ? intent : undefined
+    // The vector of what the player wrote is looked up while the turn settles: the scene text is the first thing that needs it.
+    const query = store.queryVector(ooc?.request ?? text)
+    // The setting can ask for background work to overlap the next turn. When it does not, the provider's concurrency
+    // groups decide: a group with a free place lets the turn start while after-turn work is still running; one that is
+    // full (or a local model that serves one call at a time) keeps the turn waiting for that work, as before.
+    const overlap = store.settings().background.concurrent || roomForBackground(ctx.get('aiProviders'), selected?.provider)
+    if (!overlap) await engine.quiesce(owner.chat, { skipOptional: true })
     await ctx.roleplayOrchestration.unitFree(owner.chat)
     const began = await timelines.begin(owner.chat, payload.turn, text)
     turns.begin(owner.chat, payload.turn, text)
     deps.rolls?.begin(owner.chat, store.story.metadata.get().id, began.parent)
 
     const cast = store.cast()
-    // what the player's message was meant to do is told by the command that sent it, never by its words
-    const intent = intents.take(payload.messages.filter(message => message.source.kind === 'user').map(message => String(message.id)))
-    const ooc = intent?.kind === 'ooc' ? intent : undefined
     const used = store.raiseCommand?.(intent?.kind === 'world' ? intent.word : undefined, payload.turn)
-    const dream = intent?.kind === 'dream' ? intent : undefined
     const verdict = ooc === undefined ? boundaries().inputValidator.validate({ text, turn: payload.turn, cast }) : { ok: true as const }
     const appealRefused = ooc?.appeal === true && ooc.request !== '' && !appeals.appeal(owner.chat)
     if (ooc === undefined) appeals.ordinary(owner.chat, payload.turn)
     if (ooc !== undefined && ooc.request !== '' && !appealRefused) engine.beginOoc(owner, ooc.request, ooc.question)
     else if (ooc === undefined) { if (dream === undefined) engine.expectJudgement(owner); engine.noteInput(owner, text) }
-    const queryVector = await store.queryVector(ooc?.request ?? text)
+    const queryVector = await query
     store.clearNotes()
     store.lapseNotes(payload.turn)
     const { time, away, agenda } = store.beginTurn(payload.turn)
@@ -367,11 +383,11 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
         const language = languageOf(store.settings().prompts.language) === 'zh' ? 'zh' : 'en'
         // the harness moves the time itself, so a wait never depends on the game master choosing advance_time; the game master narrates what the time held
         const skipped = (() => { try { return engine.advanceTime(owner, { byMinutes: waiting.minutes!, reason: waiting.reason === '' ? tr('time passes') : waiting.reason }) } catch { return undefined } })()
-        if (skipped === undefined) addLine('wait', tr('The player lets {minutes} minutes pass{reason}. Move the story\'s time on by that much with advance_time, and let the world move meanwhile as it would: characters keep to their days, and you ask only those the time reaches. Stop sooner, at the moment it happens, if something comes up that the player must decide or could not sleep through, say what, and let the player act. Then narrate what the player perceived in the time that passed. You may play at most {rounds} rounds for this.', { minutes: waiting.minutes!, reason, rounds: store.settings().maxRounds }))
+        if (skipped === undefined) addLine('wait', tr('The player lets {minutes} minutes pass{reason}. Move the story\'s time on by that much with advance_time, and let the world move meanwhile as it would: characters keep to their days, and you ask only those the time reaches. Stop sooner, at the moment it happens, if something comes up that the player must decide or could not sleep through, say what, and let the player act. The player\'s character stays where the player\'s last message put them and does nothing the player did not say: do not move them, give them work, or narrate them setting off on their own. Then narrate what the player perceived in the time that passed. You may play at most {rounds} rounds for this.', { minutes: waiting.minutes!, reason, rounds: store.settings().maxRounds }))
         else {
           const moved = skipped.moved.map(move => tr('{name} went to {place}.', { name: move.name, place: move.to })).join(' ')
           const happened = skipped.world.flatMap(entry => [...entry.events.map(text => `${entry.name}: ${text}`), ...entry.cues.map(cue => tr('{names} noticed: {text}', { names: cue.names.join(tr(' and ')), text: cue.text }))]).join(' ')
-          addLine('wait', tr('The player let {minutes} minutes pass{reason}, and the story\'s time has already been moved on to {now}: do not call advance_time for it. {moved}{happened}Narrate what the player perceived in that time, in the story\'s own terms. If something in it would have made the player act or woken them, let it come at the end and stop there. You may play at most {rounds} rounds for this.', { minutes: waiting.minutes!, reason, now: describeInstant(skipped.to, skipped.zone, language), moved: moved === '' ? '' : `${moved} `, happened: happened === '' ? '' : `${happened} `, rounds: store.settings().maxRounds }))
+          addLine('wait', tr('The player let {minutes} minutes pass{reason}, and the story\'s time has already been moved on to {now}: do not call advance_time for it. {moved}{happened}Narrate what the player perceived in that time, in the story\'s own terms. The player\'s character stays where the player\'s last message put them and does nothing the player did not say: do not move them, give them work, or narrate them setting off on their own. If something in it would have made the player act or woken them, let it come at the end and stop there. You may play at most {rounds} rounds for this.', { minutes: waiting.minutes!, reason, now: describeInstant(skipped.to, skipped.zone, language), moved: moved === '' ? '' : `${moved} `, happened: happened === '' ? '' : `${happened} `, rounds: store.settings().maxRounds }))
         }
       }
     }

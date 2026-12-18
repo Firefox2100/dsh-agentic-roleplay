@@ -79,8 +79,8 @@ export interface ApiDeps {
   imageCopies?: ImageCopies
   /** Worlds held by the catalogues the person configured. */
   catalogue: Catalogue
-  /** The tools other plugins registered for everyone, which a story can give to an agent. */
-  externalTools?(): ExternalTool[]
+  /** The tools other plugins make available to the roleplay presets, which a story can give to an agent. Reading them asks DSH's preset registry, whose scopes are asynchronous. */
+  externalTools?(): Promise<ExternalTool[]> | ExternalTool[]
   /** The bundle layers of single packages selected beside the `all` layer. */
   redundantLayers?(): string[]
   worlds: WorldCatalog

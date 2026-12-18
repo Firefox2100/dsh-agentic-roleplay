@@ -21,6 +21,12 @@ const contextsOf = (mode: CalibrationRequest['mode']): number[] => mode === 'qui
 const concurrenciesOf = (mode: CalibrationRequest['mode']): number[] => mode === 'quick' ? [1, 2, 4] : [1, 2, 4, 6]
 const RETAIN_RATIO = 0.5
 
+/** Past the group's limit a request only waits for its turn: that is a queue time, not a concurrency number. */
+function measuredConcurrencies(counts: readonly number[], room: number | undefined): number[] {
+  if (room === undefined) return [...counts]
+  return counts.filter(count => count <= Math.max(1, room))
+}
+
 function synthetic(tokens: number): string {
   const sentence = 'A measured deployment handles this neutral numbered material while preserving its order and punctuation. '
   return sentence.repeat(Math.ceil(tokens * 4 / sentence.length)).slice(0, tokens * 4)
@@ -67,7 +73,7 @@ export class Calibrations {
   private latest: CalibrationReport | undefined
   private lastStatus: CalibrationStatus = { state: 'idle' }
 
-  constructor(private readonly llm: Llm, private readonly file: () => string, private readonly now = () => Date.now()) {}
+  constructor(private readonly llm: Llm, private readonly file: () => string, private readonly now = () => Date.now(), private readonly room?: (route: string) => number | undefined) {}
 
   async load(): Promise<void> {
     try { this.latest = JSON.parse(await readFile(this.file(), 'utf8')) as CalibrationReport; this.lastStatus = { state: 'idle', report: this.latest } } catch { this.latest = undefined; this.lastStatus = { state: 'idle' } }
@@ -91,7 +97,7 @@ export class Calibrations {
   start(request: CalibrationRequest): CalibrationStatus {
     if (this.running !== undefined) throw new Error('a calibration is already running')
     const contexts = contextsOf(request.mode)
-    const concurrencies = concurrenciesOf(request.mode)
+    const concurrencies = measuredConcurrencies(concurrenciesOf(request.mode), this.room?.(request.provider))
     const total = contexts.length * 3 + concurrencies.reduce((sum, count) => sum + count, 0)
     const status: Running['status'] = { state: 'running', completed: 0, total, step: 'checking the model', startedAt: new Date(this.now()).toISOString(), request }
     const run: Running = { status, abort: new AbortController(), done: Promise.resolve(), samples: [] }

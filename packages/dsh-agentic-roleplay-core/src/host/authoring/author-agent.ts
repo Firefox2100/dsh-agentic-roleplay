@@ -34,12 +34,19 @@ export function madeAgain(args: Record<string, unknown>, work: { created: readon
   return [...new Set(keys.filter(key => made.has(key)))]
 }
 
-/** A person made up without a place joins the scene: the place of the player's character, which is where the author is told to put them. */
+/**
+ * A person made up without a place joins the scene: the one place the same edit makes (a booth, a stall, a room
+ * made for them), when it makes exactly one, or else the place of the player's character, which is where the
+ * author is told to put them.
+ */
 export function placedWhereThePlayerIs(args: Record<string, unknown>, store: Pick<TurnStore, 'cast'>): Record<string, unknown> {
   if (!Array.isArray(args['characters'])) return args
-  const here = store.cast().find(member => member.character.control === 'player')?.place?.location
+  const made = (Array.isArray(args['places']) ? args['places'] : [])
+    .flatMap(entry => (typeof entry === 'object' && entry !== null && typeof (entry as { key?: unknown }).key === 'string' ? [(entry as { key: string }).key] : []))
+  const player = store.cast().find(member => member.character.control === 'player')?.place?.location
+  const here = made.length === 1 ? made[0] : (player === undefined ? undefined : locationKey(player))
   if (here === undefined) return args
-  const characters = args['characters'].map(entry => (typeof entry === 'object' && entry !== null && (entry as Record<string, unknown>)['place'] === undefined ? { ...entry, place: { location: locationKey(here) } } : entry))
+  const characters = args['characters'].map(entry => (typeof entry === 'object' && entry !== null && (entry as Record<string, unknown>)['place'] === undefined ? { ...entry, place: { location: here } } : entry))
   return { ...args, characters }
 }
 

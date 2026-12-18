@@ -42,6 +42,7 @@ import { toolEnabled } from './shared/tools.ts'
 import { describeChecks } from './host/dice/describe.ts'
 import { RollReplay } from './host/dice/replay.ts'
 import { createDiceTools, sessionFolder, type DiceLink } from '@dsh-agentic-roleplay/state'
+import { noteOwnTools } from './host/tools/external.ts'
 import { tickAutonomy } from './host/orchestration/autonomy.ts'
 import { askAside, asideStatus } from './host/orchestration/aside.ts'
 import { setChildDiscard } from './host/agents/child.ts'
@@ -54,6 +55,7 @@ import { STANDING_PROMPT } from './host/import/extract.ts'
 import { currentTurn } from './host/orchestration/current-turn.ts'
 import { createClaimTools } from './host/orchestration/claim-tools.ts'
 import { createTools, PREVIEW_TOOL, type ToolDeps } from './host/orchestration/tools.ts'
+import { concurrencyLimitOf } from './host/orchestration/concurrency.ts'
 import { createCheckNarrateTool } from './host/orchestration/check-tool.ts'
 import { EmbeddingIndex, type Embedder } from './host/memory/embedding-index.ts'
 import { rerankMemories } from './host/memory/rerank-memories.ts'
@@ -109,7 +111,9 @@ export function apply(ctx: Context): void {
     problem,
   })
   const stores = storesOf(ctx.roleplayState, sessionsDir, problem, (chat, text, signal) => index.queryVector(chat, text, signal), undefined, (language, id, variables, session) => ctx.roleplayPrompts.text(id, language, variables, session))
-  const engine = new TurnEngine(boundaries, stores, problem, chat => { index.schedule(chat) })
+  // The provider's concurrency groups may allow fewer calls than the chat's calibrated character count.
+  const roomFor = (chat: string): number | undefined => concurrencyLimitOf(ctx.get('aiProviders'), ctx.agents.get(SessionId(chat))?.model.current()?.provider)
+  const engine = new TurnEngine(boundaries, stores, problem, chat => { index.schedule(chat) }, roomFor)
 
   // The ranker exists while a reranking service does, so that it never stands in the way of another plugin's ranker.
   ctx.inject(['rerankers'], (scope) => {
@@ -196,8 +200,10 @@ export function apply(ctx: Context): void {
   const turnTraces = new TurnTraces(() => tracerOf(ctx))
   const toolDeps: ToolDeps = { engine, boundaries, stores, turnOf: currentTurn, roller: chat => rolls.roller(chat), delivered: (chat, output) => { turnTraces.output(chat, wordsOf(output.segments, segment => `${segment.name}: ${segment.text}`).join('\n\n')); const node = timelines.delivered(chat, output); if (node !== undefined) { images.afterDelivery(chat, node, output); musicJobs?.afterDelivery(chat, output) } return node } }
   const [previewTool, ...tools] = [...createTools(toolDeps)].sort((a, b) => Number(b.name === PREVIEW_TOOL) - Number(a.name === PREVIEW_TOOL))
+  noteOwnTools(tools)
+  if (previewTool !== undefined) noteOwnTools([previewTool])
   for (const tool of tools) ctx.tools.register(tool)
-  ctx.effect(() => { ctx.roleplayOrchestration.reflect = chat => engine.reflect(chat); ctx.roleplayOrchestration.plan = chat => engine.plan(chat); ctx.roleplayOrchestration.reflecting = chat => engine.reflecting(chat); ctx.roleplayOrchestration.playing = chat => engine.playing(chat); ctx.roleplayOrchestration.progressOf = chat => engine.progressOf(chat); ctx.roleplayOrchestration.recallPreview = (chat, request, signal) => engine.recallPreview(chat, request, signal); return () => { ctx.roleplayOrchestration.recallPreview = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.reflect = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.plan = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.reflecting = () => false; ctx.roleplayOrchestration.playing = () => false; ctx.roleplayOrchestration.progressOf = () => undefined } }, 'roleplay: reflection control')
+  ctx.effect(() => { ctx.roleplayOrchestration.reflect = chat => engine.reflect(chat); ctx.roleplayOrchestration.plan = chat => engine.plan(chat); ctx.roleplayOrchestration.reflecting = chat => engine.reflecting(chat); ctx.roleplayOrchestration.playing = chat => engine.playing(chat); ctx.roleplayOrchestration.progressOf = chat => engine.progressOf(chat); ctx.roleplayOrchestration.recallPreview = (chat, request, signal) => engine.recallPreview(chat, request, signal); ctx.roleplayOrchestration.wantSuggestions = chat => engine.wantSuggestions(chat); return () => { ctx.roleplayOrchestration.wantSuggestions = () => undefined; ctx.roleplayOrchestration.recallPreview = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.reflect = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.plan = () => Promise.reject(new Error('the orchestration is not running')); ctx.roleplayOrchestration.reflecting = () => false; ctx.roleplayOrchestration.playing = () => false; ctx.roleplayOrchestration.progressOf = () => undefined } }, 'roleplay: reflection control')
   ctx.effect(() => setChildDiscard((child, cwd, session) => ctx.roleplayOrchestration.discardChild(child, cwd, session), (child, error) => { ctx.logger.warn(`roleplay: could not remove the transient helper ${child}: ${error instanceof Error ? error.message : String(error)}`) }), 'roleplay: transient helpers')
   ctx.effect(() => { ctx.roleplayOrchestration.aside = (chat, request, signal) => askAside({ stores, boundaries, agentOf: id => ctx.agents.get(SessionId(id)) }, chat, request, signal); ctx.roleplayOrchestration.asideStatus = chat => asideStatus({ stores }, chat); return () => { ctx.roleplayOrchestration.asideStatus = () => undefined; ctx.roleplayOrchestration.aside = () => Promise.reject(new Error('the orchestration is not running')) } }, 'roleplay: aside')
   ctx.effect(() => { ctx.roleplayOrchestration.autonomy = async (chat, signal) => { const started = Date.now(); const run = await tickAutonomy({ engine, stores, boundaries, agentOf: id => ctx.agents.get(SessionId(id)), wall: Date.now, problem, decisions }, chat, signal); stores(chat)?.autonomy?.looked?.(run.outcome, Date.now()); const tracer = tracerOf(ctx); if (tracer !== undefined && (run.moved > 0 || run.outcome === 'wrote' || run.outcome === 'declined')) tracer.start({ name: 'autonomy look', kind: 'span', metadata: { outcome: run.outcome, moved: run.moved, seconds: (Date.now() - started) / 1000 }, trace: { name: 'autonomy look', sessionId: sessionOfChat(chat), tags: ['roleplay', 'autonomy'] } }).end({ output: run }); return run }; return () => { ctx.roleplayOrchestration.autonomy = () => Promise.resolve({ outcome: 'off', moved: 0 }) } }, 'roleplay: autonomy')

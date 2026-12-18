@@ -35,6 +35,7 @@ below so it can be checked when DSH moves.
 | Session events | reading `turn/start`, `user/message`, `tool/result` events; writing the opening turn through `ctx.sessionPersistence` | `compaction/range.ts`, `agent/opening.ts` |
 | Detached session for an opening | `Session.fromData` + `ArraySessionData` (`@deepseek-ai/dsh-session-data`), bound to `ctx.sessionData`; DSH reads session state through that service, not from the array | `host/agent/detached.ts`, `host/agent/agent-sessions.ts` |
 | Media | on the agent's own context: `ctx.llm.resolveModelInfo` (whether a route reads pictures) and `ctx.llm.stream` (the captioner); `ctx.attachments` and its `AttachmentStore.saveImage` keep a picture where a model can see it | `host/images/interpreter.ts`, `host/images/worth.ts` |
+| The file tools' DSH sandbox | `ctx.sandboxPolicy.registerWritableRoot(session, directory)` for the game master's session and for each helper's own session, renewed on `agent/created` and when the story's folders change; the grant is runtime-only (DSH keeps none across resume or fork). Without it DSH's file tools refuse to write in the folders a story was given outside the roleplay root | `host/workspace/grants.ts` |
 
 ## Text from outside the input box
 

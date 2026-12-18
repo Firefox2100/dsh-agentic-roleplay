@@ -6,6 +6,7 @@ import type { CharacterFailure, CharacterReport } from './protocol.ts'
 import type { Attempt, TurnState } from './turn-state.ts'
 import type { RunCharacter, TurnOwner } from './turn-engine.ts'
 import { knownLore } from './background.ts'
+import { characterRoom } from './concurrency.ts'
 import { cuesOf, knownRelationships, reactions } from './turn-rules.ts'
 
 /** What asking the characters needs from the engine that runs the turn. */
@@ -15,6 +16,8 @@ export interface AskDeps {
   store: TurnStore | undefined
   storeOf: (owner: TurnOwner) => TurnStore
   problem: (message: string, chat?: string) => void
+  /** The most calls the provider's concurrency groups let run at once for this chat's route; undefined when not known. */
+  room?: (chat: string) => number | undefined
 }
 
 async function mapConcurrent<T, R>(values: readonly T[], concurrency: number, work: (value: T) => Promise<R>): Promise<R[]> {
@@ -37,7 +40,11 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
   // One vector of the moment serves every character; the search of what each remembers is its own.
   const queryVector = number === 1 && store !== undefined ? await store.queryVector(state.situation, signal) : undefined
   const time = store?.time(owner.turn)
-  const answers = await mapConcurrent(keys, store?.settings().characterConcurrency ?? 1, async (key): Promise<CharacterReport | CharacterFailure> => {
+  const wanted = store?.settings().characterConcurrency ?? 1
+  // The chat's calibrated number may be larger than the provider's own limit for this route; asking more than that
+  // only puts the extra requests in the provider's queue, behind the ones the player is waiting for.
+  const concurrency = characterRoom(wanted, deps.room?.(owner.chat))
+  const answers = await mapConcurrent(keys, concurrency, async (key): Promise<CharacterReport | CharacterFailure> => {
     const member = cast.find(candidate => candidate.key === key)
     if (member === undefined) return { character: key, name: key, reason: 'no such character' }
     const previous = number === 2 ? state.first?.reports.find(report => report.character === key) : undefined

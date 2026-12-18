@@ -738,8 +738,8 @@ describe('a turn with the real agent loop', () => {
     it('asks the characters freely and the record keeper exactly, and has the helpers answer with a tool call', async () => {
       const { adapter } = await playTime('stated')
       const sampled = (requests: GenerateOptions[]) => requests.map(request => adapter.samplings[adapter.requests.indexOf(request)])
-      expect(sampled(characterRequests(adapter))).toEqual(characterRequests(adapter).map(() => ({ temperature: 0.8, toolChoice: 'required', maxTokens: 810, priority: 'foreground' })))
-      expect(sampled(keepers(adapter))).toEqual(keepers(adapter).map(() => ({ temperature: 0.1, toolChoice: 'required', maxTokens: outputBudget(keeperEstimate(1, 'en'), 2), priority: 'background' })))
+      expect(sampled(characterRequests(adapter))).toEqual(characterRequests(adapter).map(() => ({ temperature: 0.8, toolChoice: 'required', maxTokens: 810, ceiling: 2000, priority: 'foreground' })))
+      expect(sampled(keepers(adapter))).toEqual(keepers(adapter).map(() => ({ temperature: 0.1, toolChoice: 'required', maxTokens: outputBudget(keeperEstimate(1, 'en'), 2), ceiling: 8000, priority: 'background' })))
       expect(adapter.samplings[adapter.requests.indexOf(masterRequests(adapter)[0]!)]).toBeUndefined()
     })
 
@@ -917,6 +917,8 @@ describe('a turn with the real agent loop', () => {
       expect(delivered).toHaveLength(1)
       expect(delivered[0]).not.toHaveProperty('suggestions')
       expect(masterRequests(adapter).every(request => !toolNames(request).includes('suggest_actions'))).toBe(true)
+      expect(adapter.requests.filter(request => systemOf(request).includes('You suggest what the player could do next'))).toHaveLength(0)
+      orchestration.wantSuggestions(`session-${id}`)
       await vi.waitFor(() => { expect(session.metadata.getValue('notes')).toEqual([{ kind: 'suggestions', turn: 1, lines: SUGGESTED }]) }, { timeout: 5000 })
       const asked = adapter.requests.filter(request => systemOf(request).includes('You suggest what the player could do next'))
       expect(asked).toHaveLength(1)
@@ -933,6 +935,7 @@ describe('a turn with the real agent loop', () => {
       const agent = await chat(`session-${id}`, adapter)
       agent.followup(say('I open the vault door.'))
       await agent.whenIdle()
+      orchestration.wantSuggestions(`session-${id}`)
       await vi.waitFor(() => { expect(session.metadata.getValue('notes')).toEqual([{ kind: 'suggestions', turn: 1, lines: SUGGESTED }]) }, { timeout: 5000 })
       expect(adapter.requests.filter(request => systemOf(request).includes('You suggest what the player could do next'))).toHaveLength(2)
     })
@@ -1424,10 +1427,12 @@ describe('a turn with the real agent loop', () => {
       const agent = await chat(`session-${id}`, adapter)
       agent.followup(say('I open the vault door.'))
       await agent.whenIdle()
+      orchestration.wantSuggestions(`session-${id}`)
       await vi.waitFor(() => { expect((session.metadata.getValue('notes') as unknown[]).length).toBe(1) }, { timeout: 5000 })
       agent.followup(say('I look around.'))
       await vi.waitFor(() => { expect(masterRequests(adapter).some(request => thisTurn(request).includes('I look around'))).toBe(true) }, { timeout: 5000 })
       await agent.whenIdle()
+      orchestration.wantSuggestions(`session-${id}`)
       await vi.waitFor(() => { expect(session.metadata.getValue('notes')).toEqual([{ kind: 'suggestions', turn: 2, lines: SUGGESTED }]) }, { timeout: 5000 })
     })
 
@@ -1438,6 +1443,7 @@ describe('a turn with the real agent loop', () => {
       const agent = await chat(`session-${id}`, adapter)
       agent.followup(say('I open the vault door.'))
       await agent.whenIdle()
+      orchestration.wantSuggestions(`session-${id}`)
       expect(adapter.requests.some(request => systemOf(request).includes('You suggest what the player could do next'))).toBe(false)
       expect(session.metadata.getValue('notes')).toBeUndefined()
     })
@@ -1762,6 +1768,7 @@ describe('a turn with the real agent loop', () => {
         const notice = JSON.stringify(masterRequests(adapter)[0]!.messages)
         expect(notice).toContain('The player let 120 minutes pass (until dawn)')
         expect(notice).toContain('do not call advance_time for it')
+        expect(notice).toContain("stays where the player's last message put them and does nothing the player did not say")
       })
 
       it('refuses a dream when nobody is asleep, and the game master is told why and asks nobody', async () => {

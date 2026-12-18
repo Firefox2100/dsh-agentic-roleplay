@@ -210,6 +210,15 @@ describe('claims in the story\'s records', () => {
     expect(held({ type: 'claim-recorded', text: 'cellar' }, bare)).toBeUndefined()
     expect(held({ type: 'claim-absent', text: 'cellar' }, bare)).toBeUndefined()
   })
+
+  it('matches any one of several words when the record keeper words a claim its own way', () => {
+    expect(held({ type: 'claim-recorded', text: ['mud', 'the figure in the garden'], by: 'odile' })).toBe(true)
+    expect(held({ type: 'claim-recorded', text: ['mud', 'garden'], by: 'pavel' })).toBe(false)
+    expect(held({ type: 'claim-absent', text: ['mud', 'flooded'] })).toBe(false)
+    expect(held({ type: 'claim-absent', text: ['mud', 'attic'] })).toBe(true)
+    expect(held({ type: 'claim-linked', text: ['mud', 'figure'] }, { ...observation, claims: [{ ...claims[0]!, links: 1 }] })).toBe(true)
+    expect(held({ type: 'claim-status', text: ['mud', 'cellar'], status: 'confirmed' })).toBe(true)
+  })
 })
 
 describe('judging the story\'s state', () => {
@@ -256,6 +265,8 @@ describe('what the data validation refuses in the new script features', () => {
 
   it('refuses a claim expectation that names someone outside the row or a standing or status a claim does not have', () => {
     expect(check(script({ expect: [{ type: 'claim-recorded', text: 'x', by: 'nobody' }] }))[0]).toMatch(/nobody, who is not in the row/)
+    expect(check(script({ expect: [{ type: 'claim-recorded', text: [] }] }))[0]).toMatch(/expects an empty text/)
+    expect(check(script({ expect: [{ type: 'claim-recorded', text: ['mud', ' '] }] }))[0]).toMatch(/expects an empty text/)
     expect(check(script({ expect: [{ type: 'claim-standing', text: 'x', standing: 'certain' }] }))[0]).toMatch(/standing "certain"/)
     expect(check(script({ expect: [{ type: 'claim-status', text: 'x', status: 'settled' as never }] }))[0]).toMatch(/status "settled"/)
   })

@@ -53,6 +53,9 @@ export interface HelperRun {
   submitted: boolean
   refusals: number
   ms: number
+  /** When its first and last log rows were written, in epoch milliseconds: from the log, not from when the benchmark read it. */
+  startedAt?: number
+  endedAt?: number
   /** A sentence on what went wrong, when something did. */
   problem?: string
 }
@@ -149,7 +152,9 @@ export function summariseHelper(id: string, rows: readonly LogRow[]): HelperRun 
     ...typeof config['reasoningEffort'] === 'string' ? { effort: config['reasoningEffort'] } : {},
     ...typeof config['maxTokens'] === 'number' ? { maxTokens: config['maxTokens'] } : {},
     tools, role: system.replace(/^You are an AI agent powered by DeepSeek Harness\.\s*/, '').split(/\n/)[0]!.slice(0, 120), persona: system, brief, steps, ended, submitted, refusals,
-    ms: times.length < 2 ? 0 : Math.max(...times) - Math.min(...times), ...problem === undefined ? {} : { problem },
+    ms: times.length < 2 ? 0 : Math.max(...times) - Math.min(...times),
+    ...times.length === 0 ? {} : { startedAt: Math.min(...times), endedAt: Math.max(...times) },
+    ...problem === undefined ? {} : { problem },
   }
 }
 

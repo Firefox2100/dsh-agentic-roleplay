@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_STORY_FOLDERS } from '../../../src/shared/folders.ts'
 import { checkFolders, InvalidFoldersError, readFolders, writeFolders } from '../../../src/host/workspace/folders.ts'
-import { storyRoots } from '../../../src/host/workspace/service.ts'
+import { StoryFoldersService, storyRoots } from '../../../src/host/workspace/service.ts'
 
 let base: string
 let root: string
@@ -56,5 +56,17 @@ describe('the folders a story is given', () => {
     expect(await storyRoots(root, story)).toEqual([{ path: join(root, 'workspace'), write: true }, { path: notes, write: false }])
     await rm(notes, { recursive: true })
     expect(await storyRoots(root, story)).toEqual([{ path: join(root, 'workspace'), write: true }])
+  })
+
+  it('says when the folders changed, after they are written and before the answer is made', async () => {
+    const seen: string[] = []
+    const service = new StoryFoldersService({
+      root: () => root,
+      sessionFolder: () => story,
+      changed: async (id) => { seen.push(id); expect(await readFolders(story)).toEqual([{ path: notes, access: 'write' }]) },
+    })
+    const status = await service.set('s1', [{ path: notes, access: 'write' }])
+    expect(seen).toEqual(['s1'])
+    expect(status.folders).toEqual([{ path: notes, access: 'write' }])
   })
 })

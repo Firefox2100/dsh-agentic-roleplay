@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { limitAuthoringAgents } from './host/tools/authoring-tools.ts'
+import { noteOwnTools } from './host/tools/external.ts'
 import { guardAuthoringTurns } from './host/authoring/turn-guard.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -26,7 +27,9 @@ export function apply(ctx: Context): void {
   const library = () => ctx.roleplayRoot.path
   const reader = new PresetReader(library)
   const prompting = { prompts: () => ctx.roleplayPrompts, languages: () => ctx.roleplayAuthoringLanguages }
-  for (const tool of presetAuthorTools(reader, () => ctx.roleplayImport.settings, prompting)) ctx.tools.register(tool)
+  const tools = presetAuthorTools(reader, () => ctx.roleplayImport.settings, prompting)
+  noteOwnTools(tools)
+  for (const tool of tools) ctx.tools.register(tool)
   const carries = (chat: string): boolean => {
     const preset = presetOfChat(chat)
     return preset !== undefined && existsSync(join(presetDirectory(library(), preset), PROMPTS_FOLDER))

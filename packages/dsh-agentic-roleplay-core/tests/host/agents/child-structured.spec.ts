@@ -8,9 +8,10 @@ interface Seen { steered: string[]; sampling?: unknown; registered: string[]; pe
 const reply = (text: string) => ({ type: 'assistant/message', data: { stream: [], turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'reasoning', text: 'thinking' }, { type: 'text', text }] } } })
 
 /** A parent whose child answers with the given replies, one at each time its turn is about to stop. */
-function parentAnswering(replies: string[], seen: Seen) {
+function parentAnswering(replies: string[], seen: Seen, effort?: string) {
   return {
     session: { snapshotEvents: () => [] },
+    ...(effort === undefined ? {} : { model: { current: () => ({ provider: 'p', model: 'm', reasoningEffort: effort }) } }),
     ctx: {
       get: () => ({
         startActivation: async ({ childId }: { childId: string }) => {
@@ -132,6 +133,24 @@ describe('a helper that answers with a constrained reply', () => {
   it('says so when the whole answer was written as thinking and the reply is empty', () => {
     const event = { type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'reasoning', text: '{"roles":["a"]}' }] } } }
     expect(structuredReply({ session: { snapshotEvents: () => [event] } } as never, schema)).toEqual({ problem: ANSWERED_IN_THINKING })
+  })
+})
+
+describe('a helper whose chat thinks', () => {
+  const estimated = { temperature: 0.2, toolChoice: 'required' as const, maxTokens: 480, ceiling: 8000 }
+
+  it('is let use the whole ceiling of its kind, for its thinking takes from the same limit', async () => {
+    const seen: Seen = { steered: [], registered: [] }
+    const result = await runChild<{ roles: string[] }>(task(parentAnswering(['{"roles":["character"]}'], seen, 'medium'), { sampling: estimated }))
+    expect(result).toEqual({ roles: ['character'] })
+    expect(seen.sampling).toMatchObject({ maxTokens: 8000 })
+  })
+
+  it('keeps the estimate of its answer when the chat does not think', async () => {
+    const seen: Seen = { steered: [], registered: [] }
+    const result = await runChild<{ roles: string[] }>(task(parentAnswering(['{"roles":["character"]}'], seen, 'off'), { sampling: estimated }))
+    expect(result).toEqual({ roles: ['character'] })
+    expect(seen.sampling).toMatchObject({ maxTokens: 480 })
   })
 })
 
