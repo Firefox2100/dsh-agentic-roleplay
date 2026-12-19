@@ -38,7 +38,7 @@ export const Config: z<Config> = z.object({
 })
 
 /** A session's repositories. Connections belong to the service, so there is nothing to close. */
-export type Session = Omit<SessionStore, 'close' | 'snapshotTo'> & {
+export type Session = Omit<SessionStore, 'close'> & {
   /**
    * {@link SessionStore.recall}, with the over-retrieved pool reranked when a ranker is registered with
    * `roleplayState.rankMemories`. The one call for anything that reminds a character of something.
@@ -221,6 +221,7 @@ export class RoleplayState extends Service {
       forget: parts => { store.forget(parts) },
       recallIndex: store.recallIndex,
       transaction: fn => store.transaction(fn),
+      snapshotTo: path => { store.snapshotTo(path) },
       recall: (query, evidence) => store.recall(query, evidence),
       recallStored: (query, options) => store.recallStored(query, options),
       searchEvents: search => store.searchEvents(search),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { encodeOutput, encodePreview } from '../../../src/shared/narration.ts'
 import { masterTrace } from '../../../src/host/diagnostics/master-trace.ts'
 import { readTraces, updateTrace } from '../../../src/host/sessions/trace.ts'
 import { MAX_TRACES, MAX_TRACE_NOTE } from '../../../src/shared/trace.ts'
@@ -30,6 +31,18 @@ describe('the game master\'s trace of a turn', () => {
       { tool: 'narrate', ms: 1, failed: true, note: expect.stringMatching(/^The narration repeats a line twice\./) },
     ])
     expect(trace.calls?.[1]?.note.length).toBeLessThanOrEqual(MAX_TRACE_NOTE + 1)
+  })
+
+  it('measures the first renderable preview and final output from accepted tool results', () => {
+    const preview = encodePreview('You hear a key turn.')
+    const output = encodeOutput({ segments: [{ type: 'narration', text: 'The door opens.' }], repaired: false })
+    expect(masterTrace([
+      { type: 'turn/start', time: 1000 },
+      result(1200, 'bad', preview, true),
+      result(2400, 'preview', preview, false),
+      result(2800, 'repeat', preview, false),
+      result(4800, 'output', output, false),
+    ]).delivery).toEqual({ previewMs: 1400, outputMs: 3800 })
   })
 
   it('lists what the harness said to keep the turn going, but not the notice that opened it', () => {

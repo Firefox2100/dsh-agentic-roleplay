@@ -131,8 +131,21 @@ export function variableTracker(deps: {
         announceProblem(seen, `${job.chat}:variables`, routed.report, deps.problem)
         job.store.recordDecisions?.('variables', routed.report)
         const changed = items.filter(item => routed.verdicts.get(item.key) === true)
-        if (changed.length === 0) return 0
-        const answer = await ask(personaOf('roleplay/track-values'), brief(job, changed, tr, tr('The values that changed, to be given a new value:')), valuesSchema(changed), changed.length, 'new values') as Record<string, VariableValue>
+        const startedValues = performance.now()
+        let valueLlmMs = 0
+        const answer = await (async (): Promise<Record<string, VariableValue>> => {
+          if (changed.length === 0) return {}
+          try {
+            return await ask(personaOf('roleplay/track-values'), brief(job, changed, tr, tr('The values that changed, to be given a new value:')), valuesSchema(changed), changed.length, 'new values') as Record<string, VariableValue>
+          } finally {
+            valueLlmMs = Math.round(performance.now() - startedValues)
+          }
+        })().finally(() => {
+          const { items, decided, escalated, fallbacks, decisionMs, llmMs } = routed.report
+          try {
+            job.store.recordTrace?.(job.turn, { variableTracking: { items, decided, escalated, fallbacks, decisionMs, classifierLlmMs: llmMs, valueLlmMs } })
+          } catch { /* diagnostics must not affect variable updates */ }
+        })
         let set = 0
         const made: { key: string; from: string; to: string }[] = []
         for (const item of changed) {

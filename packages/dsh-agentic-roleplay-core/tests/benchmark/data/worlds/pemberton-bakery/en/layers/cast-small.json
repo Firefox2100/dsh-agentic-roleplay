@@ -1,6 +1,6 @@
 {
   "id": "cast-small",
-  "description": "Three characters besides the player: mags, okafor and dev. The caf\u00e9 owner (lena) is removed with what referred to her; the building news is then known to mags and okafor only.",
+  "description": "Three characters besides the player: mags, okafor and dev. The caf\u00e9 owner (lena) is removed with what referred to her; Okafor knows the sale plan and Mags knows only the status of the lease.",
   "requires": [],
   "conflicts": [
     "cast-solo"
@@ -9,7 +9,17 @@
   "remove": [
     "characters/lena"
   ],
-  "add": {},
+  "add": {
+    "lore/lease-review/lore.json": {
+      "id": "lease-review",
+      "title": "The lease review",
+      "kind": "custom",
+      "scope": "listed",
+      "known_by": ["mags", "okafor"],
+      "body": "The landlord told Mags that the bakery's lease is under review.",
+      "subjects": [{ "kind": "location", "id": "bakery" }]
+    }
+  },
   "patch": {
     "characters/jo/character.json": {
       "relationships": [

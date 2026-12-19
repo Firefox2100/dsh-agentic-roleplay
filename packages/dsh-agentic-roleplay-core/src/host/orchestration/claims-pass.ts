@@ -23,7 +23,7 @@ export const CLAIMS_RESULT: ObjectJsonSchema = {
       items: {
         type: 'object',
         properties: {
-          line: { type: 'integer', description: 'The number of the line the claim is made in.' },
+          line: { type: 'integer', description: 'The event ID shown beside the spoken line that makes the claim.' },
           text: { type: 'string', description: 'The claim as one short statement about the world, the way the speaker means it.' },
         },
         required: ['line', 'text'],
@@ -64,7 +64,7 @@ export const CLAIMS_RESULT: ObjectJsonSchema = {
 }
 
 export interface SpokenLine {
-  /** Its number in the list the step is shown. */
+  /** The ID of the stored speech event, also used in the evidence list. */
   number: number
   round: RoundRecord
   entry: CommitEntry
@@ -78,8 +78,13 @@ export interface ClaimsAnswer {
 
 /** What the characters said aloud in the rounds, numbered: all the step reads of the story. */
 export function spokenLines(job: CommitJob): SpokenLine[] {
+  const events = new Map(job.store.story.events.list().map(event => [`${event.turn}.${event.round}:${event.text}`, event.id]))
   const lines: SpokenLine[] = []
-  for (const round of job.rounds) for (const entry of round.entries) if (entry.spoken && (entry.utterance ?? '').trim() !== '') lines.push({ number: lines.length + 1, round, entry })
+  for (const round of job.rounds) for (const entry of round.entries) {
+    if (!entry.spoken || (entry.utterance ?? '').trim() === '') continue
+    const id = events.get(`${round.turn}.${round.round}:${entry.name}: "${entry.utterance}"`)
+    if (id !== undefined) lines.push({ number: id, round, entry })
+  }
   return lines
 }
 
@@ -103,13 +108,15 @@ const settledByEvents = (claim: { verdict: string }): boolean => claim.verdict =
 export function claimsBrief(job: CommitJob, lines: readonly SpokenLine[]): string {
   const records = job.store.story.records({ only: ['claims'] })
   const so_far = (lines.length === 0 ? records.claims.filter(claim => !settledByEvents(claim)) : records.claims).slice(-CLAIMS_SHOWN)
-  const events = job.store.story.records({ rounds: job.rounds.map(round => ({ turn: round.turn, round: round.round })), only: ['events'] }).events
+  const rounds = new Set(job.rounds.map(({ turn, round }) => `${turn}.${round}`))
+  const events = job.store.story.events.list().filter(event => rounds.has(`${event.turn}.${event.round}`))
+  const spoken = new Set(lines.map(line => line.number))
   return [
-    'What was said:',
+    'What was said (cite the event ID as line):',
     ...lines.map(line => `${line.number}. ${line.entry.name}: "${unquoted(line.entry.utterance ?? '')}"`),
     '',
     'Events in this stretch:',
-    ...(events.length === 0 ? ['- none'] : events.map(event => `- id ${event.id}: ${event.text}`)),
+    ...(events.length === 0 ? ['- none'] : events.map(event => `- id ${event.id}: ${spoken.has(event.id) ? '(spoken line above)' : event.text}`)),
     '',
     'Claims already recorded:',
     ...(so_far.length === 0 ? ['- none'] : so_far.map(claim => `- ${claim.id}, ${claim.by ?? 'nobody in particular'}: ${claim.text} [asserted in event ${claim.asserted_in ?? 'unknown'}${claim.parts.length === 0 ? '' : `; parts: ${claim.parts.map(part => part.key).join(', ')}`}]`)),
@@ -129,8 +136,8 @@ export function applyClaims(job: CommitJob, lines: readonly SpokenLine[], answer
     const line = lines.find(candidate => candidate.number === claim.line)
     if (text === '' || line === undefined) { made.push(undefined); left.push(line === undefined ? `line ${String(claim.line)} is not one of the lines` : 'a claim without words'); continue }
     const said = `${line.entry.name}: "${line.entry.utterance}"`
-    const event = story.records({ rounds: [{ turn: line.round.turn, round: line.round.round }], only: ['events'] }).events.find(candidate => candidate.text === said)
-    if (event === undefined) { made.push(undefined); left.push(`the words of line ${line.number} are not recorded yet`); continue }
+    const event = story.events.get(line.number)
+    if (event === undefined || event.turn !== line.round.turn || event.round !== line.round.round || event.text !== said) { made.push(undefined); left.push(`the words of line ${line.number} are not recorded yet`); continue }
     try {
       const result = story.edit({ turn: line.round.turn, claims: [{ text, byCharacter: line.entry.character, assertedIn: event.id }] } satisfies RecordsEdit)
       made.push(result.claimIds?.[0])
@@ -185,6 +192,10 @@ export async function runClaimsPass(job: CommitJob, parent: Agent, signal: Abort
     persona: promptFor(parent, 'roleplay/claims-pass', language),
     prompt: claimsBrief(job, lines),
     result: CLAIMS_RESULT,
+    beforeSubmit: (answer: unknown) => {
+      const invalid = ((answer as ClaimsAnswer).claims ?? []).filter(claim => !lines.some(line => line.number === claim.line))
+      return invalid.length === 0 ? undefined : `Use only the event IDs next to the spoken lines for line: ${lines.map(line => line.number).join(', ') || '(none)'}.`
+    },
     maxCalls: 3,
   })
   return applyClaims(job, lines, answer)

@@ -354,7 +354,8 @@ function storeOf(session: Session, folder: string, problem: (message: string) =>
     pendingCommits: () => session.pendingCommits.list().map(entry => entry.payload as unknown as RoundRecord),
     completeCommits: (rounds) => {
       session.transaction(() => {
-        session.events.seal()
+        const keys = new Set(rounds.map(({ turn, round }) => `${turn}.${round}`))
+        session.events.seal(session.events.list().filter(event => !event.sealed && keys.has(`${event.turn}.${event.round}`)).map(event => event.id))
         session.pendingCommits.complete(rounds)
       })
     },

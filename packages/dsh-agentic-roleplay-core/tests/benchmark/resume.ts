@@ -12,10 +12,11 @@ export function rowKey(row: string, run: number): string {
 }
 
 /** The results a killed run left in its progress file. */
-export function readProgressFile(file: string): RowRun[] | undefined {
+export function readProgressFile(file: string, manifest?: string): RowRun[] | undefined {
   if (!existsSync(file)) return undefined
   try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { results?: RowRun[] }
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { results?: RowRun[]; manifest?: string }
+    if (manifest !== undefined && parsed.manifest !== manifest) return undefined
     return Array.isArray(parsed.results) ? parsed.results : undefined
   } catch {
     return undefined
@@ -108,13 +109,17 @@ export function resultFromTrace(events: readonly TraceLine[], row: Row, data: Be
 }
 
 /** Results of the rows whose traces reached an evaluation, in the order the rows were declared. */
-export function recoverFromTraces(rows: readonly Row[], data: BenchData, traceDir: string, repeat: number): RowRun[] {
+export function recoverFromTraces(rows: readonly Row[], data: BenchData, traceDir: string, repeat: number, manifest?: string): RowRun[] {
   const recovered: RowRun[] = []
   for (const row of rows) {
     for (let run = 1; run <= repeat; run += 1) {
       const file = join(traceDir, `${traceName(row.id, run)}.jsonl`)
       if (!existsSync(file)) continue
-      const result = resultFromTrace(readTrace(readFileSync(file, 'utf8')), row, data, run, file)
+      const events = readTrace(readFileSync(file, 'utf8'))
+      const header = events[0]
+      if (manifest !== undefined && (header?.kind !== 'header' || header['manifest'] !== manifest || header['data'] !== dataHash(data, row))) continue
+      if (manifest !== undefined && !events.some(event => event.kind === 'done')) continue
+      const result = resultFromTrace(events, row, data, run, file)
       if (result !== undefined) recovered.push(result)
     }
   }

@@ -319,6 +319,9 @@ export interface CommitReport {
   /** How many records were written. */
   writes: number
   notes: string
+  /** Publishes accepted edits inside the same transaction as the queue acknowledgement. */
+  publish?: () => void
+  timing?: { stageMs: number; claimsMs: number; keeperMs: number }
 }
 
 /**
@@ -659,7 +662,7 @@ export interface TriggerReport {
 /** Where a turn reads the cast and writes what it decided. */
 export interface TurnStore {
   /** What the story has recorded: events, what characters know, threads and summaries. */
-  readonly story: Pick<Session, 'metadata' | 'characters' | 'factions' | 'factionStates' | 'factionMemberships' | 'factionRelationships' | 'factionIntents' | 'lore' | 'events' | 'memories' | 'threads' | 'summaries' | 'recallRanked' | 'searchEvents' | 'edit' | 'records' | 'locations' | 'placements' | 'relationships' | 'knowledge' | 'consolidation' | 'planMove' | 'planKnownMove' | 'items' | 'slots' | 'triggers' | 'intents' | 'routines' | 'engagements' | 'clock' | 'variables' | 'triggers' | 'dice' | 'claims' | 'concealment' | 'groups' | 'transaction'>
+  readonly story: Pick<Session, 'metadata' | 'characters' | 'factions' | 'factionStates' | 'factionMemberships' | 'factionRelationships' | 'factionIntents' | 'lore' | 'events' | 'memories' | 'threads' | 'summaries' | 'recallRanked' | 'searchEvents' | 'edit' | 'records' | 'locations' | 'placements' | 'relationships' | 'knowledge' | 'consolidation' | 'planMove' | 'planKnownMove' | 'items' | 'slots' | 'triggers' | 'intents' | 'routines' | 'engagements' | 'clock' | 'variables' | 'triggers' | 'dice' | 'claims' | 'concealment' | 'groups' | 'transaction' | 'snapshotTo'>
   cast(): CastMember[]
   /** What the chat's settings say now; read at each round, so a change applies at once. */
   settings(): ChatSettings

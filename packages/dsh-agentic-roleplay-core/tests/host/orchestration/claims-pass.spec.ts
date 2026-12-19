@@ -9,9 +9,11 @@ describe('the step that maintains claims', () => {
   it('reads the lines, the events they belong to and the claims already recorded', () => {
     const { job, session } = jobOf(made('evidence-for'), 'en', 'pass')
     const lines = spokenLines(job)
-    expect(lines.map(line => [line.number, line.entry.character])).toEqual([[1, 'pavel']])
+    const speech = session.events.list().find(event => event.text.startsWith('Pavel:'))!
+    expect(lines.map(line => [line.number, line.entry.character])).toEqual([[speech.id, 'pavel']])
     const brief = claimsBrief(job, lines)
-    expect(brief).toContain('1. Pavel: "Yes, I took it from the study last night."')
+    expect(brief).toContain(`${speech.id}. Pavel: "Yes, I took it from the study last night."`)
+    expect(brief).toContain(`id ${speech.id}: (spoken line above)`)
     expect(brief).toContain('Mara saw Pavel carrying')
     expect(brief).toMatch(/- 1, odile: Pavel took the ledger from the study\. \[asserted in event 1\]/)
     session.close()

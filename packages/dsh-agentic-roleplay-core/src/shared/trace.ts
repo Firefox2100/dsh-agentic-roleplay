@@ -93,6 +93,41 @@ export interface TurnTrace {
   endedAt?: number
   /** From the start of the turn to the first request: the wait for earlier background work and the scene notice. */
   beforeMs?: number
+  /** Keeper jobs attributed to the turn that requested publication. */
+  keeperAttempts?: {
+    rounds: number
+    queueMs: number
+    attemptMs: number
+    publishMs: number
+    stageMs?: number
+    claimsMs?: number
+    keeperMs?: number
+    outcome: 'published' | 'failed' | 'cancelled'
+  }[]
+  /** Work completed by the variable tracker after this turn. */
+  variableTracking?: {
+    items: number
+    decided: number
+    escalated: number
+    fallbacks: number
+    decisionMs: number
+    classifierLlmMs: number
+    valueLlmMs: number
+  }
+  /** First pre-step hook timings. Recall wait counts only time remaining when the vector is needed. */
+  preparation?: {
+    downstreamMs: number
+    residencyMs: number
+    backgroundMs: number
+    backgroundJobs?: string[]
+    syncMs: number
+    timelineMs: number
+    recallWaitMs: number
+    totalMs: number
+    overlapsBackground: boolean
+  }
+  /** Time from DSH turn start to the tool results the transcript can render. */
+  delivery?: { previewMs?: number; outputMs?: number }
   /** The game master's requests with the parts of each prompt. */
   requests?: RequestStat[]
   calls?: MasterCall[]

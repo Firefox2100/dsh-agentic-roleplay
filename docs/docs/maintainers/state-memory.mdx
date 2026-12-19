@@ -14,7 +14,7 @@ The durable hierarchy moves from event to perception to recalled memory:
 - A belief records mutable knowledge beyond one event, a confidence of `doubtful`, `likely` or `sure`, and links to perceptions that support or contradict it. Relationships and entity-knowledge edges remain separate structured state.
 - Story threads, intents, commitments, goals, public and inner state, emotion, movement, items, variables, and plot progress have their own repositories.
 
-Rounds enter `pending_commits`. The game master may request `record_memory`; otherwise `memory.backlogRounds` (default `6`) is the backstop. A failed keeper leaves work queued. Read-back verification is controlled by `memory.verify` and must compare the written records with the source round before sealing.
+Rounds enter `pending_commits`. The keeper checks its edits against a private SQLite copy. An interrupted attempt discards those edits. An accepted attempt replays them in one live transaction with sealing for that batch and acknowledgement of those rounds. If the live record view changed while the keeper worked, the batch can be retried from the new view. The game master may request `record_memory`; otherwise `memory.backlogRounds` (default `6`) is the backstop. A failed keeper leaves work queued. Read-back verification is controlled by `memory.verify` and must compare the written records with the source round before sealing. `read_records` defaults to the due rounds and returns compact JSON. The keeper can ask for explicit rounds or use `history: true` for the whole record. The claims helper uses the same stored event ID for a spoken line and for evidence, and validates source IDs before accepting its submission.
 
 ## Recall pipeline
 

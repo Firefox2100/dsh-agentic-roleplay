@@ -45,4 +45,28 @@ describe('the tracked-value benchmark', () => {
     for (const benchmark of VARIABLE_CASES) results.push(await runVariableCase(benchmark, 'en', { mode: 'llm', ask: async ({ result }) => Object.fromEntries(Object.keys((result as { properties: Record<string, unknown> }).properties).map(key => [key, false])) }))
     expect(total(results)).toMatchObject({ tp: 0, fp: 0, fn: VARIABLE_CASES.reduce((sum, benchmark) => sum + Object.keys(benchmark.expect).length, 0) })
   })
+  it('counts an unnecessary value request even when it leaves the saved value unchanged', async () => {
+    const benchmark = VARIABLE_CASES.find(candidate => candidate.id === 'refused-payment')!
+    const result = await runVariableCase(benchmark, 'en', {
+      mode: 'llm',
+      ask: async ({ label }) => label === 'tracked values' ? { 'coins:arthur': true } : { 'coins:arthur': 40 },
+    })
+    expect(result).toMatchObject({ fp: 0, valueCalls: 1, unnecessaryValueKeys: ['coins:arthur'], missedValueKeys: [] })
+  })
+
+  it('tests a higher hybrid threshold without changing the product default', async () => {
+    const benchmark = VARIABLE_CASES.find(candidate => candidate.id === 'refused-payment')!
+    const decisions = {
+      decide: async (_state: unknown, questions: Record<string, unknown>) => ({
+        answers: Object.fromEntries(Object.keys(questions).map(key => [key, { type: 'noul', probability: key === 'coins:arthur' ? 0.57 : 0.05 }])),
+        model: 'test',
+      }),
+    } as never
+    const ask = async ({ label }: { label: string }) => ({ 'coins:arthur': label === 'tracked values' ? false : 40 })
+    const base = await runVariableCase(benchmark, 'en', { mode: 'hybrid', decisions, ask })
+    const trial = await runVariableCase(benchmark, 'en', { mode: 'hybrid', gateThreshold: 0.65, decisions, ask })
+    expect(base.unnecessaryValueKeys).toEqual(['coins:arthur'])
+    expect(trial.unnecessaryValueKeys).toEqual([])
+    expect(trial.decisions[0]?.report.escalated).toBe(1)
+  })
 })

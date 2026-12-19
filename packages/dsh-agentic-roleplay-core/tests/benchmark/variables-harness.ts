@@ -1,6 +1,6 @@
 import { createSessionStore } from '@dsh-agentic-roleplay/state'
 import type { DecisionService } from '@dsh-ai-providers/core'
-import type { VariableValue } from 'dsh-roleplay-model'
+import { translator, type VariableValue } from 'dsh-roleplay-model'
 import { shippedText } from '../../src/host/prompts/library.ts'
 import type { TrackJob, TurnStore } from '../../src/host/orchestration/boundaries.ts'
 import type { DecisionSite, GateMode, SiteReport } from '../../src/shared/decisions.ts'
@@ -35,18 +35,26 @@ export interface VariableCaseResult {
   /** Changes the case did not ask for and allowed. */
   tolerated: number
   valueWrong: number
+  unnecessaryValueKeys: string[]
+  missedValueKeys: string[]
+  valueCalls: number
   decisions: { site: DecisionSite; report: SiteReport }[]
   problems: string[]
 }
 
 export interface VariableDeps {
   mode: GateMode
+  gateThreshold?: number
+  reviewCandidates?: boolean
   /** The language model's answer to a request with a result schema. */
   ask: (request: { persona: string; prompt: string; result: unknown; label: string }) => Promise<unknown>
   decisions?: DecisionService
   /** Where the run's state and verdicts are written; the model's requests are written by whoever made `ask`. */
   trace?: Trace
 }
+
+const REVIEW_PROMPT = {"en": "Review each listed value against its own rule and subject. The list contains candidates, and some may be unchanged. Return the current value unchanged unless confirmed events explicitly justify a change under its rule. Return a number within its bounds, true or false for a flag, or one of the allowed words for a choice. For a number that changes, use the amount the rule and events support. Give a value for every listed key and no others.", "zh": "按各自的更新规则和对象复核每个列出的数值。这些数值只是候选项，有些可能没有变化。只有已经发生的事明确符合该数值的更新规则时才修改，否则原样返回当前值。数字在规定范围内取值，标记填写 true 或 false，选项填写允许的词之一。数字的变化幅度要符合规则和已经发生的事。为每个列出的键返回一个值，不添加其他键。"}
+const REVIEW_HEADING = {"en": "Candidate values to review:", "zh": "待复核的数值："}
 
 const signal = new AbortController().signal
 
@@ -65,7 +73,7 @@ export async function runVariableCase(benchmark: VariableCase, language: Languag
       const def = defs.find(candidate => candidate.key === variable)!
       session.variables.set(variable, def.subject, subject === 'world' ? 0 : session.characters.getBySourceId(subject)!.id, { value: startValue(given, language) }, 0)
     }
-    const settings = { ...DEFAULT_SETTINGS, prompts: { ...DEFAULT_SETTINGS.prompts, language }, decisions: { ...DEFAULT_SETTINGS.decisions, variables: deps.mode } }
+    const settings = { ...DEFAULT_SETTINGS, prompts: { ...DEFAULT_SETTINGS.prompts, language }, decisions: { ...DEFAULT_SETTINGS.decisions, variables: deps.mode, gateThreshold: deps.gateThreshold ?? DEFAULT_SETTINGS.decisions.gateThreshold } }
     const store = {
       story: session,
       cast: () => session.characters.list().map(character => ({ key: character.sourceId, character })),
@@ -75,14 +83,26 @@ export async function runVariableCase(benchmark: VariableCase, language: Languag
     } as unknown as TurnStore
     const trace = deps.trace ?? Trace.off
     const turn = benchmark.turn(language)
-    trace.state('setup', { case: benchmark.id, language, kind: benchmark.kind, mode: deps.mode, start: benchmark.start ?? {}, expect: benchmark.expect, allow: benchmark.allow ?? [], input: turn.input, deeds: turn.deeds, narration: turn.narration })
+    trace.state('setup', { case: benchmark.id, language, kind: benchmark.kind, mode: deps.mode, gateThreshold: settings.decisions.gateThreshold, start: benchmark.start ?? {}, expect: benchmark.expect, allow: benchmark.allow ?? [], input: turn.input, deeds: turn.deeds, narration: turn.narration })
     const job: TrackJob = { chat: 'bench', turn: 4, store, input: turn.input, deeds: turn.deeds, narration: turn.narration }
     const scene = `${job.input}\n${job.deeds.join('\n')}\n${job.narration}`
     const before = trackedItems(store, scene)
     trace.state('asked-about', before.map(item => ({ key: item.key, kind: item.variable.kind, value: item.value })))
+    const requestedValues = new Set<string>()
+    let valueCalls = 0
     const tracker = variableTracker({
       agentOf: () => undefined, problem: (message) => { problems.push(message) }, ...deps.decisions === undefined ? {} : { decisions: () => deps.decisions },
-      ask: deps.ask,
+      ask: async request => {
+        if (request.label === 'new values') {
+          valueCalls += 1
+          for (const key of request.result.required ?? []) requestedValues.add(key)
+          if (deps.reviewCandidates) {
+            const heading = translator(language)('The values that changed, to be given a new value:')
+            return deps.ask({ ...request, persona: REVIEW_PROMPT[language], prompt: request.prompt.replace(heading, REVIEW_HEADING[language]) })
+          }
+        }
+        return deps.ask(request)
+      },
     })
     const began = Date.now()
     await tracker.track(job, signal)
@@ -107,6 +127,9 @@ export async function runVariableCase(benchmark: VariableCase, language: Languag
       fp: items.filter(item => item.expected === undefined && item.changed && !(benchmark.allow ?? []).includes(item.key)).length,
       tolerated: items.filter(item => item.expected === undefined && item.changed && (benchmark.allow ?? []).includes(item.key)).length,
       valueWrong: items.filter(item => item.valueOk === false).length,
+      unnecessaryValueKeys: [...requestedValues].filter(key => !(key in benchmark.expect) && !(benchmark.allow ?? []).includes(key)),
+      missedValueKeys: Object.keys(benchmark.expect).filter(key => !requestedValues.has(key)),
+      valueCalls,
     }
   } finally { session.close() }
 }

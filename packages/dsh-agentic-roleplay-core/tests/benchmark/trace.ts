@@ -20,6 +20,7 @@ export interface TraceHeader {
   options?: unknown
   /** A hash of the data the row was made from, so a rerun after an edit is not mistaken for the same run. */
   data?: string
+  manifest?: string | undefined
 }
 
 export class Trace {

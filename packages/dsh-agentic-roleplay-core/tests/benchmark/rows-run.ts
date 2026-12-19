@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { NarrationSegment } from '../../src/shared/narration.ts'
 import { chatLanguage, evaluate, held, worldOfRow, type BenchData, type Observation, type Row, type Snapshot, type Script, type Verdict } from './framework/index.ts'
+import type { TurnTrace } from '../../src/shared/trace.ts'
 import type { TimelineView } from '../../src/shared/timeline.ts'
 import { liveDecisionService, newCounters } from './live.ts'
 import { judgeVoice, sheetsOf } from './voice.ts'
@@ -338,7 +339,9 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
       last = say
       const before = await rig.turns(story())
       trace.event('request', { service: 'story', say, step: index + 1 })
+      const submitted = Date.now()
       await rig.api('/sessions/message', { method: 'POST', body: JSON.stringify({ id: story(), text: say }) })
+      const acknowledged = Date.now()
       while (await rig.turns(story()) === before) {
         if (Date.now() - sent > TURN_LIMIT_MS) throw new Error(`no turn finished within ${TURN_LIMIT_MS / 60_000} minutes`)
         // a turn the program ended without delivering is told to the player as a note: waiting out the limit for it would only hide why the row failed
@@ -347,12 +350,29 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
         if (stopped !== undefined) throw new Error(`the turn ended without an answer: ${stopped.lines.join(' ')}`)
         await sleep(POLL_MS)
       }
+      const detected = Date.now()
       const delivered = await rig.api<Delivered>(`/sessions/export?id=${story()}&format=json&annotated=1`)
-      const segments = delivered.turns.at(-1)?.output?.segments ?? []
-      const ooc = delivered.turns.at(-1)?.output?.ooc
+      const deliveredTurn = delivered.turns.at(-1)
+      const segments = deliveredTurn?.output?.segments ?? []
+      const ooc = deliveredTurn?.output?.ooc
       trace.event('response', { service: 'story', ms: Date.now() - sent, raw: segments })
       // the sections of the scene the game master was given in this turn, from the program's own trace of it
-      const scene = await rig.api<{ trace?: { turn: number; scene?: { id: string }[] }[] }>(`/sessions/settings?id=${story()}`).then(read => [...(read.trace ?? [])].sort((a, b) => a.turn - b.turn).at(-1)?.scene?.map(part => part.id), () => undefined)
+      const exported = Date.now()
+      const diagnostics = await rig.api<{ trace?: TurnTrace[] }>(`/sessions/settings?id=${story()}`).then(read => read.trace?.find(entry => entry.turn === deliveredTurn?.turn), () => undefined)
+      const scene = diagnostics?.scene?.map(part => part.id)
+      trace.event('timing', {
+        service: 'story', step: index + 1,
+        submitToAcknowledgementMs: acknowledged - submitted,
+        submitToDeliveryDetectionMs: detected - submitted,
+        exportMs: exported - detected,
+        host: diagnostics === undefined ? undefined : {
+          beforeFirstStepMs: diagnostics.beforeMs,
+          preparation: diagnostics.preparation,
+          delivery: diagnostics.delivery,
+          requests: diagnostics.requests?.map(({ step, prompt, cached, output, waitMs, ms, stop }) => ({ step, prompt, cached, output, waitMs, ms, stop })),
+          calls: diagnostics.calls?.map(({ tool, ms, failed }) => ({ tool, ms, failed })),
+        },
+      })
       steps.push({ segments, ...(ooc === undefined ? {} : { ooc }), ...(scene === undefined ? {} : { scene }) })
       played.push({ say, seconds: Math.round((Date.now() - sent) / 1000), segments, continuity: continuityOf(rig.root, story()) })
     }
@@ -429,6 +449,13 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
   if (session !== undefined) {
     // what runs in the background after the last turn (suggestions, the keeper, tracked values) gets a moment to finish, so that its logs are whole
     await sleep(SETTLE_MS)
+    const diagnostics = await rig.api<{ trace?: TurnTrace[] }>(`/sessions/settings?id=${session}`).then(read => read.trace ?? [], () => [])
+    const timedVariables = diagnostics.flatMap(({ turn, variableTracking, tracked }) => variableTracking === undefined ? [] : [{ turn, ...variableTracking, writes: tracked?.length ?? 0 }])
+    const timedKeeper = diagnostics.flatMap(({ turn, keeperAttempts }) => keeperAttempts?.map(attempt => ({ turn, ...attempt })) ?? [])
+    if (timedVariables.length > 0) trace.state('variable tracking timings', timedVariables)
+    if (timedKeeper.length > 0) trace.state('keeper timings', timedKeeper)
+    const delivery = diagnostics.flatMap(({ turn, delivery, startedAt, endedAt }) => delivery === undefined ? [] : [{ turn, ...delivery, ...endedAt === undefined ? {} : { dshEndMs: endedAt - startedAt } }])
+    if (delivery.length > 0) trace.state('transcript delivery timings', delivery)
     const scored = await reportScores(session, row.id, verdicts).catch((error: unknown) => `the scores could not be sent: ${error instanceof Error ? error.message : String(error)}`)
     if (scored !== undefined) trace.note(scored)
     if (keepLogTo !== undefined) { const kept = keepChatLog(`session-${session}`, keepLogTo); if (kept !== undefined) trace.note(`the game master's log is kept at ${kept}`) }
@@ -443,7 +470,7 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
     } catch (error) { trace.note(`the helpers' logs could not be read: ${error instanceof Error ? error.message : String(error)}`) }
     usage = await usageOf(rig, [session, ...earlier])
     if (usage !== undefined) trace.state('usage', usage)
-    for (const gone of [session, ...earlier]) await rig.api(`/sessions/item?id=${gone}`, { method: 'DELETE' }).catch((error: unknown) => { trace.note(`the story could not be deleted: ${error instanceof Error ? error.message : String(error)}`) })
+    for (const gone of [session, ...earlier]) await rig.api(`/sessions/item?id=${gone}`, { method: 'DELETE', signal: AbortSignal.timeout(90_000) }).catch((error: unknown) => { trace.note(`the story could not be deleted: ${error instanceof Error ? error.message : String(error)}`) })
   }
   await rm(folder, { recursive: true, force: true })
   await rm(scratch, { recursive: true, force: true })

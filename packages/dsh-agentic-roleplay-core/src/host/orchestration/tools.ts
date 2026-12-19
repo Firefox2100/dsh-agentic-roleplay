@@ -510,14 +510,14 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
       goes_to: { type: 'string', description: 'The key of the place the player\'s character is going to, only when what it tries is to go, walk or travel to another place, or to enter one (the market, the cellar, home). Leave it out for anything else. If you do not then record the move with resolve_round, you are asked to before the output is delivered.' },
       uncertain: { type: 'boolean', required: true, description: 'Always answer, when it can work: true when it can plainly go either way and the result matters to the story, such as talking round someone wary or hostile, a hard lock, a stealthy approach past someone watching, a climb, a leap, a chase, a fight, a hurried search; false for what plainly succeeds (walking, opening an unlocked door, asking a friendly question) or has nothing at stake. When it is true and you have dice tools, you roll for it before anyone is asked to act and the dice decide; without dice tools it changes nothing.' },
       reason: { type: 'string', required: true, description: 'What the character tries, and the rule or the fact that decides it, in a sentence.' },
-      preview: { type: 'string', description: 'When allowed is true and this chat shows a preview of the scene: the two or three sentences that show the player how the scene opens, written here to show them in the same step. It must not decide, say or imply anything any character does, says, decides or thinks, and must end on the open question of the moment. Omit it to call preview_scene afterwards instead, when the action cannot work, and when the attempt is uncertain (the preview then comes after the dice).' },
+      preview: { type: 'string', description: 'When allowed is true and this chat shows a preview of the scene: the two or three sentences that show the player how the scene opens, written here to show them in the same step. It must not decide, say or imply anything any character does, says, decides or thinks, and must end on the open question of the moment. Include it on this call when the action can work, previews are enabled and no roll is needed. Leave it out for a failed ruling or when a roll is needed first.' },
     },
     output: {
       schema: { type: 'json' },
       render: (_args, value) => {
-        const v = value as unknown as { allowed: boolean; roll?: true; quick?: true; elsewhere?: true; reason: string; previewed?: true }
+        const v = value as unknown as { allowed: boolean; roll?: true; quick?: true; elsewhere?: true; reason: string; preview?: string }
         return [{ type: 'text', text: v.allowed
-          ? `Judged: it can work${v.roll === true ? ` but it is uncertain: roll for it now with roll_check (list_checks shows the checks), naming the character it is for; nobody is asked to act before the dice are rolled.${v.quick === true ? ' When nobody else needs to react and nothing moves or changes hands, settle it in one step with roll_and_narrate instead: it rolls for you and ends the turn. Otherwise' : ' Then'}` : '.'}${v.previewed === true ? ' The preview is shown.' : ''} ${v.roll === true ? '' : 'Now '}call ${v.previewed === true ? '' : `${PREVIEW_TOOL} (when the scene asks for it) and `}${ACTIVATE_TOOL}, describing only what the character does.`
+          ? `Judged: it can work${v.roll === true ? ` but it is uncertain: roll for it now with roll_check (list_checks shows the checks), naming the character it is for; nobody is asked to act before the dice are rolled.${v.quick === true ? ' When nobody else needs to react and nothing moves or changes hands, settle it in one step with roll_and_narrate instead: it rolls for you and ends the turn. Otherwise' : ' Then'}` : '.'}${v.preview === undefined ? '' : ` The preview is shown.\n${encodePreview(v.preview)}\n`} ${v.roll === true ? '' : 'Now '}call ${v.preview !== undefined ? '' : `${PREVIEW_TOOL} (when the scene asks for it) and `}${ACTIVATE_TOOL}, describing only what the character does.`
           : `Judged: it cannot work${v.elsewhere === true ? ` (${v.reason})` : ''}. Play the failed attempt: ${RESOLVE_TOOL} with one outcome for the player's character (result failed, one sentence: what it does, what comes of it, why not) and nothing else, then ${NARRATE_TOOL}. Narrate what a witness would see of the attempt, never the effect the player claimed.` }]
       },
     },
@@ -528,9 +528,8 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
       const judged = deps.engine.judge(owner, args.allowed, args.reason, args.at, args.uncertain, args.goes_to)
       const store = deps.stores(owner.chat)
       const preview = judged.allowed && judged.roll !== true && store !== undefined && store.settings().preview.enabled && args.preview !== undefined && args.preview.trim() !== ''
-      if (preview) deps.engine.preview(owner, args.preview as string)
       return record(preview
-        ? { ...judged, previewed: true }
+        ? { ...judged, preview: deps.engine.preview(owner, args.preview as string) }
         : judged.roll === true && store !== undefined && toolEnabled(store.settings().tools, 'gameMaster', 'roll_and_narrate') ? { ...judged, quick: true } : judged)
     },
   })

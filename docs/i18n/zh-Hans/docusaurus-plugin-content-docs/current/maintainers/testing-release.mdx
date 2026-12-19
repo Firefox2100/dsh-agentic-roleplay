@@ -71,3 +71,5 @@ pnpm test:coverage
 - **重排序试验**：`BENCH_LIVE=1 npx vitest run tests/benchmark/rerank.spec.ts` 对三组带标注的数据（数值、事物、背景）里的每一对，分别按嵌入相近度和重排序模型排序，并统计真正的重复对有多少落进检查会交给模型询问的那十二对里。
 
 不要根据未标注的世界集合去调阈值：先在这里加一个用例。
+
+状态转移评测比较泛化的变化问题和给定候选值的转移问题。配置 `BENCH_LLM_URL` 和 `BENCH_DECISION_URL`，用 `BENCH_LIVE=1` 运行 `tests/benchmark/state-transitions.spec.ts`。用 `BENCH_TRANSITION_SET=holdout` 与 `BENCH_TRANSITION_HYBRID=1` 在保留用例上检查独立的是／否阈值，并实际调用回退模型。用 `BENCH_TRANSITION_SET=transfers` 比较逐键路由与成组收付款，在内存会话中核对双方余额。交易的关联键与候选值由测试用例提供；漏改、误改和只更新一方分别计数。

@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { applyClaims, claimsBrief, CLAIMS_RESULT, spokenLines, type ClaimsAnswer } from '../../src/host/orchestration/claims-pass.ts'
 import { shippedText } from '../../src/host/prompts/library.ts'
 import { LANGUAGES, type Language } from './language.ts'
-import { liveContext, newCounters, type LiveOptions } from './live.ts'
+import { liveContext, liveStructured, newCounters, type LiveOptions } from './live.ts'
 import { Trace } from './trace.ts'
 import { CLAIMS_CASES, type ClaimsCase } from './claims-cases.ts'
 import { jobOf } from './claims.ts'
@@ -16,13 +16,14 @@ import { jobOf } from './claims.ts'
  *
  *   BENCH_LIVE=1 BENCH_LABEL=pass npx vitest run tests/benchmark/claims-pass.spec.ts
  *
- * Choices (environment): BENCH_LLM_MODEL, BENCH_LLM_URL, BENCH_REASONING, BENCH_LANGS, BENCH_REPEAT, BENCH_OUT, BENCH_TRACE=0.
+ * Choices (environment): BENCH_LLM_MODEL, BENCH_LLM_URL, BENCH_REASONING, BENCH_LANGS, BENCH_REPEAT, BENCH_CLAIMS_STRUCTURED=1, BENCH_OUT, BENCH_TRACE=0.
  */
 const live = process.env['BENCH_LIVE'] !== undefined
 const env = (name: string, fallback: string): string => process.env[name] ?? fallback
 const label = env('BENCH_LABEL', 'pass')
 const languages = env('BENCH_LANGS', LANGUAGES.join(',')).split(',') as Language[]
 const repeat = Number(env('BENCH_REPEAT', '3'))
+const structured = process.env['BENCH_CLAIMS_STRUCTURED'] === '1'
 const only = process.env['BENCH_CASES']?.split(',')
 const out = env('BENCH_OUT', join(import.meta.dirname, '..', '..', '..', '..', 'eval', 'results'))
 const KINDS = ['theory', 'plain', 'rivals', 'compatible', 'talk', 'against', 'for', 'replaced'] as const
@@ -59,7 +60,7 @@ const results: Result[] = []
 afterAll(() => {
   if (!live || results.length === 0) return
   const by = (rows: Result[]) => ({ runs: rows.length, clean: rows.filter(row => row.problems.length === 0 && row.failed === undefined).length, failed: rows.filter(row => row.failed !== undefined).length })
-  const summary = { label, llm: base.llm.model, all: by(results), ...Object.fromEntries(LANGUAGES.map(language => [language, by(results.filter(row => row.language === language))])), ...Object.fromEntries([...new Set(results.map(row => row.kind))].map(kind => [kind, by(results.filter(row => row.kind === kind))])) }
+  const summary = { label, structured, llm: base.llm.model, all: by(results), ...Object.fromEntries(LANGUAGES.map(language => [language, by(results.filter(row => row.language === language))])), ...Object.fromEntries([...new Set(results.map(row => row.kind))].map(kind => [kind, by(results.filter(row => row.kind === kind))])) }
   const file = join(out, `claims-pass-${label}.json`)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${JSON.stringify({ summary, results }, null, 1)}\n`)
@@ -103,12 +104,13 @@ describe.skipIf(!live)(`the claims step benchmark, live (${label})`, () => {
       for (let run = 1; run <= repeat; run += 1) {
         it(`${language} ${made.id} #${run}`, async () => {
           const trace = process.env['BENCH_TRACE'] === '0' ? Trace.off : Trace.open(join(out, 'traces', label), `${language}-${made.id}-${run}`, { id: made.id, label, language, run })
-          const context = liveContext(base, language, newCounters(trace))
+          const counters = newCounters(trace)
           const { job, session, priorClaims } = jobOf(made, language, 'pass')
           const row: Result = { id: made.id, kind: made.kind, language, run, problems: [] }
           try {
             const lines = spokenLines(job)
-            const answer = lines.length === 0 && priorClaims.length === 0 ? {} : await context.run({ persona: shippedText('roleplay/claims-pass', language, { language: language === 'en' ? 'English' : 'Chinese' }), prompt: claimsBrief(job, lines), result: CLAIMS_RESULT, maxTokens: 1200 } as never) as ClaimsAnswer
+            const request = { persona: shippedText('roleplay/claims-pass', language, { language: language === 'en' ? 'English' : 'Chinese' }), prompt: claimsBrief(job, lines), result: CLAIMS_RESULT, maxTokens: 1200 }
+            const answer = lines.length === 0 && priorClaims.length === 0 ? {} : await (structured ? liveStructured(base, counters)(request) : liveContext(base, language, counters).run(request as never)) as ClaimsAnswer
             applyClaims(job, lines, answer)
             row.problems = scorePass(made, session, priorClaims)
             trace.event('expect', { problems: row.problems, held: row.problems.length === 0 })

@@ -4,7 +4,7 @@ import { fallbackSuggestions } from './suggestion-fallback.ts'
 import type { RoutineMove } from '../clock/agenda.ts'
 import type { OffSceneItem } from '../clock/offscene.ts'
 import { ClockError, type SkipRequest } from '../clock/story-clock.ts'
-import { type Boundaries, type CastMember, type CharacterRequest, type CreateReport, type TriggerReport, type TurnStore } from './boundaries.ts'
+import { type Boundaries, type CastMember, type CharacterRequest, type CommitReport, type CreateReport, type TriggerReport, type TurnStore } from './boundaries.ts'
 import { AfterTurnJobs } from './after-turn.ts'
 import { type CharacterAction, type CharacterFailure, type CharacterReport, type NarrationSegment, type Outcome, type TurnOutput, type Utterance } from './protocol.ts'
 import { askCharacters } from './character-attempt.ts'
@@ -119,6 +119,7 @@ export class TurnEngine {
   private readonly objections = new Map<string, { missing: string; count: number }>()
   /** What runs in the background of each chat and writes to its story, other than the records: fitting in what was made up, and the characters away. */
   private readonly working = new Map<string, Set<Promise<unknown>>>()
+  private readonly jobKinds = new WeakMap<Promise<unknown>, string>()
   private readonly optionalJobs = new WeakSet<Promise<unknown>>()
   private readonly afterTurn: AfterTurnJobs
   /** What a reflection the player asked for is cancelled with, as `stop` does for the turn. */
@@ -143,7 +144,7 @@ export class TurnEngine {
     /** The most calls the provider's concurrency groups let run at once for this chat's route; undefined when not known. */
     private readonly room: (chat: string) => number | undefined = () => undefined,
   ) {
-    this.afterTurn = new AfterTurnJobs({ boundaries: () => this.boundaries(), stores: chat => this.stores(chat), track: (chat, job, optional) => { this.track(chat, job, optional) }, problem: (message, chat) => { this.problem(message, chat) }, written: chat => { this.written(chat) } })
+    this.afterTurn = new AfterTurnJobs({ boundaries: () => this.boundaries(), stores: chat => this.stores(chat), track: (chat, job, kind, optional) => { this.track(chat, job, kind, optional) }, problem: (message, chat) => { this.problem(message, chat) }, written: chat => { this.written(chat) } })
   }
 
   /**
@@ -611,7 +612,7 @@ export class TurnEngine {
       .catch((error: unknown) => {
         if (!state.cancel.signal.aborted) this.problem(`characters away from the player were not asked about what fell due: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
       })
-      .finally(() => { this.offstage.delete(owner.chat) }))
+      .finally(() => { this.offstage.delete(owner.chat) }), 'offstage')
   }
 
   private runOffScene(owner: TurnOwner, state: TurnState, store: TurnStore, due: readonly OffSceneItem[], limit: number, run: RunCharacter, stillThis: () => boolean = () => this.states.get(owner.chat) === state): Promise<void> {
@@ -761,10 +762,11 @@ export class TurnEngine {
   }
 
   /** `optional` work (reflection) is waited for by anything that moves or ends the story, but not by the next turn: it only adds beliefs, and a pass can take minutes. */
-  private track(chat: string, job: Promise<unknown>, optional = false): void {
+  private track(chat: string, job: Promise<unknown>, kind: string, optional = false): void {
     const set = this.working.get(chat) ?? new Set<Promise<unknown>>()
     this.working.set(chat, set)
     set.add(job)
+    this.jobKinds.set(job, kind)
     if (optional) this.optionalJobs.add(job)
     void job.finally(() => { set.delete(job) })
   }
@@ -789,11 +791,13 @@ export class TurnEngine {
   }
 
   /** Resolves when nothing of the chat writes to its story any more: the records, what was made up being fitted in, the characters away, the suggestions. */
-  async quiesce(chat: string, options: { skipOptional?: boolean } = {}): Promise<void> {
+  async quiesce(chat: string, options: { skipOptional?: boolean; onWait?: (kind: string) => void } = {}): Promise<void> {
     for (;;) {
       const working = [...(this.working.get(chat) ?? [])].filter(job => options.skipOptional !== true || !this.optionalJobs.has(job))
       const jobs = [...working, ...(this.chains.has(chat) ? [this.chains.get(chat)!] : [])]
       if (jobs.length === 0 || (this.runs.get(chat) ?? 0) === 0 && working.length === 0) return
+      for (const job of working) options.onWait?.(this.jobKinds.get(job) ?? 'unknown')
+      if ((this.runs.get(chat) ?? 0) > 0) options.onWait?.('records')
       await Promise.allSettled(jobs)
     }
   }
@@ -932,27 +936,43 @@ export class TurnEngine {
    * follow one another, and a failed run leaves its rounds queued for the next one.
    */
   private write(owner: TurnOwner, state: TurnState): void {
+    const queuedAt = performance.now()
     this.runs.set(owner.chat, (this.runs.get(owner.chat) ?? 0) + 1)
     this.chains.set(owner.chat, (this.chains.get(owner.chat) ?? Promise.resolve()).then(async () => {
       const store = this.stores(owner.chat)
       const rounds = store?.pendingCommits() ?? []
       if (store === undefined || rounds.length === 0) return
+      const startedAt = performance.now()
+      let attemptMs = 0
+      let publishMs = 0
+      let stages: CommitReport['timing']
+      let outcome: 'published' | 'failed' | 'cancelled' = 'failed'
       const player = store.story.characters.list().find(character => character.control === 'player')
       const known = new Set(player === undefined ? [] : store.story.memories.list(player.id).map(memory => memory.id))
       try {
-        await this.boundaries().committer.commit({ chat: owner.chat, rounds, store, ...(state.focus.length === 0 ? {} : { focus: [...state.focus] }) }, state.cancel.signal)
+        const report = await this.boundaries().committer.commit({ chat: owner.chat, rounds, store, ...(state.focus.length === 0 ? {} : { focus: [...state.focus] }) }, state.cancel.signal)
+        const publishingAt = performance.now()
+        attemptMs = Math.round(publishingAt - startedAt)
+        stages = report?.timing
+        state.cancel.signal.throwIfAborted()
+        try {
+          store.story.transaction(() => {
+            report?.publish?.()
+            store.completeCommits(rounds)
+          })
+          outcome = 'published'
+        } finally { publishMs = Math.round(performance.now() - publishingAt) }
         if (player !== undefined && store.settings().memory.cards) {
           const written = store.story.memories.list(player.id).filter(memory => !known.has(memory.id)).map(memory => memory.text).slice(0, 8)
           if (written.length > 0) {
             try { store.addNote('memory', owner.turn, written) } catch (error) { this.problem(`the memory card could not be shown: ${error instanceof Error ? error.message : String(error)}`, owner.chat) }
           }
         }
-        store.completeCommits(rounds)
         state.focus = []
         this.failedRuns.delete(owner.chat)
         this.written(owner.chat)
       } catch (error) {
-        if (state.cancel.signal.aborted) return
+        if (state.cancel.signal.aborted) { outcome = 'cancelled'; return }
         const failed = (this.failedRuns.get(owner.chat) ?? 0) + 1
         const label = rounds.map(round => `${round.turn}.${round.round}`).join(', ')
         this.problem(`the records of ${label} were not written: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
@@ -960,6 +980,9 @@ export class TurnEngine {
         this.failedRuns.delete(owner.chat)
         store.completeCommits(rounds)
         this.problem(`the records of ${label} were given up after ${MAX_FAILED_RUNS} failed runs: what the game master decided stands, but those rounds are not in the memory`, owner.chat)
+      } finally {
+        const timing = { rounds: rounds.length, queueMs: Math.round(startedAt - queuedAt), attemptMs: attemptMs || Math.round(performance.now() - startedAt), publishMs, outcome, ...stages }
+        try { store.recordTrace?.(owner.turn, {}, current => ({ keeperAttempts: [...current.keeperAttempts ?? [], timing].slice(-8) })) } catch { /* diagnostics do not change the commit */ }
       }
     }).finally(() => { this.runs.set(owner.chat, (this.runs.get(owner.chat) ?? 1) - 1) }))
   }
@@ -1006,7 +1029,7 @@ export class TurnEngine {
           this.problem(`suggestions for turn ${owner.turn} could not be made from the story either: ${failed instanceof Error ? failed.message : String(failed)}`, owner.chat)
         }
       }).finally(() => { if (this.suggestionCancels.get(owner.chat) === controller) this.suggestionCancels.delete(owner.chat) })
-    this.track(owner.chat, job, true)
+    this.track(owner.chat, job, 'suggestions', true)
   }
 
   /** After the output is delivered: start writing what is due, without waiting for it. */

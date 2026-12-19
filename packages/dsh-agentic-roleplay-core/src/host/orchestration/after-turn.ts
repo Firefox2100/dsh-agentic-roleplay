@@ -11,7 +11,7 @@ export interface AfterTurnDeps {
   boundaries: () => Boundaries
   stores: (chat: string) => TurnStore | undefined
   /** Keeps a job among what the chat has in flight, so that a rewind or a halt waits for it. */
-  track: (chat: string, job: Promise<unknown>, optional?: boolean) => void
+  track: (chat: string, job: Promise<unknown>, kind: string, optional?: boolean) => void
   problem: (message: string, chat?: string) => void
   /** Told when a job wrote to the story, so that what is new can be indexed. */
   written: (chat: string) => void
@@ -75,7 +75,7 @@ export class AfterTurnJobs {
     this.deps.track(owner.chat, this.deps.boundaries().variableTracker.track({ chat: owner.chat, turn: owner.turn, store, ...facts }, cancel)
       .then((set) => { if (set > 0) this.deps.written(owner.chat) })
       .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the tracked values were not looked at: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.tracking.delete(owner.chat) }))
+      .finally(() => { this.tracking.delete(owner.chat) }), 'variables')
   }
 
   /** Characters the story told or left to wait for the player are kept where they are until the player comes to them. */
@@ -86,7 +86,7 @@ export class AfterTurnJobs {
     this.deps.track(owner.chat, this.deps.boundaries().errandKeeper.keep({ chat: owner.chat, turn: owner.turn, store, ...facts }, cancel)
       .then((kept) => { if (kept > 0) this.deps.written(owner.chat) })
       .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`who waits for the player was not looked at: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.erranding.delete(owner.chat) }))
+      .finally(() => { this.erranding.delete(owner.chat) }), 'errands')
   }
 
   /** Whether a reflection is running for the chat. */
@@ -135,7 +135,7 @@ export class AfterTurnJobs {
         const pending = this.pendingReflections.get(owner.chat)
         this.pendingReflections.delete(owner.chat)
         if (pending !== undefined && !pending.cancel.aborted) this.reflect(pending.owner, pending.reason, pending.cancel)
-      }), true)
+      }), 'reflection', true)
   }
 
   /** Fit what was made up into the rest of the world, when enough of it is waiting or some has waited long; with `idle` (the player is away and no turn will come to age it) whatever waits. */
@@ -150,7 +150,7 @@ export class AfterTurnJobs {
     this.deps.track(owner.chat, this.deps.boundaries().author.consolidate({ chat: owner.chat, turn: owner.turn, store }, cancel)
       .then(() => { this.deps.written(owner.chat) })
       .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`made-up characters and places were not fitted into the world: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.consolidating.delete(owner.chat) }))
+      .finally(() => { this.consolidating.delete(owner.chat) }), 'consolidation')
   }
 
   /** The organisations whose time has come decide what they do; the strategist holds the limits. */
@@ -161,7 +161,7 @@ export class AfterTurnJobs {
     this.deps.track(owner.chat, this.deps.boundaries().strategist.strategize({ chat: owner.chat, turn: owner.turn, store }, cancel)
       .then((report) => { if (report.acted.length > 0) this.deps.written(owner.chat) })
       .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`organisations were not asked what they do: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.strategizing.delete(owner.chat) }))
+      .finally(() => { this.strategizing.delete(owner.chat) }), 'strategy')
   }
 
   /** What a trigger asked the world author to make (a beat with `dispatch: author`) is made now, one request after the other: the game master is never asked, so it cannot ignore it. */
@@ -182,7 +182,7 @@ export class AfterTurnJobs {
           if (!cancel.aborted) this.deps.problem(`the world author could not make what a trigger asked for: ${messageOf(error)}`, owner.chat)
         }
       }
-    })().finally(() => { this.casting.delete(owner.chat) }))
+    })().finally(() => { this.casting.delete(owner.chat) }), 'casting')
   }
 
   /** The story's plan is looked at when the records say it needs it (or every few turns), in the background: it only ever sets beats and cues. */
@@ -230,7 +230,7 @@ export class AfterTurnJobs {
         const pending = this.pendingPlans.get(owner.chat)
         this.pendingPlans.delete(owner.chat)
         if (pending !== undefined && !pending.cancel.aborted) this.look(pending.owner, pending.reason, pending.cancel)
-      }), true)
+      }), 'plan', true)
   }
 
   /** The statements that triggers wait on are judged; a trigger fires from the verdict at the next look. */
@@ -240,6 +240,6 @@ export class AfterTurnJobs {
     this.judging.add(owner.chat)
     this.deps.track(owner.chat, this.deps.boundaries().judge.judge({ chat: owner.chat, turn: owner.turn, store }, cancel)
       .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the statements triggers wait on were not judged: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.judging.delete(owner.chat) }))
+      .finally(() => { this.judging.delete(owner.chat) }), 'claims')
   }
 }

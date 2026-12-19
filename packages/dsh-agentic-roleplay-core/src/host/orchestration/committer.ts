@@ -1,3 +1,4 @@
+import { stageKeeper } from './keeper-stage.ts'
 import { runClaimsPass } from './claims-pass.ts'
 import { promptFor } from '../prompts/access.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -55,7 +56,8 @@ export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify:
   const rounds = job.rounds.map(({ turn, round }) => ({ turn, round }))
   const first = job.rounds[0]!
   const records = job.store.story.records({ timeZone: zoneOf(job.store.settings().clock) })
-  const own = job.store.story.records({ rounds }).events
+  const roundKeys = new Set(rounds.map(({ turn, round }) => `${turn}.${round}`))
+  const own = records.events.filter(event => roundKeys.has(`${event.turn}.${event.round}`))
   const known = new Map(job.store.cast().map(member => [member.key, referent(member.character)]))
   const tags = [...tagUsage(job.store.story.events.list())].slice(0, TAGS_LISTED)
   const labels = [...labelUsage(job.store.story.relationships.list().map(bond => bond.label))].slice(0, LABELS_LISTED)
@@ -157,7 +159,23 @@ function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; c
       if (tool.name === 'read_records') {
         // To check its work the keeper needs what it writes, not the whole world: the rest is left out unless it asks for it.
         const since = Math.min(...job.rounds.map(round => round.turn))
-        return { ...tool, execute: async (args, exec) => { const result = await tool.execute({ sections: [...VERIFY_SECTIONS], relationships_since: since, ...(args as Record<string, unknown>) } as never, exec); progress.unchecked = false; return result } }
+        const rounds = job.rounds.map(({ turn, round }) => ({ turn, round }))
+        return {
+          ...tool,
+          description: `${tool.description} Defaults to the due rounds. Supply rounds for a specific historical scope, or history: true for all rounds.`,
+          parameters: { ...tool.parameters, history: { type: 'boolean', description: 'Read all rounds when no explicit rounds were supplied. Use only when you need the full history.' } },
+          ...tool.output === undefined ? {} : { output: { ...tool.output, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] } },
+          execute: async (args, exec) => {
+            const { history, ...requested } = args as Record<string, unknown>
+            const result = await tool.execute({
+              sections: [...VERIFY_SECTIONS], relationships_since: since,
+              ...(history === true ? {} : { rounds }),
+              ...requested,
+            } as never, exec)
+            progress.unchecked = false
+            return result
+          },
+        }
       }
       return tool
     })
@@ -199,36 +217,52 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
       if (job.rounds.length === 0) return { writes: 0, notes: '' }
       const parent = deps.agentOf(job.chat)
       if (parent === undefined) throw new Error(`no agent for chat ${job.chat}`)
-      const { memory } = job.store.settings()
-      const progress = { edits: 0, unchecked: false }
-      let warned = false
-      // Claims and their evidence are handled by one constrained step before the keeper; its proposals are applied independently.
-      let found = 0
-      let passNote = ''
-      if (memory.claims === 'pass') {
-        try { const pass = await runClaimsPass(job, parent, signal); found = pass.claims.length + pass.rivals + pass.links; passNote = pass.left.length === 0 ? '' : ` (claims step left out: ${pass.left.join('; ')})` } catch (error) { if (signal.aborted) throw error; passNote = ` (claims step failed: ${error instanceof Error ? error.message : String(error)})` }
-      }
-      const result = await runChild<{ complete: boolean; notes: string }>({
-        parent, signal, reasoningEffort: job.store.settings().reasoning.children, sampling: childSampling(job.store.settings(), 'records', keeperEstimate(job.rounds.length, job.store.settings().prompts.language)), ...childModel(job.store.settings(), 'records'), trace: childTrace(job.store, 'records', 'record keeper'),
-        persona: promptFor(parent, 'roleplay/record-keeper', job.store.settings().prompts.language, { claims: promptFor(parent, keeperClaimsPrompt(memory.claims), job.store.settings().prompts.language) }),
-        prompt: describePrompt(job, memory),
-        tools: keeperTools(job, memory, progress),
-        external: externalGiven(parent.ctx.tools, job.store.settings().tools, 'records', presetScopeOf(parent)),
-        result: RESULT,
-        beforeSubmit: () => {
-          if (progress.edits === 0 && !warned && job.store.story.records({ rounds: job.rounds.map(({ turn, round }) => ({ turn, round })) }).events.length === 0) {
-            warned = true
-            return 'you have written nothing: record the rounds with edit_records. If truly nothing happened, say so in notes and submit again.'
-          }
-          return memory.verify && progress.unchecked
-            ? 'read the records back with read_records and compare them with the rounds before you submit'
-            : undefined
-        },
-        maxCalls: 60,
-        timeoutMinutes: KEEPER_MINUTES,
-      })
-      if (!result.complete) throw new Error(`the records could not be made to match the rounds: ${result.notes}`)
-      return { writes: progress.edits + found, notes: `${result.notes}${passNote}` }
+      signal.throwIfAborted()
+      const preparingAt = performance.now()
+      const stage = stageKeeper(job)
+      const stageMs = Math.round(performance.now() - preparingAt)
+      job = stage.job
+      try {
+        const { memory } = job.store.settings()
+        const progress = { edits: 0, unchecked: false }
+        let warned = false
+        // Claims and their evidence are handled by one constrained step before the keeper; its proposals are applied independently.
+        let found = 0
+        let passNote = ''
+        const claimsAt = performance.now()
+        if (memory.claims === 'pass') {
+          try { const pass = await runClaimsPass(job, parent, signal); found = pass.claims.length + pass.rivals + pass.links; passNote = pass.left.length === 0 ? '' : ` (claims step left out: ${pass.left.join('; ')})` } catch (error) { if (signal.aborted) throw error; passNote = ` (claims step failed: ${error instanceof Error ? error.message : String(error)})` }
+        }
+        const keeperAt = performance.now()
+        const claimsMs = Math.round(keeperAt - claimsAt)
+        const result = await runChild<{ complete: boolean; notes: string }>({
+          parent, signal, reasoningEffort: job.store.settings().reasoning.children, sampling: childSampling(job.store.settings(), 'records', keeperEstimate(job.rounds.length, job.store.settings().prompts.language)), ...childModel(job.store.settings(), 'records'), trace: childTrace(job.store, 'records', 'record keeper'),
+          persona: promptFor(parent, 'roleplay/record-keeper', job.store.settings().prompts.language, { claims: promptFor(parent, keeperClaimsPrompt(memory.claims), job.store.settings().prompts.language) }),
+          prompt: describePrompt(job, memory),
+          tools: keeperTools(job, memory, progress),
+          external: externalGiven(parent.ctx.tools, job.store.settings().tools, 'records', presetScopeOf(parent)),
+          result: RESULT,
+          beforeSubmit: () => {
+            if (progress.edits === 0 && !warned && job.store.story.records({ rounds: job.rounds.map(({ turn, round }) => ({ turn, round })) }).events.length === 0) {
+              warned = true
+              return 'you have written nothing: record the rounds with edit_records. If truly nothing happened, say so in notes and submit again.'
+            }
+            return memory.verify && progress.unchecked
+              ? 'read the records back with read_records and compare them with the rounds before you submit'
+              : undefined
+          },
+          maxCalls: 60,
+          timeoutMinutes: KEEPER_MINUTES,
+        })
+        if (!result.complete) throw new Error(`the records could not be made to match the rounds: ${result.notes}`)
+        signal.throwIfAborted()
+        return {
+          writes: progress.edits + found,
+          notes: `${result.notes}${passNote}`,
+          publish: stage.publish,
+          timing: { stageMs, claimsMs, keeperMs: Math.round(performance.now() - keeperAt) },
+        }
+      } finally { stage.close() }
     },
   }
 }

@@ -80,6 +80,33 @@ const C = (language: Language): string => castName('clara', language)
 const D = (language: Language): string => castName('dov', language)
 
 export const VARIABLE_CASES: readonly VariableCase[] = [
+  {
+    id: 'refused-payment', title: 'a stated payment changes nothing when the recipient refuses it', kind: 'keep',
+    turn: (l) => pick(l)<Turn>({
+      input: 'I pay Clara five coins for the crossing.',
+      deeds: ['Clara refuses payment and returns all five coins to Arthur. No coins change hands.'],
+      narration: 'Clara pushes the five coins back across the counter. Arthur puts them back in his purse.',
+    }, {
+      input: '我付给克拉拉五枚钱当渡船费。',
+      deeds: ['克拉拉拒绝收钱，把五枚钱全部还给亚瑟。双方持有的钱数没有变化。'],
+      narration: '克拉拉把五枚钱推了回来。亚瑟把钱放回自己的钱袋。',
+    }),
+    expect: {},
+  },
+  {
+    id: 'fatigue-at-cap', title: 'hard work at maximum fatigue keeps the stored value unchanged', kind: 'keep',
+    start: { 'fatigue:arthur': 10 },
+    turn: (l) => pick(l)<Turn>({
+      input: 'I haul sacks for another hour.',
+      deeds: ['Arthur hauls sacks for one hour. He was already at the maximum fatigue of ten.'],
+      narration: 'Arthur finishes the last hour of hauling. He was exhausted when he began and is still exhausted when he puts the last sack down.',
+    }, {
+      input: '我再扛一个钟头的麻袋。',
+      deeds: ['亚瑟扛了一个钟头的麻袋。他开始时的疲劳已经达到了上限十。'],
+      narration: '亚瑟咬牙扛完最后一个钟头。他开始时已经筋疲力尽，放下最后一个麻袋时依旧如此。',
+    }),
+    expect: {},
+  },
   // ---- turns that change something
   {
     id: 'haul-crates', title: 'two hours of hard hauling tire the one who does it, not the one who counts', kind: 'change',

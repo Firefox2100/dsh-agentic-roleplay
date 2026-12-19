@@ -98,6 +98,7 @@ const goodOutput = [
 ]
 
 interface Script {
+  combinedPreview?: boolean
   /** Finish before doing anything, until sent back. */
   early?: boolean
   /** How the game master delivers the output: well, with a changed utterance until corrected, with one it never corrects, not at all, or by leaving it to a narrator. */
@@ -317,9 +318,8 @@ function answerWithoutSuggestions(script: Script) {
       const brief = briefOf(request)
       const claim = /Claims already recorded:\n- (\d+),/.exec(brief)?.[1]
       const event = /Events in this stretch:\n- id (\d+):/.exec(brief)?.[1]
-      return call('cl-submit', 'submit_result', {
-        claims: [], rivals: [], links: script.claims === 'link' && claim !== undefined && event !== undefined ? [{ claim, event: Number(event), as: 'supports' }] : [],
-      })
+      const result = { claims: [], rivals: [], links: script.claims === 'link' && claim !== undefined && event !== undefined ? [{ claim, event: Number(event), as: 'supports' }] : [] }
+      return toolNames(request).includes('submit_result') ? call('cl-submit', 'submit_result', result) : text(JSON.stringify(result))
     }
     if (systemOf(request).includes('record keeper of an interactive story')) return keeperAnswer(request, script)
     if (systemOf(request).includes('world author of an interactive story')) return authorAnswer(request, script)
@@ -354,12 +354,12 @@ function answerWithoutSuggestions(script: Script) {
       if (timesCalled(request, 'record_memory') === 0) return call('o-rec', 'record_memory', { focus: 'Bob was sent down to the cellar.' })
       return timesCalled(request, 'narrate') === 0 ? call('o-nar', 'narrate', { segments: [{ type: 'narration', text: 'Bob stands abruptly and hurries down the stair.' }] }) : text('')
     }
-    if (timesCalled(request, 'judge_action') - (thisTurn(request).includes('a check of the rules found') ? 1 : 0) === 0 && !thisTurn(request).includes('input is refused') && script.judge !== 'skipped') return call('j-judge', 'judge_action', script.judge === 'refuses' ? { rule_check: 'There is no magic: broken.', allowed: false, uncertain: false, reason: 'The world has no magic, so no fireball can come of a wave of the hand.' } : { rule_check: 'no rules listed', allowed: true, uncertain: false, reason: 'The character acts within what the world allows.' })
+    if (timesCalled(request, 'judge_action') - (thisTurn(request).includes('a check of the rules found') ? 1 : 0) === 0 && !thisTurn(request).includes('input is refused') && script.judge !== 'skipped') return call('j-judge', 'judge_action', script.judge === 'refuses' ? { rule_check: 'There is no magic: broken.', allowed: false, uncertain: false, reason: 'The world has no magic, so no fireball can come of a wave of the hand.' } : { rule_check: 'no rules listed', allowed: true, uncertain: false, reason: 'The character acts within what the world allows.', ...(script.combinedPreview ? { preview: PREVIEW } : {}) })
     if (script.judge === 'refuses' && timesCalled(request, 'judge_action') > 0) {
       if (timesCalled(request, 'resolve_round') === 0) return call('j-res', 'resolve_round', { outcomes: [{ character: 'arthur', result: 'failed', summary: 'Arthur waves a hand at the lamp; nothing comes of it' }] })
       return timesCalled(request, 'narrate') === 0 ? call('j-nar', 'narrate', { segments: [{ type: 'narration', text: 'You wave a hand at the lamp. Nothing happens.' }] }) : text('')
     }
-    if (toolNames(request).includes('preview_scene') && timesCalled(request, 'preview_scene') === 0 && !thisTurn(request).includes('input is refused')) return call('m-prev', 'preview_scene', { text: PREVIEW })
+    if (!script.combinedPreview && toolNames(request).includes('preview_scene') && timesCalled(request, 'preview_scene') === 0 && !thisTurn(request).includes('input is refused')) return call('m-prev', 'preview_scene', { text: PREVIEW })
     const activated = timesCalled(request, 'activate_characters')
     // A refused call still counts as a call, so one refusal is taken off.
     const resolved = timesCalled(request, 'resolve_round') - (script.moves === 'locked-first' && thisTurn(request).includes('cannot go to') ? 1 : 0) - (script.things === 'conflict' && thisTurn(request).includes('cannot take') ? 1 : 0)
@@ -1448,6 +1448,19 @@ describe('a turn with the real agent loop', () => {
       expect(session.metadata.getValue('notes')).toBeUndefined()
     })
 
+    it('publishes a combined judgement preview from the same DSH tool result', async () => {
+      const { id, session } = await addSession('Vault', true)
+      const adapter = new ScriptedAdapter(answerFor({ keeper: 'careful', combinedPreview: true }))
+      const agent = await chat(`session-${id}`, adapter)
+      agent.followup(say('I open the vault door.'))
+      await agent.whenIdle()
+      const last = masterRequests(adapter).at(-1)!
+      expect(timesCalled(last, 'preview_scene')).toBe(0)
+      expect(JSON.stringify(agent.session.snapshotEvents().filter(event => event.type === 'tool/result'))).toContain('<roleplay-preview>')
+      expect(readTraces(session)[0]?.delivery?.previewMs).toBeDefined()
+      expect(outputsOf(agent)).toHaveLength(1)
+    })
+
     it('has the game master show a preview first, which the characters never see, and the output is still delivered whole', async () => {
       const { id } = await addSession('Vault', true)
       const adapter = new ScriptedAdapter(answerFor({ keeper: 'careful' }))
@@ -2015,6 +2028,16 @@ describe('a turn with the real agent loop', () => {
     const [trace] = readTraces(session)
     expect(trace).toMatchObject({ turn: 1 })
     expect(trace?.endedAt).toBeGreaterThanOrEqual(trace?.startedAt ?? Infinity)
+    expect(trace?.preparation).toMatchObject({
+      downstreamMs: expect.any(Number),
+      residencyMs: expect.any(Number),
+      backgroundMs: expect.any(Number),
+      syncMs: expect.any(Number),
+      timelineMs: expect.any(Number),
+      recallWaitMs: expect.any(Number),
+      totalMs: expect.any(Number),
+      overlapsBackground: expect.any(Boolean),
+    })
     expect(trace?.scene?.map(part => part.id)).toContain('scene')
     expect(trace?.scene?.every(part => part.tokens > 0)).toBe(true)
     expect(trace?.calls?.map(call => call.tool)).toEqual(expect.arrayContaining(['activate_characters', 'narrate']))
@@ -2212,6 +2235,7 @@ describe('a turn with the real agent loop', () => {
       await agent.whenIdle()
 
       expect(claimsRequests(adapter)).toHaveLength(1)
+      expect(toolNames(claimsRequests(adapter)[0]!)).toEqual(['submit_result'])
       expect(session.claims.get(claim.id)?.links).toHaveLength(1)
       expect(keptEvents(session)).toHaveLength(1)
       const keeper = keeperRequests(adapter)[0]!
@@ -2276,6 +2300,33 @@ describe('a turn with the real agent loop', () => {
       expect(outputsOf(agent)).toHaveLength(1)
       expect(session.metadata.get().turns).toBe(1)
       expect(session.pendingCommits.list().map(entry => [entry.turn, entry.round])).toEqual([[1, 1]])
+    })
+
+    it('discards a keeper edit when its DSH activation is stopped, then retries the round once', async () => {
+      const { session, id } = await addSession('Vault')
+      const chatId = `session-${id}`
+      const answer = answerFor({ keeper: 'careful' })
+      let halted: Promise<void> | undefined
+      const adapter = new ScriptedAdapter(request => {
+        if (halted === undefined && systemOf(request).includes('record keeper of an interactive story') && timesCalled(request, 'edit_records') === 1) {
+          halted = ctx.roleplayOrchestration.halt(chatId)
+          return text('Interrupted.')
+        }
+        return answer(request)
+      })
+      const agent = await chat(chatId, adapter)
+      agent.followup(say('I open the vault door.'))
+      await agent.whenIdle()
+      expect(halted).toBeDefined()
+      await halted
+      expect(outputsOf(agent)).toHaveLength(1)
+      expect(session.pendingCommits.list().map(({ turn, round }) => [turn, round])).toEqual([[1, 1]])
+      expect(keptEvents(session)).toEqual([])
+
+      agent.followup(say('I look around.'))
+      await agent.whenIdle()
+      expect(session.pendingCommits.list()).toEqual([])
+      expect(keptEvents(session).map(event => [event.turn, event.sealed])).toEqual([[1, true], [2, true]])
     })
 
     it('that failed is written again when the next turn starts, before anything is recalled, silently', async () => {

@@ -256,10 +256,13 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
   // At the start of each turn the game master is told the state of the scene, and the
   // player's input is checked.
   ctx.on('agent/pre-step', async (payload, next) => {
+    const preparationStarted = performance.now()
     const decision = await next()
+    const downstreamDone = performance.now()
     // the story's model, for the game master and every helper under it: whatever was loaded in its way is unloaded first
     const selected = payload.agent.model.current()
     if (decision.kind === 'enter') await ctx.roleplayOrchestration.residency?.ensure('main', selected === undefined ? undefined : { provider: selected.provider, model: selected.model })
+    const residencyDone = performance.now()
     const owner = ownerOf(payload.agent, payload.turn)
     if (decision.kind === 'enter' && owner !== undefined) await runaway.step(owner.chat, payload.agent, payload.step)
     const store = owner === undefined ? undefined : stores(owner.chat)
@@ -283,9 +286,14 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     // groups decide: a group with a free place lets the turn start while after-turn work is still running; one that is
     // full (or a local model that serves one call at a time) keeps the turn waiting for that work, as before.
     const overlap = store.settings().background.concurrent || roomForBackground(ctx.get('aiProviders'), selected?.provider)
-    if (!overlap) await engine.quiesce(owner.chat, { skipOptional: true })
+    const backgroundStarted = performance.now()
+    const backgroundJobs = new Set<string>()
+    if (!overlap) await engine.quiesce(owner.chat, { skipOptional: true, onWait: kind => { backgroundJobs.add(kind) } })
+    const backgroundDone = performance.now()
     await ctx.roleplayOrchestration.unitFree(owner.chat)
+    const syncDone = performance.now()
     const began = await timelines.begin(owner.chat, payload.turn, text)
+    const timelineDone = performance.now()
     turns.begin(owner.chat, payload.turn, text)
     deps.rolls?.begin(owner.chat, store.story.metadata.get().id, began.parent)
 
@@ -296,7 +304,9 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     if (ooc === undefined) appeals.ordinary(owner.chat, payload.turn)
     if (ooc !== undefined && ooc.request !== '' && !appealRefused) engine.beginOoc(owner, ooc.request, ooc.question)
     else if (ooc === undefined) { if (dream === undefined) engine.expectJudgement(owner); engine.noteInput(owner, text) }
+    const recallWaitStarted = performance.now()
     const queryVector = await query
+    const recallWaitDone = performance.now()
     store.clearNotes()
     store.lapseNotes(payload.turn)
     const { time, away, agenda } = store.beginTurn(payload.turn)
@@ -403,7 +413,21 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
       engine.skip(owner)
       lines.push(store.text('roleplay/input-refused', { reason: verdict.reason }))
     }
-    store.recordTrace?.(payload.turn, { scene: sections, ...selection === undefined ? {} : { selected: selection } })
+    store.recordTrace?.(payload.turn, {
+      scene: sections,
+      ...selection === undefined ? {} : { selected: selection },
+      preparation: {
+        downstreamMs: Math.round(downstreamDone - preparationStarted),
+        residencyMs: Math.round(residencyDone - downstreamDone),
+        backgroundMs: Math.round(backgroundDone - backgroundStarted),
+        backgroundJobs: [...backgroundJobs],
+        syncMs: Math.round(syncDone - backgroundDone),
+        timelineMs: Math.round(timelineDone - syncDone),
+        recallWaitMs: Math.round(recallWaitDone - recallWaitStarted),
+        totalMs: Math.round(performance.now() - preparationStarted),
+        overlapsBackground: overlap,
+      },
+    })
     return { ...decision, messages: [...decision.messages, notice(lines.join('\n\n'))] }
   })
 }

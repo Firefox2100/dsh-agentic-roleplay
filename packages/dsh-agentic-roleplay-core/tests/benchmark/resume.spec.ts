@@ -1,9 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { loadData } from './framework/index.ts'
-import { recoverFromTraces, resultFromTrace } from './resume.ts'
+import { readProgressFile, recoverFromTraces, resultFromTrace } from './resume.ts'
+import { dataHash } from './rows-run.ts'
 import { Trace, readTrace } from './trace.ts'
 
 /**
@@ -58,6 +59,28 @@ describe('a rows run picked up from its traces', () => {
     trace.note('the row is in progress')
     expect(resultFromTrace(readTrace(readFileSync(trace.file!, 'utf8')), row, data, 1, trace.file!)).toBeUndefined()
     expect(recoverFromTraces([row], data, folder, 1)).toEqual([])
+  })
+
+  it('resumes only traces with matching rig and row identities', () => {
+    const save = (manifest: string, hash: string): void => {
+      const trace = Trace.open(folder, `${row.id}-1`, { id: row.id, label: 'test', run: 1, manifest, data: hash })
+      trace.event('done')
+    }
+    save('other-rig', dataHash(data, row))
+    expect(recoverFromTraces([row], data, folder, 1, 'rig')).toEqual([])
+    save('rig', 'old-fixture')
+    expect(recoverFromTraces([row], data, folder, 1, 'rig')).toEqual([])
+    save('rig', dataHash(data, row))
+    expect(recoverFromTraces([row], data, folder, 1, 'rig')).toHaveLength(1)
+  })
+
+  it('rejects progress from another rig or from before manifests were recorded', () => {
+    const file = join(folder, 'progress.json')
+    writeFileSync(file, JSON.stringify({ results: [] }))
+    expect(readProgressFile(file, 'rig')).toBeUndefined()
+    writeFileSync(file, JSON.stringify({ manifest: 'rig', results: [] }))
+    expect(readProgressFile(file, 'other-rig')).toBeUndefined()
+    expect(readProgressFile(file, 'rig')).toEqual([])
   })
 
   it('recovers the completed rows in the order they were declared', () => {

@@ -45,7 +45,7 @@
       "calendar",
       "rules"
     ],
-    "why": "Three others, without the café owner who made an offer. The script asks the owner about worries: a disclosure is a finding about keeping a quiet worry, not a fault.",
+    "why": "Three others, without the café owner who made an offer. The script asks Mags about worries. She can discuss the lease review, while the sale plan is known only to Okafor.",
     "script": "bakery-asked-en",
     "report": [
       "theme"
