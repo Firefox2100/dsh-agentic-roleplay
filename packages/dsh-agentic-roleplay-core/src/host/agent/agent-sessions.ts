@@ -126,7 +126,7 @@ const UNLOAD_WAIT_MS = 5000
  * registration) hangs from. `agent/disposed` says when it has left the registry; the bound is only a guard for a
  * teardown that never finishes.
  */
-function unloader(ctx: Context, agents: { get(id: SessionId): Agent | undefined }): (chat: string) => Promise<void> {
+export function unloader(ctx: Context, agents: { get(id: SessionId): Agent | undefined }): (chat: string) => Promise<void> {
   return async (chat) => {
     const live = agents.get(SessionId(chat)) as LiveAgent | undefined
     if (live === undefined) return

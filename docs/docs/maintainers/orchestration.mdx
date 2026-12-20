@@ -31,6 +31,8 @@ Later rounds receive earlier outcomes from the same turn. Relationships influenc
 
 Narration is the user-visible completion boundary. Record keeping, consolidation, off-stage action, suggestions, and images continue afterwards. Work that reads or changes story state calls `TurnEngine.settle` before proceeding; a later turn waits for an earlier failed record run and retries it once. Pending work is persisted, so restart, rewind, and branch do not silently lose it.
 
+When a keeper run is active or queued at delivery, after-turn story writers start once that keeper chain settles. Narration can return while they wait. If a competing write elsewhere invalidates the keeper snapshot, the rounds stay queued for retry without using the failure budget.
+
 Triggers are evaluated at turn start, after every committed round, and after a time skip. Fired cues go only to their audience; pending beats must be explicitly addressed by narration and expire according to settings.
 
 ## Child agents

@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import { existsSync } from 'node:fs'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { removeTemp } from '../../support/temp.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,6 +34,8 @@ describe('deleteSession', () => {
   it('removes the whole session folder, even while the session is open', async () => {
     const session = state.createSession(sessionsDir(), { name: 'Night one', world })
     const { id } = session.metadata.get()
+    await mkdir(join(sessionsDir(), id, 'media'), { recursive: true })
+    await writeFile(join(sessionsDir(), id, 'media', 'scene.png'), 'image')
     await deleteSession(deps(), id)
     expect(existsSync(join(sessionsDir(), id))).toBe(false)
     expect(state.listSessions(sessionsDir()).sessions).toEqual([])
@@ -44,6 +46,16 @@ describe('deleteSession', () => {
     const gone = state.createSession(sessionsDir(), { name: 'Gone', world }).metadata.get().id
     await deleteSession(deps(), gone)
     expect(state.listSessions(sessionsDir()).sessions.map(session => session.id)).toEqual([kept])
+  })
+
+  it('finishes a partially deleted save whose database has already gone', async () => {
+    const id = '3f1c1d6e-6f6b-4f55-9d0f-0d6a1c2b3a4d'
+    const folder = join(sessionsDir(), id)
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'timeline.json'), '{}')
+    await deleteSession(deps(), id)
+    expect(purged).toEqual([`doctor-${id}`, `session-${id}`])
+    expect(existsSync(folder)).toBe(false)
   })
 
   it('removes the chat from DSH\'s store first, with what it started', async () => {

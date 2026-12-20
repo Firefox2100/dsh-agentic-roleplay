@@ -20,7 +20,9 @@ async function store(header: StoredHeader, files = ['session.v4.jsonl.zstd']): P
 }
 const deps = (extra: Partial<PurgeDeps> = {}): PurgeDeps => ({
   storeRoot: () => root,
-  stored: () => ({ list: () => Promise.resolve(headers.map(header => ({ header }))) }),
+  stored: () => ({ list: () => Promise.resolve(headers.map(header => ({
+    header, location: { kind: 'jsonl', path: join(sessionFolderOf(root, header), 'session.v4.jsonl.zstd') },
+  }))) }),
   quiet: (id) => { events.push(`quiet ${id}`); return quietError === undefined ? Promise.resolve() : Promise.reject(quietError) },
   removed: (id) => { events.push(`removed ${id}`) },
   ...extra,
@@ -59,7 +61,7 @@ describe('removing a chat for good', () => {
     await store({ id: 'session-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', cwd: CWD })
     await store({ id: 'stranger', cwd: CWD, origin: 'subagent', parentSession: 'session-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' })
     expect(await purgeChat(deps(), chat)).toEqual(['child-2', 'child-1', chat])
-    expect(events).toEqual([`quiet ${chat}`, 'removed child-2', 'removed child-1', `removed ${chat}`])
+    expect(events).toEqual([`quiet ${chat}`, 'quiet child-2', 'removed child-2', 'quiet child-1', 'removed child-1', `removed ${chat}`])
     expect((await readdir(project())).sort()).toEqual(['session-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'stranger'])
   })
 
@@ -91,7 +93,7 @@ describe('removing a chat for good', () => {
     expect(await purgeChat(deps(), 'session-unknown')).toEqual([])
   })
 
-  it('only removes a folder that is plainly the session\'s own: not through a link, and with a session log in it; the rest is still tried, and the failure is said', async () => {
+  it('keeps ancestors when a descendant cannot safely be removed, then cleans up on retry', async () => {
     await store({ id: chat, cwd: CWD })
     await store({ id: 'child-1', cwd: CWD, origin: 'subagent', parentSession: chat }, ['notes.txt'])
     await store({ id: 'child-2', cwd: CWD, origin: 'subagent', parentSession: chat })
@@ -100,10 +102,38 @@ describe('removing a chat for good', () => {
     const elsewhere = await mkdtemp(join(tmpdir(), 'purge-elsewhere-'))
     await writeFile(join(elsewhere, 'session.v4.jsonl.zstd'), 'precious')
     await symlink(elsewhere, link)
-    await expect(purgeChat(deps(), chat)).rejects.toThrow(/removed\)?: .*child-2: refusing to delete .* not a plain folder; child-1: refusing to delete .* no session log|2 of 3 removed|1 of 3 removed/)
+    await expect(purgeChat(deps(), chat)).rejects.toThrow(/0 of 3 removed.*child-2: refusing to delete .*not a plain folder/)
     expect(await readdir(elsewhere)).toEqual(['session.v4.jsonl.zstd'])
-    expect(await readdir(project())).toContain('child-1')
+    expect(await readdir(project())).toEqual(expect.arrayContaining([chat, 'child-1']))
+    await rm(link)
+    await expect(purgeChat(deps(), chat)).rejects.toThrow(/child-1: refusing to delete .*no session log/)
+    await writeFile(join(sessionFolderOf(root, { id: 'child-1', cwd: CWD }), 'session.v4.jsonl.zstd'), 'recovered')
+    expect(await purgeChat(deps(), chat)).toEqual(['child-1', chat])
     await rm(elsewhere, { recursive: true })
+  })
+
+  it('uses the backend location when its root differs from the configured fallback', async () => {
+    const header = { id: chat, cwd: CWD }
+    await store(header)
+    const stored = deps().stored()
+    expect(await purgeChat(deps({ stored: () => stored, storeRoot: () => join(root, 'different-root') }), chat)).toEqual([chat])
+    expect(await readdir(project())).toEqual([])
+  })
+
+  it('detaches workspace entries for permanent deletion even when the parent log is already gone', async () => {
+    const child = { id: 'child-1', cwd: CWD, origin: 'subagent', parentSession: chat }
+    await store(child)
+    const detach = async (id: string) => { events.push(`detached ${id}`) }
+    expect(await purgeChat(deps({ detach }), chat)).toEqual(['child-1'])
+    expect(events).toEqual([`quiet ${chat}`, 'quiet child-1', 'detached child-1', 'removed child-1', `detached ${chat}`, `removed ${chat}`])
+    expect(await readdir(project())).toEqual([])
+  })
+
+  it('reports unsupported storage instead of deleting a guessed directory', async () => {
+    await store({ id: chat, cwd: CWD })
+    const stored = () => ({ list: async () => [{ header: { id: chat }, location: { kind: 'sqlite', path: join(root, 'sessions.sqlite') } }] })
+    await expect(purgeChat(deps({ stored }), chat)).rejects.toThrow(/did not report a JSONL log location/)
+    expect(await readdir(project())).toEqual([chat])
   })
 })
 

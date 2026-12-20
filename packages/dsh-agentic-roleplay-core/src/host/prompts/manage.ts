@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { PromptDetail, PromptEntry } from '../../shared/prompts.ts'
 import { atomicWrite } from '../atomic-write.ts'
+import { SerialQueue } from '../serial.ts'
 import { LANGUAGE_FOLDER, PROMPTS_FOLDER, listFiles, promptProblem, type PromptLibrary } from './library.ts'
 
 /** A prompt the person asked for does not exist or cannot be written; the message says why. */
@@ -18,6 +19,8 @@ const ID = /^[a-z0-9-]+(\/[a-z0-9-]+)*$/
  * shipped text that moved on: the person decides.
  */
 export class PromptManager {
+  private readonly writes = new SerialQueue()
+
   constructor(private readonly library: PromptLibrary, private readonly now: () => Date = () => new Date()) {}
 
   list(): PromptEntry[] {
@@ -34,8 +37,16 @@ export class PromptManager {
 
   /** Saves a text as the prompt, keeping the file it replaces in the trash when that was not the shipped text. @throws {PromptEditError} when the text cannot be the prompt or the folder is syncing. */
   async write(id: string, language: string, text: string): Promise<PromptEntry> {
-    this.shipped(id, language)
+    return await this.writes.run(this.library.directory, () => this.replace(id, language, text))
+  }
+
+  private checkWritable(): void {
     if (this.library.frozen()) throw new PromptEditError('the prompts are being synced: try again when that is done')
+  }
+
+  private async replace(id: string, language: string, text: string): Promise<PromptEntry> {
+    this.checkWritable()
+    this.shipped(id, language)
     const problem = text.includes('{{') ? 'holds "{{", which DSH reads as a variable of its own' : promptProblem(language, id, text, this.library.shipped)
     if (problem !== undefined) throw new PromptEditError(`prompt ${id} (${language}) ${problem}`)
     const target = this.file(id, language)
@@ -49,6 +60,19 @@ export class PromptManager {
   /** Puts the shipped text in the file. The file it replaces goes to the trash unless it already was the shipped text. */
   async reset(id: string, language: string): Promise<PromptEntry> {
     return await this.write(id, language, this.shipped(id, language))
+  }
+
+  /** Restore the differing root prompts for the selected language, or for all shipped languages. Safe to retry. */
+  async resetBatch(language?: string): Promise<{ replaced: number }> {
+    return await this.writes.run(this.library.directory, async () => {
+      this.checkWritable()
+      if (language !== undefined && !this.library.languages.includes(language)) throw new PromptEditError(`there are no shipped prompts for "${language}"`)
+      const targets = this.list().filter(entry => entry.state === 'different' && (language === undefined || language === entry.language))
+      for (const { id, language: tag } of targets) {
+        await this.replace(id, tag, this.shipped(id, tag))
+      }
+      return { replaced: targets.length }
+    })
   }
 
   private entry(id: string, language: string): PromptEntry {
@@ -75,8 +99,15 @@ export class PromptManager {
 
   private keep(id: string, language: string, file: string): void {
     const stamp = this.now().toISOString().replace(/[:.]/g, '-')
-    const target = join(dirname(this.library.directory), '.trash', PROMPTS_FOLDER, stamp, language, `${id}.md`)
-    mkdirSync(dirname(target), { recursive: true })
-    copyFileSync(file, target)
+    for (let attempt = 0; ; attempt++) {
+      const target = join(dirname(this.library.directory), '.trash', PROMPTS_FOLDER, attempt === 0 ? stamp : `${stamp}-${attempt}`, language, `${id}.md`)
+      mkdirSync(dirname(target), { recursive: true })
+      try {
+        copyFileSync(file, target, constants.COPYFILE_EXCL)
+        return
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
+    }
   }
 }

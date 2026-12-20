@@ -240,6 +240,6 @@ export class AfterTurnJobs {
     this.judging.add(owner.chat)
     this.deps.track(owner.chat, this.deps.boundaries().judge.judge({ chat: owner.chat, turn: owner.turn, store }, cancel)
       .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the statements triggers wait on were not judged: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.judging.delete(owner.chat) }), 'claims')
+      .finally(() => { this.judging.delete(owner.chat) }), 'judge')
   }
 }

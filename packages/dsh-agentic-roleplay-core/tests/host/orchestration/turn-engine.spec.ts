@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Boundaries, RoundRecord } from '../../../src/host/orchestration/boundaries.ts'
 import { defaultBoundaries, everyoneActs } from '../../../src/host/orchestration/defaults.ts'
+import { stageKeeper } from '../../../src/host/orchestration/keeper-stage.ts'
 import type { Outcome } from '../../../src/host/orchestration/protocol.ts'
 import { TurnEngine, type RawSegment, type RunAnswer, type RunCharacter, type TurnOwner } from '../../../src/host/orchestration/turn-engine.ts'
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
@@ -718,6 +719,68 @@ describe('writing the records', () => {
     for (let run = 0; run < 3; run += 1) { engine.record(owner); await engine.flush(owner) }
     expect(store.queue).toEqual([])
     expect(problems.at(-1)).toMatch(/given up after 3 failed runs/)
+  })
+
+  it('delivers before the keeper finishes and starts after-turn writers after publication', async () => {
+    store.settings = () => ({ ...QUIET, background: { concurrent: false } })
+    const keeper = Promise.withResolvers<void>()
+    let trackerRuns = 0
+    boundaries.variableTracker = {
+      track: async (job) => {
+        trackerRuns += 1
+        job.store.story.edit({ turn: job.turn, events: [{ turn: job.turn, round: 1, text: 'The variable tracker wrote this.', importance: 3 }] })
+        return 1
+      },
+    }
+    let keeperRuns = 0
+    boundaries.committer = {
+      commit: async (job) => {
+        keeperRuns += 1
+        const stage = stageKeeper(job)
+        stage.job.store.story.edit({ turn: job.rounds[0]!.turn, events: [{ turn: job.rounds[0]!.turn, round: job.rounds[0]!.round, text: 'The keeper wrote this.', importance: 3 }] })
+        await keeper.promise
+        const publish = stage.publish
+        stage.close()
+        return { writes: 1, notes: '', publish }
+      },
+    }
+    await play()
+    engine.record(owner)
+    await engine.narrate(owner, hello)
+    expect(keeperRuns).toBe(1)
+    expect(trackerRuns).toBe(0)
+    keeper.resolve()
+    await engine.quiesce(owner.chat)
+    expect(trackerRuns).toBe(1)
+    expect(problems).toEqual([])
+    expect(store.queue).toHaveLength(0)
+    expect(store.story.events.list().map(event => event.text)).toEqual(['The keeper wrote this.', 'The variable tracker wrote this.'])
+  })
+
+  it('retains waiting rounds across repeated keeper snapshot conflicts and publishes on retry', async () => {
+    let attempts = 0
+    boundaries.committer = {
+      commit: async (job) => {
+        attempts += 1
+        const stage = stageKeeper(job)
+        stage.job.store.story.edit({ turn: job.rounds[0]!.turn, events: [{ turn: job.rounds[0]!.turn, round: 1, text: `The keeper wrote draft ${attempts}.`, importance: 3 }] })
+        if (attempts <= 3) job.store.story.edit({ turn: job.rounds[0]!.turn, events: [{ turn: job.rounds[0]!.turn, round: 1, text: `Someone else wrote ${attempts}.`, importance: 3 }] })
+        const publish = stage.publish
+        stage.close()
+        return { writes: 1, notes: '', publish }
+      },
+    }
+    await play()
+    for (let run = 0; run < 3; run += 1) { engine.record(owner); await engine.flush(owner) }
+    expect(attempts).toBe(3)
+    expect(store.queue).toHaveLength(1)
+    expect(problems).toHaveLength(3)
+    expect(problems.at(-1)).toMatch(/story records changed while the keeper was working/)
+    expect(store.story.events.list().map(event => event.text)).toEqual(['Someone else wrote 1.', 'Someone else wrote 2.', 'Someone else wrote 3.'])
+    engine.record(owner)
+    await engine.flush(owner)
+    expect(store.queue).toEqual([])
+    expect(store.story.events.list().at(-1)?.text).toBe('The keeper wrote draft 4.')
   })
 
   it('refuses to ask the same characters about the same situation twice in a turn', async () => {

@@ -1,9 +1,15 @@
 import { lstat, readdir, rm } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 
 /** The slice of the session store the purge reads: the headers of every stored session. */
 export interface StoredSessions {
-  list(): Promise<readonly { header: StoredHeader }[]>
+  list(): Promise<readonly StoredSession[]>
+  stat?(id: string): Promise<StoredSession | undefined>
+}
+
+export interface StoredSession {
+  header: StoredHeader
+  location?: { kind: string; path: string }
 }
 
 export interface StoredHeader {
@@ -19,6 +25,8 @@ export interface PurgeDeps {
   stored: () => StoredSessions | undefined
   /** Stops what the chat has running and writes what is buffered, so that nothing is written once its files are gone. */
   quiet: (chat: string) => Promise<void>
+  /** Removes the workspace entry for permanent save deletion, before removing its durable log. */
+  detach?: (chat: string) => Promise<void>
   /** Called with each session that is gone, so that the browser forgets it. */
   removed: (id: string) => void
   /** The cache DSH keeps of what it read from a session, when there is one; stock DSH gives it no way to forget a session, a cache that has one is told. */
@@ -30,7 +38,7 @@ const segment = (raw: string): string => {
   if (raw === '') throw new Error('cannot name the folder of a session with no id')
   if (raw === '.') return '~002E'
   if (raw === '..') return '~002E~002E'
-  return [...raw].map(char => (char !== '~' && /^[A-Za-z0-9._-]$/.test(char) ? char : `~${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)).join('')
+  return raw.replace(/[^A-Za-z0-9._-]/g, char => `~${char.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
 }
 
 /** The folder name of a project: separators become one `-`, other unusual characters are escaped, and it is bounded. */
@@ -87,16 +95,24 @@ async function removeOwnFolder(folder: string, id: string): Promise<boolean> {
   }
   if (status.isSymbolicLink() || !status.isDirectory()) throw new Error(`refusing to delete ${folder}: it is not a plain folder`)
   if (basename(folder) !== segment(id)) throw new Error(`refusing to delete ${folder}: it is not the folder of ${id}`)
+  if ((await lstat(dirname(folder))).isSymbolicLink()) throw new Error(`refusing to delete ${folder}: its project folder is a link`)
   if (!(await readdir(folder)).some(name => name.startsWith('session.'))) throw new Error(`refusing to delete ${folder}: it holds no session log`)
-  await rm(folder, { recursive: true, force: true })
+  await rm(folder, { recursive: true, force: true, maxRetries: 3 })
   return true
+}
+
+/** DSH's persistence backend supplies the path, including profile-specific or migrated storage roots. */
+function storedFolder({ header, location }: StoredSession): string {
+  if (location?.kind !== 'jsonl' || !isAbsolute(location.path) || !basename(location.path).startsWith('session.')) {
+    throw new Error(`DSH did not report a JSONL log location for ${header.id}`)
+  }
+  return dirname(location.path)
 }
 
 /**
  * Remove the chat of a roleplay session from DSH's store for good: its log and the logs of everything it started (the characters,
  * the record keeper, the world author), each in its own folder. What is still running is stopped first. Nothing is removed when the
- * store cannot be read; when one folder cannot be removed the rest are still tried, and the failure is thrown after.
- * DSH has no way to forget a stored session, so its own bookkeeping may keep the id (harmless: it is not listed or read again).
+ * store cannot be read. A failure stops deletion before it removes any remaining ancestors.
  * @returns the ids of the sessions whose folders were removed.
  * @throws {Error} when the store is not available, or a folder could not be removed.
  */
@@ -104,24 +120,30 @@ export async function purgeChat(deps: PurgeDeps, chat: string): Promise<string[]
   const stored = deps.stored()
   if (stored === undefined) throw new Error('the session store of this DSH profile cannot be listed, so the chat cannot be deleted')
   await deps.quiet(chat)
-  const headers = (await stored.list()).map(entry => entry.header)
-  const own = headers.find(header => header.id === chat)
-  const victims = [...helpersOf(headers, chat).reverse(), ...(own === undefined ? [] : [own])]
+  const sessions = new Map((await stored.list()).map(entry => [entry.header.id, entry]))
+  const helpers = helpersOf([...sessions.values()].map(entry => entry.header), chat).reverse()
+  const victims = [...helpers.map(header => header.id), ...(sessions.has(chat) ? [chat] : [])]
   const projection = deps.projection?.()
-  await projection?.whenIdle?.()
   const removed: string[] = []
-  const failures: string[] = []
-  for (const header of victims) {
+  for (const id of victims) {
     try {
-      const existed = await removeOwnFolder(sessionFolderOf(deps.storeRoot(), header), header.id)
-      if (typeof projection?.delete === 'function') await projection.delete(header.id)
-      if (existed) removed.push(header.id)
-      deps.removed(header.id)
+      const folder = storedFolder(sessions.get(id)!)
+      if (id !== chat) await deps.quiet(id)
+      await deps.detach?.(id)
+      await projection?.whenIdle?.()
+      if (typeof projection?.delete === 'function') await projection.delete(id)
+      const existed = await removeOwnFolder(folder, id)
+      if (existed) removed.push(id)
+      deps.removed(id)
     } catch (error) {
-      failures.push(`${header.id}: ${error instanceof Error ? error.message : String(error)}`)
+      // A failed descendant needs its ancestors to remain discoverable on retry.
+      throw new Error(`the chat could not be deleted completely (${removed.length} of ${victims.length} removed): ${id}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     }
   }
-  if (failures.length > 0) throw new Error(`the chat could not be deleted completely (${removed.length} of ${victims.length} removed): ${failures.join('; ')}`)
+  if (deps.detach !== undefined && !sessions.has(chat)) {
+    await deps.detach(chat)
+    deps.removed(chat)
+  }
   return removed
 }
 
@@ -130,10 +152,12 @@ export async function purgeChat(deps: PurgeDeps, chat: string): Promise<string[]
  * that has finished: nothing it started is looked for.
  * @returns whether a folder was removed.
  */
-export async function purgeKnownSession(deps: Pick<PurgeDeps, 'storeRoot' | 'removed' | 'projection'>, header: StoredHeader): Promise<boolean> {
+export async function purgeKnownSession(deps: Pick<PurgeDeps, 'storeRoot' | 'removed' | 'projection'> & Partial<Pick<PurgeDeps, 'stored'>>, header: StoredHeader): Promise<boolean> {
+  const entry = await deps.stored?.()?.stat?.(header.id)
   const projection = deps.projection?.()
   await projection?.whenIdle?.()
-  const existed = await removeOwnFolder(sessionFolderOf(deps.storeRoot(), header), header.id)
+  const folder = entry === undefined ? sessionFolderOf(deps.storeRoot(), header) : storedFolder(entry)
+  const existed = await removeOwnFolder(folder, header.id)
   if (typeof projection?.delete === 'function') await projection.delete(header.id)
   deps.removed(header.id)
   return existed

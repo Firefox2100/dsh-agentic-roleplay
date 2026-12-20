@@ -9,8 +9,14 @@ was published from a tree whose version was never committed, so it has no tag.
 
 ## Unreleased
 
+## 0.18.1
+
 ### Added
 
+- The Prompts page can restore differing root prompts to the shipped version for one language or all shipped
+  languages. The previous files are kept in the roleplay trash.
+- Benchmarks compare explicit state-transition questions with a generic change prompt and score both missed updates
+  and false updates. Turn traces report delivery timing, background waits, and keeper attempt and publication timing.
 - Director's Note: a per-chat instruction the game master follows while narrating.
 - Memory cards: facts the record keeper writes about the player's character can be shown after a turn. They are on by
   default; `memory.cards` turns them back to silent.
@@ -33,6 +39,14 @@ was published from a tree whose version was never committed, so it has no tag.
 
 ### Fixed
 
+- Deleting a save retires its DSH chats, unloads live agents and removes JSONL logs and helper folders from the
+  locations reported by DSH. The save folder is removed after chat cleanup, including snapshots and session media.
+  Failed cleanup can be retried without losing the path to remaining helper chats.
+- The record keeper stages edits privately and publishes them atomically. After-turn story writers wait for an active
+  keeper attempt while narration is delivered independently. If a competing write invalidates the keeper's snapshot,
+  the affected rounds stay queued for retry without using the failure budget.
+- The keeper's `read_records` tool exposes the `history` parameter, and background diagnostics attribute the
+  statement judge to its own job rather than the claims pass.
 - A tool the repeat guard refused after six failed calls can be called again once another call succeeds: a successful call is progress and ends the run of failures, so a game master that looked the ways up with another tool is not left blocked from `resolve_round` and `narrate` for the rest of the turn.
 - The claims pass prompt says that a line which agrees with a recorded claim but adds a new detail, distinction, prediction or reason of its own does make a new claim, so that part is recorded instead of being dismissed as agreement.
 - The game master prompt now says that, once judge_action lets an attempt work, the player's character's outcome carries exactly what the player's message states: no step the player did not write (a delivery the message only prepared for is not made), and another character's warning, plea or offer does not cancel the action or stop or turn back the player's character unless the player's message says so.

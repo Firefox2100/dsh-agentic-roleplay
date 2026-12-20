@@ -93,7 +93,7 @@ describe('showing the preview in the judgement itself', () => {
 
   it('records the preview given with an allowed judgement and no longer asks for preview_scene', async () => {
     const { value, rendered } = await judgeWith({ preview: 'The hall is dark and quiet.' })
-    expect(value).toMatchObject({ allowed: true, previewed: true })
+    expect(value).toMatchObject({ allowed: true, preview: 'The hall is dark and quiet.' })
     expect(engine.missing({ chat: 'session-1', turn: 1 })).not.toMatch(/preview_scene/)
     expect(rendered).toContain('The preview is shown')
     expect(rendered).not.toContain('preview_scene')
@@ -101,19 +101,19 @@ describe('showing the preview in the judgement itself', () => {
 
   it('leaves an uncertain judgement to the preview after the dice', async () => {
     const uncertain = await judgeWith({ uncertain: true, preview: 'The hall is dark and quiet.' })
-    expect(uncertain.value).not.toMatchObject({ previewed: true })
+    expect(uncertain.value).not.toHaveProperty('preview')
     expect(uncertain.rendered).toContain('call preview_scene')
   })
 
   it('shows no preview for a refused judgement', async () => {
     const refused = await judgeWith({ allowed: false, preview: 'The hall is dark and quiet.' })
-    expect(refused.value).not.toMatchObject({ previewed: true })
+    expect(refused.value).not.toHaveProperty('preview')
     expect(refused.rendered).not.toContain('The preview is shown')
   })
 
   it('shows nothing when the chat has the preview switched off', async () => {
     const { value, rendered } = await judgeWith({ preview: 'The hall is dark and quiet.' }, false)
-    expect(value).not.toMatchObject({ previewed: true })
+    expect(value).not.toHaveProperty('preview')
     expect(rendered).not.toContain('The preview is shown')
   })
 })

@@ -77,5 +77,21 @@ describe('the prompts of the root', () => {
     const { library, manager } = make()
     library.frozen = () => true
     await expect(manager.write('a/greet', 'en', 'Hi ${name}!')).rejects.toThrow(/being synced/)
+    await expect(manager.resetBatch()).rejects.toThrow(/being synced/)
+  })
+
+  it('syncs differing prompts by language or across languages and keeps the previous files', async () => {
+    const { manager } = make()
+    await manager.write('a/greet', 'en', 'Hi ${name}!')
+    await manager.write('a/farewell', 'en', 'See you.')
+    await manager.write('a/greet', 'zh', '您好，${name}！')
+    await expect(manager.resetBatch('missing')).rejects.toThrow(PromptEditError)
+    expect(await manager.resetBatch('en')).toEqual({ replaced: 2 })
+    expect(manager.read('a/greet', 'zh').state).toBe('different')
+    expect(await manager.resetBatch()).toEqual({ replaced: 1 })
+    expect(await manager.resetBatch()).toEqual({ replaced: 0 })
+    const trash = join(root, '.trash', 'prompts', '2026-11-04T10-00-00-000Z')
+    expect(await readFile(join(trash, 'en', 'a', 'farewell.md'), 'utf8')).toBe('See you.\n')
+    expect(await readFile(join(trash, 'zh', 'a', 'greet.md'), 'utf8')).toBe('您好，${name}！\n')
   })
 })

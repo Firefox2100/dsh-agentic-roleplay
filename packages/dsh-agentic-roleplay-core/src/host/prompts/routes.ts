@@ -10,6 +10,7 @@ export interface PromptsApi {
   read(id: string, language: string): PromptDetail
   write(id: string, language: string, text: string): Promise<PromptEntry>
   reset(id: string, language: string): Promise<PromptEntry>
+  resetBatch(language?: string): Promise<{ replaced: number }>
 }
 
 export function promptRoutes(api: PromptsApi): Routes {
@@ -20,6 +21,11 @@ export function promptRoutes(api: PromptsApi): Routes {
   const target = (url: URL): { id: string; language: string } => ({ id: url.searchParams.get('id') ?? '', language: url.searchParams.get('language') ?? '' })
   return {
     '/prompts': { GET: async (_req, res) => { sendJson(res, 200, api.list()) } },
+    '/prompts/reset': {
+      POST: async (_req, res, url) => {
+        try { sendJson(res, 200, await api.resetBatch(url.searchParams.get('language') ?? undefined)) } catch (error) { fail(res, error) }
+      },
+    },
     '/prompts/item': {
       GET: async (_req, res, url) => { try { const { id, language } = target(url); sendJson(res, 200, api.read(id, language)) } catch (error) { fail(res, error) } },
       PUT: async (req, res, url) => {

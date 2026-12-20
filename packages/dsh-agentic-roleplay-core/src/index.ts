@@ -263,9 +263,18 @@ export function apply(ctx: Context, config: Config) {
     },
   })
   void catalogue.tidy()
+  const purgeSavedChat = purgeOf(ctx, config.sessionStorePath, { detach: true })
+  const removeSave = (id: string): Promise<void> => deleteSession({
+    state: ctx.roleplayState,
+    sessionsDir: deps.sessionsDir,
+    purgeChat: async (chat) => {
+      await retireChat(agentServicesOf(ctx)(), chat)
+      await purgeSavedChat(chat)
+    },
+  }, id)
   const sync = createSync(ctx, {
     config: () => config.sync.get(), root: () => root.path, worlds, orchestration, state: ctx.roleplayState,
-    remove: id => deleteSession({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir, purgeChat }, id),
+    remove: removeSave,
     rebuild: id => matchPulledSession({ agent, sessionsDir: deps.sessionsDir, rebuild: chat => openSession({ ...deps, replaceChat: (chatId, title, events) => agent.replace(chatId, title, events, purgeChat) }, chat, { rebuild: true }) }, id).then(() => undefined),
   })
   prompts.frozen = () => sync.gate.isLocked('prompts')
@@ -280,7 +289,7 @@ export function apply(ctx: Context, config: Config) {
     story: id => ctx.roleplayState.openSession(deps.sessionsDir(), id),
     trace: id => readTraces(ctx.roleplayState.openSession(deps.sessionsDir(), id)),
     halt: chat => orchestration.halt(chat),
-    remove: id => deleteSession({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir, purgeChat }, id),
+    remove: removeSave,
     check: async (worldId) => {
       const world = await worlds.find(worldId)
       if (world === undefined) throw new WorldNotFoundError(`there is no world with id "${worldId}"`)
@@ -503,7 +512,7 @@ export function apply(ctx: Context, config: Config) {
     sessions: { generateEntityImage: (id, kind, key) => generateSessionEntityImage({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key, imageGenerationOf(ctx)), entityImageFile: (id, kind, key) => sessionEntityImageFile({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key), uploadEntityImage: (id, kind, key, png, name) => uploadSessionEntityImage({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, kind, key, png, name), list: () => listSessions(deps), start: request => startSession(deps, request), open: (id, rebuild) => openSession({ ...deps, replaceChat: (id, title, events) => agent.replace(id, title, events, purgeChat) }, id, rebuild === true ? { rebuild } : {}), send: (id, text) => agent.send(id, text), gallery: id => imagesOf(ctx, deps.sessionsDir, id).gallery(id), galleryFile: (id, path) => galleryFile(galleryFolder(deps.sessionsDir(), id), path), uploadImage: (id, name, bytes) => imagesOf(ctx, deps.sessionsDir, id).upload(id, name, bytes), updateImage: (id, path, update) => imagesOf(ctx, deps.sessionsDir, id).update(id, path, update), remakeImage: (id, path, change) => imagesOf(ctx, deps.sessionsDir, id).remake(id, path, change), delete: async (id, everywhere) => {
       // The remote goes first: if it cannot be reached nothing is deleted, and the other devices only ever see a deletion that happened.
       if (everywhere === true) await sync.service.deleteRemote(`sessions/${id}`)
-      await deleteSession({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir, purgeChat }, id)
+      await removeSave(id)
       if (everywhere !== true && config.sync.get().remote.trim() !== '') sync.service.forget(`sessions/${id}`)
     }, archive: id => archiveSession({ agent, sessionsDir: deps.sessionsDir }, id), restore: id => restoreSession({ agent, sessionsDir: deps.sessionsDir }, id), editCharacter: (id, key, edit) => editSessionCharacter({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, key, edit), editPlace: (id, key, edit) => editSessionPlace({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, key, edit), editThing: (id, key, edit) => editSessionThing({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, key, edit), editFaction: (id, key, edit) => editSessionFaction({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, key, edit), editLore: (id, key, edit) => editSessionLore({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, key, edit), editPlots: (id, edit) => editSessionPlots({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, edit), editRelation: (id, edit) => editSessionRelation({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, edit), history: id => readSessionHistory({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id), claims: id => readSessionClaims({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id), setClaimStatus: (id, claim, status) => setSessionClaimStatus({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, claim, status), removeClaim: (id, claim) => removeSessionClaim({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, claim), editMemory: (id, memory, text) => editSessionMemory({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, memory, text), forgetMemory: (id, memory) => forgetSessionMemory({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, memory), editNarrationVoice: (id, voice) => editSessionNarrationVoice({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, voice), generatePortrait: (id, key) => generateSessionCharacterPortrait({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, key, imageGenerationOf(ctx)), portraitFile: (id, key) => sessionCharacterPortraitFile({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, key), uploadPortrait: (id, key, png, name) => uploadSessionCharacterPortrait({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id, key, png, name), world: id => readWorldState({ state: ctx.roleplayState, sessionsDir: deps.sessionsDir }, id), rename: (id, name) => renameSession({ state: ctx.roleplayState, agent, sessionsDir: deps.sessionsDir }, id, name), readSettings: id => readChatSettings(settingsDeps, id), writeSettings: (id, value) => writeChatSettings(settingsDeps, id, value), timeline: id => timelinesOf(ctx, deps.sessionsDir, id).view(id), branch: async (chat, parent, atSeq) => {
       return await branchSession({ timelines: ctx.roleplayOrchestration.timelines, agentOf: chat => ctx.get('agents')?.get(SessionId(chat)), discard: purgeChat }, chat, parent, atSeq)

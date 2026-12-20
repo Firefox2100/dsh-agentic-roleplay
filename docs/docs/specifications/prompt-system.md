@@ -33,6 +33,8 @@ The world, preset and lorebook authoring chats use the plugin's import/authoring
 
 Opening a prompt shows your file in a textarea beside the text this version ships, read-only, with the shipped lines that your text lacks highlighted and a count of both kinds of difference. Use it to bring a new rule into your own text. **Save** writes the file at once (the next request uses it) after the same checks the library makes when it starts: not empty, no `{{`, and only the variables the prompt is given. **Replace with the shipped text** asks first and keeps the file it replaces under `<roleplay root>/.trash/prompts/<time>/`. A save is refused while the prompts folder is syncing. A prompt other than the three prose ones (`persona`, `style`, `character-style`) carries rules of how the story is run, and the editor says so.
 
+**Sync to shipped prompts** uses the page's language filter. After confirmation, `POST /roleplay-api/prompts/reset` restores differing root prompts and returns the number replaced. The optional `language` query parameter limits the operation to one shipped language. Each replacement keeps the previous file in the trash. A retry processes the files that still differ.
+
 The routes are `GET /prompts`, `GET`/`PUT /prompts/item?id=&language=` and `POST /prompts/item/reset?id=&language=`; the request counts as a change of the `prompts` sync unit.
 
 ## Prompts of a session and of a world

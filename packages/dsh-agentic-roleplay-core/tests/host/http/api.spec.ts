@@ -233,6 +233,7 @@ beforeEach(async () => {
       read: (id, language) => { if (id === 'nope') throw new PromptEditError('there is no shipped prompt "nope"'); return { id, language, state: 'different', current: 'mine', shipped: 'theirs', variables: ['language'] } },
       write: (id, language, text) => { importCalls.push(`prompt write ${id} ${language} ${text}`); return Promise.resolve({ id, language, state: 'different' }) },
       reset: (id, language) => { importCalls.push(`prompt reset ${id} ${language}`); return Promise.resolve({ id, language, state: 'default' }) },
+      resetBatch: (language) => { importCalls.push(`prompt reset batch ${language ?? 'all'}`); return Promise.resolve({ replaced: 1 }) },
     },
     importer: {
       maxUploadBytes: 1024,
@@ -1419,6 +1420,15 @@ describe('roleplay API', () => {
       expect((await put({ text: 3 })).status).toBe(400)
       expect(await (await fetch(`${origin}/prompts/item/reset?id=roleplay/game-master&language=en`, { method: 'POST' })).json()).toEqual({ id: 'roleplay/game-master', language: 'en', state: 'default' })
       expect(importCalls).toEqual(['prompt write roleplay/game-master en new', 'prompt reset roleplay/game-master en'])
+    })
+
+    it('resets differing prompts in the selected language or across all languages', async () => {
+      for (const query of ['?language=zh', '']) {
+        const response = await fetch(`${origin}/prompts/reset${query}`, { method: 'POST' })
+        expect(response.status).toBe(200)
+        expect(await response.json()).toEqual({ replaced: 1 })
+      }
+      expect(importCalls).toEqual(['prompt reset batch zh', 'prompt reset batch all'])
     })
   })
 

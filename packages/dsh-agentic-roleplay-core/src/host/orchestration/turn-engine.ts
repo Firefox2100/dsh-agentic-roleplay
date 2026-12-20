@@ -6,6 +6,7 @@ import type { OffSceneItem } from '../clock/offscene.ts'
 import { ClockError, type SkipRequest } from '../clock/story-clock.ts'
 import { type Boundaries, type CastMember, type CharacterRequest, type CommitReport, type CreateReport, type TriggerReport, type TurnStore } from './boundaries.ts'
 import { AfterTurnJobs } from './after-turn.ts'
+import { KeeperSnapshotConflict } from './keeper-stage.ts'
 import { type CharacterAction, type CharacterFailure, type CharacterReport, type NarrationSegment, type Outcome, type TurnOutput, type Utterance } from './protocol.ts'
 import { askCharacters } from './character-attempt.ts'
 import { recordRound } from './round-record.ts'
@@ -973,9 +974,10 @@ export class TurnEngine {
         this.written(owner.chat)
       } catch (error) {
         if (state.cancel.signal.aborted) { outcome = 'cancelled'; return }
-        const failed = (this.failedRuns.get(owner.chat) ?? 0) + 1
         const label = rounds.map(round => `${round.turn}.${round.round}`).join(', ')
         this.problem(`the records of ${label} were not written: ${error instanceof Error ? error.message : String(error)}`, owner.chat)
+        if (error instanceof KeeperSnapshotConflict) return
+        const failed = (this.failedRuns.get(owner.chat) ?? 0) + 1
         if (failed < MAX_FAILED_RUNS) { this.failedRuns.set(owner.chat, failed); return }
         this.failedRuns.delete(owner.chat)
         store.completeCommits(rounds)
@@ -1088,12 +1090,24 @@ export class TurnEngine {
     this.suggestAfter(owner, state, output)
     this.startDueWrite(owner, state)
     this.delivered.set(owner.chat, state)
-    this.afterTurn.start(owner, state.cancel.signal, {
+    const facts = {
       input: state.input ?? '',
       deeds: state.history.flatMap(entry => [`${entry.name}: ${entry.summary}`, ...(entry.utterance === undefined ? [] : [`${entry.name}: "${entry.utterance}"`])]),
       narration: wordsOf(output.segments, segment => `${segment.name}: ${segment.text}`).join('\n'),
-    })
-    if (run !== undefined) this.offSceneIfDue(owner, state, run)
+    }
+    const startWriters = (): void => {
+      if (state.cancel.signal.aborted) return
+      this.afterTurn.start(owner, state.cancel.signal, facts)
+      if (run !== undefined) this.offSceneIfDue(owner, state, run)
+    }
+    // Let the staged keeper publish before these jobs can change its snapshot. Delivery stays off this chain.
+    if ((this.runs.get(owner.chat) ?? 0) > 0) {
+      const writers = this.flush(owner).then(startWriters)
+        .catch((error: unknown) => { if (!state.cancel.signal.aborted) this.problem(`after-turn work could not start: ${error instanceof Error ? error.message : String(error)}`, owner.chat) })
+      this.track(owner.chat, writers, 'after-turn')
+    } else {
+      startWriters()
+    }
     return output
   }
 }

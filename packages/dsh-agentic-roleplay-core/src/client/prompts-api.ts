@@ -27,3 +27,8 @@ export async function savePrompt(id: string, language: string, text: string, sig
 export async function resetPrompt(id: string, language: string, signal: AbortSignal): Promise<PromptEntry> {
   return await reply(await fetch(address(id, language, '/reset'), { method: 'POST', credentials: 'same-origin', signal }))
 }
+
+export async function resetPromptBatch(language: string, signal: AbortSignal): Promise<{ replaced: number }> {
+  const query = language === '' ? '' : `?language=${encodeURIComponent(language)}`
+  return await reply(await fetch(`${API_PREFIX}/prompts/reset${query}`, { method: 'POST', credentials: 'same-origin', signal }))
+}

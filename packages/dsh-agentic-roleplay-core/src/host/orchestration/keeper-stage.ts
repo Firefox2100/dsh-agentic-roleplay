@@ -5,6 +5,9 @@ import { isDeepStrictEqual } from 'node:util'
 import { openSessionStore, type SessionStore } from '@dsh-agentic-roleplay/state'
 import type { CommitJob } from './boundaries.ts'
 
+/** A competing write invalidated the snapshot. The pending rounds can be retried from live state. */
+export class KeeperSnapshotConflict extends Error {}
+
 /** Run the keeper against a private copy so read-back sees its edits and other consumers never see an interrupted attempt. */
 export function stageKeeper(source: CommitJob): { job: CommitJob; publish: () => void; close: () => void } {
   const live = source.store.story
@@ -39,7 +42,7 @@ export function stageKeeper(source: CommitJob): { job: CommitJob; publish: () =>
     return {
       job: { ...source, store: { ...source.store, story } },
       publish: () => {
-        if (edits.length > 0 && !isDeepStrictEqual(live.records(), before)) throw new Error('story records changed while the keeper was working; retry from the current records')
+        if (edits.length > 0 && !isDeepStrictEqual(live.records(), before)) throw new KeeperSnapshotConflict('story records changed while the keeper was working; retry from the current records')
         for (const { args, result } of edits) {
           if (!isDeepStrictEqual(live.edit(...args), result)) throw new Error('keeper edit had a different result on the live story; retry from the current records')
         }

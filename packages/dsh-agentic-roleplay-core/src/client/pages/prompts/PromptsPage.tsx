@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button } from '../../ui/Button.tsx'
+import { Modal } from '../../ui/Modal.tsx'
+import { resetPromptBatch } from '../../prompts-api.ts'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { PromptEntry } from '../../../shared/prompts.ts'
 import type {} from '../../panel/slot-contract.ts'
@@ -22,6 +24,10 @@ export function PromptsPage({ t, usePrompts, load, refresh }: PromptsPageProps) 
   const [editing, setEditing] = useState<{ id: string; language: string }>()
   const [onlyDifferent, setOnlyDifferent] = useState(false)
   const [language, setLanguage] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncError, setSyncError] = useState<string>()
+  const [replaced, setReplaced] = useState<number>()
 
   useEffect(() => { load() }, [load])
 
@@ -30,8 +36,25 @@ export function PromptsPage({ t, usePrompts, load, refresh }: PromptsPageProps) 
   const entries = state.entries ?? []
   const languages = [...new Set(entries.map(entry => entry.language))].sort((a, b) => a.localeCompare(b))
   const shown = entries.filter(entry => (language === '' || entry.language === language) && (!onlyDifferent || entry.state === 'different'))
+  const different = shown.filter(entry => entry.state === 'different').length
   const groups = [...new Set(shown.map(entry => groupOf(entry.id)))]
   const failedWithoutData = state.status === 'failed' && state.entries === undefined
+  const closeSync = (): void => { if (!syncing) setConfirming(false) }
+  const sync = async (): Promise<void> => {
+    setSyncing(true)
+    setSyncError(undefined)
+    setReplaced(undefined)
+    try {
+      const result = await resetPromptBatch(language, new AbortController().signal)
+      setReplaced(result.replaced)
+      setConfirming(false)
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSyncing(false)
+      refresh()
+    }
+  }
   const row = (entry: PromptEntry) => (
     <li key={`${entry.language}/${entry.id}`}>
       <button type="button" className={css.row} data-testid="roleplay-prompt-row" onClick={() => { setEditing({ id: entry.id, language: entry.language }) }}>
@@ -51,9 +74,11 @@ export function PromptsPage({ t, usePrompts, load, refresh }: PromptsPageProps) 
         </select>
         <label className={css.check}><input type="checkbox" checked={onlyDifferent} onChange={(event) => { setOnlyDifferent(event.target.checked) }} />{t('differentOnly')}</label>
         <span className={css.spacer} />
+        <Button variant="outline" size="sm" disabled={different === 0 || syncing || state.refreshing} onClick={() => { setSyncError(undefined); setConfirming(true) }}>{t('syncShipped')}</Button>
         <Button variant="outline" size="sm" icon={<IconRefresh />} disabled={state.refreshing || state.status === 'loading'} aria-busy={state.refreshing} onClick={refresh}>{state.refreshing ? t('refreshing') : t('refresh')}</Button>
       </div>
       <p className={css.help}>{t('help')}</p>
+      {replaced !== undefined && <p className={css.ok} role="status">{t('syncDone', { count: replaced })}</p>}
       {state.error !== undefined && !failedWithoutData && <p className={css.error} role="alert">{t('loadFailed', { message: state.error })}</p>}
       <div className={css.viewport}>
         {state.status === 'idle' || state.status === 'loading'
@@ -69,6 +94,13 @@ export function PromptsPage({ t, usePrompts, load, refresh }: PromptsPageProps) 
                 </section>
               ))}
       </div>
+      {confirming && (
+        <Modal open onClose={closeSync} title={t('syncShipped')} description={t('syncHelp', { scope: language === '' ? t('allLanguages') : language, count: different })} closeLabel={t('close')} footer={
+          <><Button variant="ghost" disabled={syncing} onClick={closeSync}>{t('cancel')}</Button><Button variant="primary" disabled={syncing || state.refreshing || different === 0} onClick={() => { void sync() }}>{syncing ? t('replacing') : t('syncShipped')}</Button></>
+        }>
+          {syncError !== undefined && <p className={css.error} role="alert">{t('replaceFailed', { message: syncError })}</p>}
+        </Modal>
+      )}
     </div>
   )
 }

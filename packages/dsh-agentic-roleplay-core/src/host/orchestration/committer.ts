@@ -163,7 +163,7 @@ function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; c
         return {
           ...tool,
           description: `${tool.description} Defaults to the due rounds. Supply rounds for a specific historical scope, or history: true for all rounds.`,
-          parameters: { ...tool.parameters, history: { type: 'boolean', description: 'Read all rounds when no explicit rounds were supplied. Use only when you need the full history.' } },
+          parameters: { ...tool.parameters, properties: { ...(tool.parameters.properties ?? {}), history: { type: 'boolean', description: 'Read all rounds when no explicit rounds were supplied. Use only when you need the full history.' } } },
           ...tool.output === undefined ? {} : { output: { ...tool.output, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] } },
           execute: async (args, exec) => {
             const { history, ...requested } = args as Record<string, unknown>

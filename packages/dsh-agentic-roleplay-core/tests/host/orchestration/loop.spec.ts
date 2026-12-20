@@ -2210,6 +2210,13 @@ describe('a turn with the real agent loop', () => {
       expect(toolNames(keeperRequests(adapter)[0]!).sort()).toEqual(['edit_records', 'get_agenda', 'get_faction', 'get_item', 'get_location', 'list_factions', 'list_locations', 'list_relationships', 'list_threads', 'list_variables', 'read_records', 'submit_result'])
     })
 
+    it('declares history as a real read_records parameter, not only in the description', async () => {
+      const { adapter } = await play('careful')
+      const read = (keeperRequests(adapter)[0]!.tools ?? []).find(tool => tool.name === 'read_records')
+      const schema = read?.parameters as { properties?: Record<string, { type?: string }> } | undefined
+      expect(schema?.properties?.history).toMatchObject({ type: 'boolean' })
+    })
+
     it('loops through its own tools: writes, reads the records back to check, and only then submits', async () => {
       const { session, adapter, agent } = await play('careful')
       expect(keeperCalls(adapter)).toEqual(['edit_records', 'read_records'])

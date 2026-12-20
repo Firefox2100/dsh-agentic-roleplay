@@ -140,12 +140,7 @@ check and fix). `host/agents/child.ts` (`runChild`) does this through public API
   carries `parentSession`, so the Branch control tells the host which chat it forked from and where (`POST /sessions/branch`), and the host gives the live fork agent its roleplay
   session (the cut is the fork's `inheritedEventCount` minus one). A fork that does carry `parentSession` is adopted by the public `agent/created` event (serial, awaited before creation resolves) instead. A failure refuses the branch; a failure after the fork removes the copy (`host/sessions/branch-session.ts`), since a chat with no story could never be opened, while an unavailable agent leaves the copy in place so the branch can be tried again.
 - **Archive and restore** are DSH's own `workspaceRegistry.archiveSession` (with `stopActivity`) and `unarchiveSession`.
-- **Deleting a chat for good is not an API of DSH.** `host/agent/purge.ts` removes the folders DSH keeps (`<store>/--<project>--/<session id>/`, one for the chat and one for each
-  sub-agent session it started, found through `origin: 'subagent'` and `parentSession` in `sessionPersistence.list()`) after stopping the chat and flushing it, naming the
-  folders as DSH's JSONL store does (`projectKey`, `encodeSegment`), and refusing a folder that is a link, is not named as the session, or holds no log. Its location is the
-  config `sessionStorePath` (default `~/.dsh/sessions`). DSH keeps the id in its workspace accounting and its projection cache (stock DSH has no way to forget it; a cache that
-  has `delete` is told); the leftover is not listed or read again (verified live). It emits `api-session/removed`, the event DSH's own controller emits. A change of the store
-  layout in DSH would show first in `tests/host/agent/purge.spec.ts` and in a live delete.
+- **Permanent save deletion** stops and unloads live DSH agents. It detaches their workspace entries with `Workspace.detachSession` and emits `api-session/removed`. DSH does not expose a durable session-delete API. The plugin uses the JSONL artifact locations returned by `sessionPersistence.list()` and finds owned subagents through `origin` and `parentSession`. It validates each session folder before removing it and works from descendants to ancestors so a failed cleanup can be retried. A persistence backend that reports no JSONL location is refused and the save folder is retained. `sessionStorePath` remains the fallback for a transient helper whose artifact cannot yet be looked up by `stat`. The existing projection-cache hook is used when the cache provides deletion.
 
 ## Prompts, language and messages sent for the person
 
