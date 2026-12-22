@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { InvalidValueError, NotFoundError, type CharacterId, type NewPerception, type NewStoryEvent, type SessionStore } from '../../src/index.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createSessionStore, InvalidValueError, NotFoundError, type CharacterId, type NewPerception, type NewStoryEvent, type SessionStore } from '../../src/index.ts'
+import { nodeSqliteDriver } from '../../src/driver/node-sqlite.ts'
 import { memoryStore, newCharacter } from '../helpers.ts'
 
 let store: SessionStore
@@ -68,6 +69,37 @@ describe('EventRepository', () => {
     expect(store.events.perceivedBy(alice, { fromTurn: 2 }).map(entry => entry.event.text)).toEqual(['third'])
     store.events.touchPerceptions([first.perceptions[0]!.id], 5)
     expect(store.events.perceivedBy(alice)[0]?.perception).toMatchObject({ recalls: 1, lastRecalledTurn: 5 })
+  })
+
+  it('hydrates a character history in one statement without duplicating or reordering event edges', () => {
+    const db = nodeSqliteDriver.open(':memory:')
+    const all = vi.spyOn(db, 'all')
+    const get = vi.spyOn(db, 'get')
+    const story = createSessionStore(':memory:', { id: 'history', name: 'History', world: { id: 'w', name: 'World' } }, { driver: { open: () => db } })
+    try {
+      const actor = story.characters.add(newCharacter({ sourceId: 'actor' })).id
+      const other = story.characters.add(newCharacter({ sourceId: 'other' })).id
+      const item = (key: string) => story.items.add({ sourceId: key, name: key, description: '', quantity: 1, unique: true,
+        quality: '', notable: true, hidden: false }, { kind: 'character', characterId: actor, mode: 'held' }).id
+      const key = item('key')
+      const lantern = item('lantern')
+      const expected = Array.from({ length: 128 }, (_, index) => story.events.add(
+        event({ turn: 128 - index, involves: [other, actor], items: [lantern, key] }),
+        [perception(actor, { content: `Account ${index}` }), perception(other, { content: 'Private view' })],
+      )).reverse()
+      const visible = expected.filter(({ event: entry }) => entry.turn >= 10 && entry.turn <= 110)
+      all.mockClear()
+      get.mockClear()
+      expect(story.events.perceivedBy(actor, { fromTurn: 10, toTurn: 110 })).toEqual(visible.map(entry => ({
+        event: entry.event, perception: entry.perceptions[0],
+      })))
+      expect(all).toHaveBeenCalledTimes(1)
+      expect(get).not.toHaveBeenCalled()
+      all.mockClear()
+      expect(story.events.list({ fromTurn: 10, toTurn: 110, aboutItem: lantern })).toEqual(visible.map(entry => entry.event))
+      expect(all).toHaveBeenCalledTimes(1)
+      expect(visible[0]?.event).toMatchObject({ involves: [actor, other], items: [key, lantern] })
+    } finally { story.close() }
   })
 
   it('removes an event with its perceptions and involvement', () => {

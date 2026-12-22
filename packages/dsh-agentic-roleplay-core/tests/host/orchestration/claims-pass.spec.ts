@@ -8,6 +8,9 @@ const made = (id: string) => CLAIMS_CASES.find(candidate => candidate.id === id)
 describe('the step that maintains claims', () => {
   it('reads the lines, the events they belong to and the claims already recorded', () => {
     const { job, session } = jobOf(made('evidence-for'), 'en', 'pass')
+    const current = job.rounds[0]!
+    session.events.add({ turn: current.turn, round: current.round + 1, text: 'A different round was logged.', importance: 2, tags: [], involves: [] }, [])
+    session.events.add({ turn: current.turn + 5, round: 1, text: 'A later turn was logged.', importance: 2, tags: [], involves: [] }, [])
     const lines = spokenLines(job)
     const speech = session.events.list().find(event => event.text.startsWith('Pavel:'))!
     expect(lines.map(line => [line.number, line.entry.character])).toEqual([[speech.id, 'pavel']])
@@ -15,6 +18,8 @@ describe('the step that maintains claims', () => {
     expect(brief).toContain(`${speech.id}. Pavel: "Yes, I took it from the study last night."`)
     expect(brief).toContain(`id ${speech.id}: (spoken line above)`)
     expect(brief).toContain('Mara saw Pavel carrying')
+    expect(brief).not.toContain('A different round was logged.')
+    expect(brief).not.toContain('A later turn was logged.')
     expect(brief).toMatch(/- 1, odile: Pavel took the ledger from the study\. \[asserted in event 1\]/)
     session.close()
   })
@@ -65,6 +70,17 @@ describe('the step that maintains claims', () => {
 
   it('asks for lists that may be empty, so a stretch with no claim costs nothing', () => {
     expect(CLAIMS_RESULT.required).toEqual(['claims', 'rivals', 'links'])
+  })
+
+  it('reports an unmatched spoken line without assigning its claim to another event', async () => {
+    const { job, session } = jobOf(made('plain-fact'), 'en', 'pass')
+    const round = job.rounds[0]!
+    const unmatched = { ...job, rounds: [{ ...round, entries: [{ ...round.entries[0]!, spoken: true, utterance: 'This line is absent from the log.' }] }] }
+    await expect(runClaimsPass(unmatched, {} as never, new AbortController().signal)).resolves.toEqual({
+      claims: [], rivals: 0, links: 0, left: [`no stored speech event for ${round.entries[0]!.name} in ${round.turn}.${round.round}`],
+    })
+    expect(session.claims.list()).toEqual([])
+    session.close()
   })
 
   it('asks about a stretch with no talk only while a claim is not yet settled by events', async () => {

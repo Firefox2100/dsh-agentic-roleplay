@@ -7,7 +7,7 @@ import { parseSampling } from '../../shared/sampling.ts'
 import type { SelectionChoice } from '../../shared/import-selection.ts'
 import { parseSelectionChoice } from '../import/staging.ts'
 import { ImportNotFoundError } from '../import/store.ts'
-import { readBinaryBody, readJsonBody } from '../http/body.ts'
+import { MAX_PROMPT_BODY_BYTES, readBinaryBody, readJsonBody } from '../http/body.ts'
 import { languageOf } from '../prompts/library.ts'
 import { sendError, sendJson } from '../http/respond.ts'
 import { SessionNotFoundError, WorldNotFoundError } from '../sessions/errors.ts'
@@ -79,7 +79,7 @@ export function presetRoutes(api: PresetApi): Record<string, Partial<Record<stri
     '/presets/prompt': {
       GET: async (_req, res, url) => { try { sendJson(res, 200, { text: api.promptText(url.searchParams.get('name') ?? '', languageOf(url.searchParams.get('language') ?? ''), url.searchParams.get('id') ?? '') }) } catch (error) { failure(res, error) } },
       PUT: async (req, res, url) => {
-        const { text, startedFrom } = await readJsonBody(req)
+        const { text, startedFrom } = await readJsonBody(req, MAX_PROMPT_BODY_BYTES)
         if (typeof text !== 'string' || text.trim() === '') return sendError(res, 400, '"text" is required')
         if (startedFrom !== undefined && typeof startedFrom !== 'string') return sendError(res, 400, '"startedFrom" must be text')
         try { sendJson(res, 200, await api.writePrompt(url.searchParams.get('name') ?? '', languageOf(url.searchParams.get('language') ?? ''), url.searchParams.get('id') ?? '', text, startedFrom)) } catch (error) { failure(res, error) }

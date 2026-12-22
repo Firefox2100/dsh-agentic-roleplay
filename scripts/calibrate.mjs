@@ -44,7 +44,10 @@ if (mode !== 'quick' && mode !== 'full') throw new Error('--mode must be quick o
 const defaults = mode === 'quick'
   ? { contexts: [4096, 16384, 65536], outputs: [64, 256], concurrency: [1, 2, 4], repeats: 1 }
   : { contexts: [4096, 8192, 16384, 32768, 65536, 131072, 262144], outputs: [64, 256, 1024], concurrency: [1, 2, 4], repeats: 3 }
-const baseUrl = (value('url') ?? process.env['BENCH_LLM_URL'] ?? 'http://localhost:8081/v1').replace(/\/+$/, '')
+const configuredUrl = value('url') ?? process.env['BENCH_LLM_URL'] ?? 'http://localhost:8081/v1'
+let urlEnd = configuredUrl.length
+while (configuredUrl[urlEnd - 1] === '/') urlEnd -= 1
+const baseUrl = configuredUrl.slice(0, urlEnd)
 const model = value('model') ?? process.env['BENCH_LLM_MODEL'] ?? 'qwen4-35b-a3b-heretic'
 const reasoning = value('reasoning') ?? process.env['BENCH_REASONING'] ?? 'off'
 const contexts = parseNumbers(value('contexts'), defaults.contexts).sort((a, b) => a - b)

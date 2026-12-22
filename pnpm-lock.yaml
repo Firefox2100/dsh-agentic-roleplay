@@ -170,10 +170,10 @@ importers:
   packages/dsh-agentic-roleplay:
     dependencies:
       '@dsh-agentic-roleplay/core':
-        specifier: workspace:0.18.1
+        specifier: workspace:0.18.2
         version: link:../dsh-agentic-roleplay-core
       '@dsh-agentic-roleplay/state':
-        specifier: workspace:0.18.1
+        specifier: workspace:0.18.2
         version: link:../dsh-roleplay-state
 
   packages/dsh-agentic-roleplay-core:
@@ -182,7 +182,7 @@ importers:
         specifier: '>=0.3.0-rc.1 <0.3.1'
         version: 0.3.0-rc.2(cb4a9522fb893ae978216c0209388024)
       '@dsh-agentic-roleplay/state':
-        specifier: workspace:0.18.1
+        specifier: workspace:0.18.2
         version: link:../dsh-roleplay-state
       sharp:
         specifier: ^0.35.6

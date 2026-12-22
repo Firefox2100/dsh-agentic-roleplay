@@ -4,6 +4,7 @@ import { defineTool, type PreToolDecision, type ToolDefinition, type ToolExecuti
 import { authoredWorldOf } from '../../shared/authoring-chat.ts'
 import { InvalidEditProblems, parseRelationEdit } from '../../shared/world-state.ts'
 import { editWorldPlots, editWorldRelation, readWorldEditor } from '../worlds/world-editor.ts'
+import { serialized } from '../worlds/world-file-io.ts'
 import { editWorldInfo, readWorldInfo } from '../worlds/world-info.ts'
 import { parseWorldInfoEdit, type WorldInfo } from '../../shared/world-info.ts'
 import { parsePlotsFile } from '../plots/load.ts'
@@ -26,6 +27,7 @@ const output = (value: unknown) => [{ type: 'text' as const, text: JSON.stringif
 const jsonOutput = { schema: { type: 'json' as const }, render: (_args: unknown, value: unknown) => output(value) }
 const kindParameter = { type: 'string' as const, required: true as const, enum: AUTHORED_ENTITY_KINDS }
 const keyParameter = { type: 'string' as const, required: true as const, description: 'Stable entity key.' }
+const approvedDocuments = new WeakMap<ToolExecution, { document: unknown }>()
 
 /** The fields of `world.json` the assistant changes: what the world says about itself. The name, the preset, the lorebooks, the sampling and the tool switches are the person's choices and stay theirs. */
 export const WORLD_INFO_FIELDS = ['description', 'tags', 'rules', 'opening', 'openingParts', 'alternateOpenings', 'startQuestions', 'startingTime', 'timeZone', 'version', 'authorName', 'authorUrl'] as const
@@ -118,7 +120,8 @@ export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefini
       async execute(args, exec) {
         const { record } = await reader.read(exec)
         const world = { id: record.summary.id, directory: record.directory }
-        await replaceAuthoredEntity(world, args.kind as AuthoredEntityKind, args.key, args.document, { refuseUnread: true })
+        const expected = approvedDocuments.get(exec)
+        await replaceAuthoredEntity(world, args.kind as AuthoredEntityKind, args.key, args.document, { refuseUnread: true, ...(expected === undefined ? {} : { expected }) })
         return result('replaced', args.kind, args.key, await readWorldEditor(world)) as never
       },
     }),
@@ -130,7 +133,8 @@ export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefini
       async execute(args, exec) {
         const { record } = await reader.read(exec)
         const world = { id: record.summary.id, directory: record.directory }
-        await updateAuthoredEntity(world, args.kind as AuthoredEntityKind, args.key, args.changes, { refuseUnread: true })
+        const expected = approvedDocuments.get(exec)
+        await updateAuthoredEntity(world, args.kind as AuthoredEntityKind, args.key, args.changes, { refuseUnread: true, ...(expected === undefined ? {} : { expected }) })
         return result('updated', args.kind, args.key, await readWorldEditor(world)) as never
       },
     }),
@@ -142,7 +146,7 @@ export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefini
       async execute(args, exec) {
         const { record } = await reader.read(exec)
         const world = { id: record.summary.id, directory: record.directory }
-        const recoveredFrom = await deleteAuthoredEntity(world, args.kind as AuthoredEntityKind, args.key)
+        const recoveredFrom = await deleteAuthoredEntity(world, args.kind as AuthoredEntityKind, args.key, approvedDocuments.get(exec))
         return result('deleted', args.kind, args.key, await readWorldEditor(world), { recoverable: true, trashPath: recoveredFrom }) as never
       },
     }),
@@ -208,7 +212,7 @@ export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefini
       output: jsonOutput,
       async execute(args, exec) {
         const { record } = await reader.read(exec)
-        const action = await writeTriggerDocument(record.directory, await loadWorldParts(record.directory), args.key, args.document)
+        const action = await serialized(record.directory, async () => await writeTriggerDocument(record.directory, await loadWorldParts(record.directory), args.key, args.document))
         return result(action, 'trigger', args.key, await readWorldEditor({ id: record.summary.id, directory: record.directory })) as never
       },
     }),
@@ -219,7 +223,7 @@ export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefini
       output: jsonOutput,
       async execute(args, exec) {
         const { record } = await reader.read(exec)
-        await updateTrigger(record.directory, await loadWorldParts(record.directory), args.key, args.changes)
+        await serialized(record.directory, async () => await updateTrigger(record.directory, await loadWorldParts(record.directory), args.key, args.changes))
         return result('updated', 'trigger', args.key, await readWorldEditor({ id: record.summary.id, directory: record.directory })) as never
       },
     }),
@@ -252,7 +256,7 @@ export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefini
       output: jsonOutput,
       async execute(args, exec) {
         const { record } = await reader.read(exec)
-        const kept = await deleteTriggerDocument(record.directory, args.key)
+        const kept = await serialized(record.directory, async () => await deleteTriggerDocument(record.directory, args.key))
         return result('deleted', 'trigger', args.key, await readWorldEditor({ id: record.summary.id, directory: record.directory }), { recoverable: true, trashPath: kept }) as never
       },
     }),
@@ -346,7 +350,10 @@ export async function authoringApproval(exec: ToolExecution, next: () => Promise
   const key = typeof args['key'] === 'string' ? args['key'] : ''
   const target = key === '' ? kind : `${kind} “${key}”`
   const action = exec.name.startsWith('create') ? 'Create' : exec.name.startsWith('delete') ? 'Delete' : exec.name === 'write_world_trigger' || exec.name === 'write_world_file' ? 'Write' : 'Edit'
-  const detail = await detailOf(exec, kind, key, options.current).catch(() => undefined)
+  const existingEntity = exec.name === 'replace_world_element' || exec.name === 'update_world_element' || exec.name === 'delete_world_element'
+  const before = existingEntity ? await options.current?.(exec.agent.session.id, kind as AuthoredEntityKind, key).catch(() => undefined) : undefined
+  if (existingEntity && options.current !== undefined) approvedDocuments.set(exec, { document: before })
+  const detail = detailOf(exec, before)
   return {
     kind: 'ask',
     reason: `${action.toLowerCase()} authored world ${target}`,
@@ -372,14 +379,11 @@ function withDetail(headline: Summary, detail: Summary | undefined): Summary {
 }
 
 /** What the change is, in a line the approval shows: the question is only useful if it says what is being decided. */
-async function detailOf(exec: ToolExecution, kind: string, key: string, current: ((chat: string, kind: AuthoredEntityKind, key: string) => Promise<unknown>) | undefined): Promise<Summary | undefined> {
+function detailOf(exec: ToolExecution, before: unknown): Summary | undefined {
   const args = exec.arguments as Record<string, unknown>
   switch (exec.name) {
     case 'create_world_element': return createdFields(args['document'])
-    case 'replace_world_element': {
-      const before = exec.agent === undefined ? undefined : await current?.(exec.agent.session.id, kind as AuthoredEntityKind, key)
-      return before === undefined ? createdFields(args['document']) : changedFields(before, args['document'])
-    }
+    case 'replace_world_element': return before === undefined ? undefined : changedFields(before, args['document'])
     case 'update_world_element': case 'update_world_plot': case 'update_world_trigger': case 'update_world_file': return plain(args['changes'])
     case 'edit_world_relationship': return plain(args['change'])
     case 'replace_world_plots': return Array.isArray(args['plots']) ? { en: `${args['plots'].length} plots`, zh: `${args['plots'].length} 条剧情` } : undefined

@@ -201,6 +201,7 @@ export class RoleplayState extends Service {
       groups: store.groups,
       summaries: store.summaries,
       pendingCommits: store.pendingCommits,
+      transferEvidence: store.transferEvidence,
       locations: store.locations,
       placements: store.placements,
       relationships: store.relationships,

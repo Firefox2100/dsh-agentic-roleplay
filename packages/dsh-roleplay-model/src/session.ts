@@ -35,6 +35,16 @@ export interface NewSession {
   world: WorldReference
 }
 
+/** An adjudicated whole-item transfer that retained its item identity. */
+export interface TransferEvidence {
+  turn: number
+  round: number
+  ordinal: number
+  giver: string
+  recipient: string
+  item: string
+}
+
 export interface SessionMetadata extends NewSession {
   createdAt: string
   /** When the last turn was played; absent for a session that has not been played yet. */

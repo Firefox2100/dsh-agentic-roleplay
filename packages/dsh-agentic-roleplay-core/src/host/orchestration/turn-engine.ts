@@ -792,14 +792,18 @@ export class TurnEngine {
   }
 
   /** Resolves when nothing of the chat writes to its story any more: the records, what was made up being fitted in, the characters away, the suggestions. */
-  async quiesce(chat: string, options: { skipOptional?: boolean; onWait?: (kind: string) => void } = {}): Promise<void> {
+  async quiesce(chat: string, options: { skipOptional?: boolean; onSettled?: (kind: string) => void } = {}): Promise<void> {
     for (;;) {
       const working = [...(this.working.get(chat) ?? [])].filter(job => options.skipOptional !== true || !this.optionalJobs.has(job))
-      const jobs = [...working, ...(this.chains.has(chat) ? [this.chains.get(chat)!] : [])]
-      if (jobs.length === 0 || (this.runs.get(chat) ?? 0) === 0 && working.length === 0) return
-      for (const job of working) options.onWait?.(this.jobKinds.get(job) ?? 'unknown')
-      if ((this.runs.get(chat) ?? 0) > 0) options.onWait?.('records')
-      await Promise.allSettled(jobs)
+      const records = (this.runs.get(chat) ?? 0) > 0 ? this.chains.get(chat) : undefined
+      if (working.length === 0 && records === undefined) return
+      const settled = options.onSettled
+      if (settled !== undefined) {
+        const observe = (job: Promise<unknown>, kind: string) => job.then(() => { settled(kind) }, () => { settled(kind) })
+        await Promise.allSettled([...working.map(job => observe(job, this.jobKinds.get(job) ?? 'unknown')), ...(records === undefined ? [] : [observe(records, 'records')])])
+      } else {
+        await Promise.allSettled(records === undefined ? working : [...working, records])
+      }
     }
   }
 

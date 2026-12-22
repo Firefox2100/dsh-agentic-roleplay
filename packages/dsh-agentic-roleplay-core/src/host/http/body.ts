@@ -3,16 +3,19 @@ import { HttpError } from './respond.ts'
 
 /** Request bodies here are small JSON objects; anything larger is not one. */
 const MAX_BODY_BYTES = 16 * 1024
+export const MAX_PROMPT_BODY_BYTES = 128 * 1024
+/** A world info edit may carry 30 alternate openings of 20,000 characters each, JSON-escaped. */
+export const MAX_WORLD_INFO_BODY_BYTES = 4 * 1024 * 1024
 
 /** Read a request body that must be a JSON object. */
-export async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+export async function readJsonBody(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const type = String(req.headers['content-type'] ?? '').split(';', 1)[0]?.trim().toLowerCase()
   if (type !== 'application/json') throw new HttpError(415, 'content-type must be application/json')
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     size += (chunk as Buffer).length
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'request body is too large')
+    if (size > limit) throw new HttpError(413, `request body is too large (limit: ${limit} bytes)`)
     chunks.push(chunk as Buffer)
   }
   let body: unknown

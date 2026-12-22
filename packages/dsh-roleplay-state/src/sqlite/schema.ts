@@ -764,6 +764,22 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE variable_defs ADD COLUMN looks TEXT NOT NULL DEFAULT '[]';
     `,
   },
+  {
+    version: 18,
+    sql: `
+      CREATE TABLE transfer_evidence (
+        turn INTEGER NOT NULL,
+        round INTEGER NOT NULL,
+        ordinal INTEGER NOT NULL,
+        giver TEXT NOT NULL,
+        recipient TEXT NOT NULL,
+        item TEXT NOT NULL,
+        PRIMARY KEY (turn, round, ordinal)
+      ) STRICT;
+      CREATE INDEX transfer_evidence_giver ON transfer_evidence (giver, turn);
+      CREATE INDEX transfer_evidence_recipient ON transfer_evidence (recipient, turn);
+    `,
+  },
 ]
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

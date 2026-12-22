@@ -76,16 +76,30 @@ export interface ClaimsAnswer {
   links?: { claim: string; event: number; as: 'supports' | 'confirms' | 'undermines' | 'contradicts'; part?: string }[]
 }
 
-/** What the characters said aloud in the rounds, numbered: all the step reads of the story. */
-export function spokenLines(job: CommitJob): SpokenLine[] {
-  const events = new Map(job.store.story.events.list().map(event => [`${event.turn}.${event.round}:${event.text}`, event.id]))
+function eventsInRounds(job: CommitJob) {
+  if (job.rounds.length === 0) return []
+  const turns = job.rounds.map(round => round.turn)
+  const rounds = new Set(job.rounds.map(({ turn, round }) => `${turn}.${round}`))
+  return job.store.story.events.list({ fromTurn: Math.min(...turns), toTurn: Math.max(...turns) })
+    .filter(event => rounds.has(`${event.turn}.${event.round}`))
+}
+
+/** What the characters said aloud in the rounds, numbered by their stored speech events. */
+export function spokenLines(job: CommitJob, roundEvents = eventsInRounds(job)): SpokenLine[] {
+  return collectSpokenLines(job, roundEvents).lines
+}
+
+function collectSpokenLines(job: CommitJob, roundEvents: ReturnType<typeof eventsInRounds>) {
+  const events = new Map(roundEvents.map(event => [`${event.turn}.${event.round}:${event.text}`, event.id]))
   const lines: SpokenLine[] = []
+  const unmatched: string[] = []
   for (const round of job.rounds) for (const entry of round.entries) {
     if (!entry.spoken || (entry.utterance ?? '').trim() === '') continue
     const id = events.get(`${round.turn}.${round.round}:${entry.name}: "${entry.utterance}"`)
     if (id !== undefined) lines.push({ number: id, round, entry })
+    else unmatched.push(`no stored speech event for ${entry.name} in ${round.turn}.${round.round}`)
   }
-  return lines
+  return { lines, unmatched }
 }
 
 /** The marks a line may arrive wrapped in, as they open and as they close. */
@@ -105,11 +119,9 @@ const unquoted = (text: string): string => {
 /** A claim the events already show true or false takes no further evidence. */
 const settledByEvents = (claim: { verdict: string }): boolean => claim.verdict === 'true' || claim.verdict === 'false'
 
-export function claimsBrief(job: CommitJob, lines: readonly SpokenLine[]): string {
+export function claimsBrief(job: CommitJob, lines: readonly SpokenLine[], events = eventsInRounds(job)): string {
   const records = job.store.story.records({ only: ['claims'] })
   const so_far = (lines.length === 0 ? records.claims.filter(claim => !settledByEvents(claim)) : records.claims).slice(-CLAIMS_SHOWN)
-  const rounds = new Set(job.rounds.map(({ turn, round }) => `${turn}.${round}`))
-  const events = job.store.story.events.list().filter(event => rounds.has(`${event.turn}.${event.round}`))
   const spoken = new Set(lines.map(line => line.number))
   return [
     'What was said (cite the event ID as line):',
@@ -181,16 +193,17 @@ export function applyClaims(job: CommitJob, lines: readonly SpokenLine[], answer
  * not discard the others.
  */
 export async function runClaimsPass(job: CommitJob, parent: Agent, signal: AbortSignal): Promise<{ claims: number[]; rivals: number; links: number; left: string[] }> {
-  const lines = spokenLines(job)
+  const events = eventsInRounds(job)
+  const { lines, unmatched } = collectSpokenLines(job, events)
   // A stretch with no talk is asked about only while a claim could still be moved by what happened.
-  if (lines.length === 0 && !job.store.story.records({ only: ['claims'] }).claims.some(claim => !settledByEvents(claim))) return { claims: [], rivals: 0, links: 0, left: [] }
+  if (lines.length === 0 && !job.store.story.records({ only: ['claims'] }).claims.some(claim => !settledByEvents(claim))) return { claims: [], rivals: 0, links: 0, left: unmatched }
   const settings = job.store.settings()
   const language = settings.prompts.language
   const answer = await runChild<ClaimsAnswer>({
     parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimateAnswer([MAX_CLAIM_CHARS, ...Array.from({ length: MAX_NEW_CLAIMS }, () => MAX_CLAIM_CHARS)], language)), ...childModel(settings, 'records'),
     trace: childTrace(job.store, 'records', 'claims'),
     persona: promptFor(parent, 'roleplay/claims-pass', language),
-    prompt: claimsBrief(job, lines),
+    prompt: claimsBrief(job, lines, events),
     result: CLAIMS_RESULT,
     beforeSubmit: (answer: unknown) => {
       const invalid = ((answer as ClaimsAnswer).claims ?? []).filter(claim => !lines.some(line => line.number === claim.line))
@@ -198,5 +211,6 @@ export async function runClaimsPass(job: CommitJob, parent: Agent, signal: Abort
     },
     maxCalls: 3,
   })
-  return applyClaims(job, lines, answer)
+  const applied = applyClaims(job, lines, answer)
+  return { ...applied, left: [...unmatched, ...applied.left] }
 }

@@ -109,13 +109,16 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
   const zone = scope.timeZone ?? 'UTC'
   const inScope = (turn: number, round?: number): boolean =>
     scope.rounds === undefined || scope.rounds.some(entry => entry.turn === turn && (round === undefined || entry.round === round))
-  const view: RecordsView = {
-    factions: factions.map((faction) => {
+  const eventsInScope = () => scope.rounds === undefined ? target.events.list()
+    : [...new Set(scope.rounds.map(entry => entry.turn))].sort((a, b) => a - b)
+        .flatMap(turn => target.events.list({ turn }).filter(event => inScope(event.turn, event.round)))
+  const sections: { [K in keyof RecordsView]: () => RecordsView[K] } = {
+    factions: () => factions.map((faction) => {
       const state = target.factionStates.get(faction.id)
       return { faction: factionKey(faction.id), name: faction.name, public_state: state?.publicState ?? '', inner_state: state?.innerState ?? '', values: faction.values, structure: faction.structure, goals: target.factionIntents.list(faction.id).filter(goal => goal.status === 'active' || goal.status === 'paused').map(goal => ({ id: goal.id, name: goal.name, status: goal.status, horizon: goal.horizon, priority: goal.priority, urgency: goal.urgency, plan: goal.plan })), members: target.factionMemberships.ofFaction(faction.id).map(member => ({ character: keyOf(member.characterId), role: member.role, rank: member.rank, status: member.status, public: member.public, commitment: member.commitment })) }
     }),
-    faction_relationships: target.factionRelationships.list().filter(relation => scope.relationshipsSince === undefined || relation.updatedTurn >= scope.relationshipsSince).map(relation => ({ from_kind: relation.fromKind, from: socialKey(relation.fromKind, relation.fromId), to_kind: relation.toKind, to: socialKey(relation.toKind, relation.toId), label: relation.label, summary: relation.summary, familiarity: relation.familiarity, trust: relation.trust, affinity: relation.affinity, tension: relation.tension, updated_turn: relation.updatedTurn })),
-    characters: characters.map((character) => {
+    faction_relationships: () => target.factionRelationships.list().filter(relation => scope.relationshipsSince === undefined || relation.updatedTurn >= scope.relationshipsSince).map(relation => ({ from_kind: relation.fromKind, from: socialKey(relation.fromKind, relation.fromId), to_kind: relation.toKind, to: socialKey(relation.toKind, relation.toId), label: relation.label, summary: relation.summary, familiarity: relation.familiarity, trust: relation.trust, affinity: relation.affinity, tension: relation.tension, updated_turn: relation.updatedTurn })),
+    characters: () => characters.map((character) => {
       const state = target.characterStates.get(character.id)
       return {
         character: characterKey(character),
@@ -128,47 +131,47 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
         goals: target.intents.list(character.id).filter(goal => goal.status === 'active' || goal.status === 'paused').map(goal => ({ id: goal.id, type: goal.type, name: goal.name, status: goal.status, horizon: goal.horizon, priority: goal.priority, urgency: goal.urgency, deadline: goal.deadline ?? null, plan: goal.plan })),
       }
     }),
-    events: target.events.list().filter(event => inScope(event.turn, event.round)).map(event => ({
+    events: () => eventsInScope().map(event => ({
       id: event.id, turn: event.turn, round: event.round, text: event.text, importance: event.importance, tags: event.tags,
       involves: event.involves.map(keyOf), location: event.locationId === undefined ? null : placeKey(event.locationId), sealed: event.sealed,
       perceived_by: target.events.perceptionsOf(event.id).map(entry => ({ id: entry.id, character: keyOf(entry.characterId), mode: entry.mode, accuracy: entry.accuracy, content: entry.content, gist: entry.gist })),
     })),
-    beliefs: characters.flatMap(character => target.memories.list(character.id)
+    beliefs: () => characters.flatMap(character => target.memories.list(character.id)
       .filter(belief => inScope(belief.turn))
       .map(belief => { const evidence = target.memories.evidenceOf(belief.id); return { id: belief.id, character: characterKey(character), kind: belief.kind, text: belief.text, about: belief.about.map(keyOf), importance: belief.importance, confidence: belief.confidence, evidence_for: evidence.filter(entry => entry.relation === 'supports').map(entry => entry.perceptionId), evidence_against: evidence.filter(entry => entry.relation === 'contradicts').map(entry => entry.perceptionId), turn: belief.turn } })),
-    past_beliefs: characters.flatMap(character => target.memories.past(character.id).map(past => ({ character: characterKey(character), text: past.text, how: past.how, formed_turn: past.formedTurn, ended_turn: past.endedTurn ?? null, ...(past.memoryId === undefined ? {} : { belief: past.memoryId }) }))).slice(-MAX_PAST_BELIEFS_SHOWN),
-    claims: readClaims(target).map(({ claim, verdict }) => ({
+    past_beliefs: () => characters.flatMap(character => target.memories.past(character.id).map(past => ({ character: characterKey(character), text: past.text, how: past.how, formed_turn: past.formedTurn, ended_turn: past.endedTurn ?? null, ...(past.memoryId === undefined ? {} : { belief: past.memoryId }) }))).slice(-MAX_PAST_BELIEFS_SHOWN),
+    claims: () => readClaims(target).map(({ claim, verdict }) => ({
       id: claim.id, text: claim.text, by: claim.byCharacterId !== undefined ? keyOf(claim.byCharacterId) : claim.byLabel === '' ? null : claim.byLabel, asserted_in: claim.assertedEventId ?? null,
       status: claim.status, verdict, parts: claim.parts, links: claim.links.map(link => ({ event: link.eventId, as: link.bearing, part: link.part })), turn: claim.createdTurn,
     })),
-    claim_questions: target.claims.questions(),
-    concealments: target.events.list().flatMap(event => target.concealment.hiddenFrom(event.id).map(characterId => ({ event: event.id, from: keyOf(characterId) }))),
-    groups: characters.flatMap(character => { const members = target.groups.members(character.id); return members.length === 0 ? [] : [{ group: characterKey(character), members: members.map(keyOf) }] }),
-    open_threads: target.threads.list('open').map(thread => ({ id: thread.id, text: thread.text, opened_turn: thread.openedTurn, ...(thread.openedEventId === undefined ? {} : { opened_event: thread.openedEventId }), player_knows: thread.playerKnows })),
-    items: [...target.items.list()].sort((a, b) => Number(b.notable) - Number(a.notable) || a.id - b.id).slice(0, MAX_ITEMS_SHOWN).map(item => ({
+    claim_questions: () => target.claims.questions(),
+    concealments: () => target.events.list().flatMap(event => target.concealment.hiddenFrom(event.id).map(characterId => ({ event: event.id, from: keyOf(characterId) }))),
+    groups: () => characters.flatMap(character => { const members = target.groups.members(character.id); return members.length === 0 ? [] : [{ group: characterKey(character), members: members.map(keyOf) }] }),
+    open_threads: () => target.threads.list('open').map(thread => ({ id: thread.id, text: thread.text, opened_turn: thread.openedTurn, ...(thread.openedEventId === undefined ? {} : { opened_event: thread.openedEventId }), player_knows: thread.playerKnows })),
+    items: () => [...target.items.list()].sort((a, b) => Number(b.notable) - Number(a.notable) || a.id - b.id).slice(0, MAX_ITEMS_SHOWN).map(item => ({
       key: itemKey(item), name: item.name, quantity: item.quantity, quality: item.quality, state: item.container?.state ?? null, hidden: item.hidden, notable: item.notable,
       owner: item.ownerId === undefined ? null : keyOf(item.ownerId), holder: describeHolder(target, item.id, keyOf),
     })),
-    variable_defs: target.variables.defs().map(def => ({
+    variable_defs: () => target.variables.defs().map(def => ({
       key: def.key, name: def.name, description: def.description, update: def.update, kind: def.kind, subject: def.subject, only: def.only, min: def.min ?? null, max: def.max ?? null, options: def.options, default: def.default, visibility: def.visibility, baseline: def.baseline,
     })),
-    variables: target.variables.all().flatMap((entry) => {
+    variables: () => target.variables.all().flatMap((entry) => {
       const def = target.variables.def(entry.variable)
       if (def === undefined || entry.value === def.default) return []
       const key = entry.subject === 'world' ? 'world' : entry.subject === 'character' ? keyOf(entry.subjectId) : entry.subject === 'item' ? (target.items.get(entry.subjectId) === undefined ? String(entry.subjectId) : itemKey(target.items.get(entry.subjectId)!)) : placeKey(entry.subjectId)
       const about = entry.subject === 'world' ? 'the world' : entry.subject === 'character' ? characters.find(character => character.id === entry.subjectId)?.name ?? key : entry.subject === 'item' ? target.items.get(entry.subjectId)?.name ?? key : target.locations.get(entry.subjectId)?.name ?? key
       return [{ variable: def.key, subject: key, about, value: entry.value, described: describeValue(def, entry.value), baseline: entry.baseline ?? null, visibility: def.visibility }]
     }).slice(0, MAX_VARIABLES_SHOWN),
-    engagements: target.engagements.list({ status: 'pending' }).slice(0, MAX_ENGAGEMENTS_SHOWN).map(engagement => ({
+    engagements: () => target.engagements.list({ status: 'pending' }).slice(0, MAX_ENGAGEMENTS_SHOWN).map(engagement => ({
       id: engagement.id, title: engagement.title, at: localIso(engagement.at, zone), until: engagement.until === undefined ? null : localIso(engagement.until, zone),
       location: engagement.locationId === undefined ? null : placeKey(engagement.locationId), participants: engagement.participants.map(keyOf), note: engagement.note,
     })),
-    relationships: [...target.relationships.list()].filter(relation => scope.relationshipsSince === undefined || relation.updatedTurn >= scope.relationshipsSince).sort((a, b) => b.updatedTurn - a.updatedTurn || b.id - a.id).slice(0, MAX_RELATIONSHIPS_SHOWN).map(relation => ({
+    relationships: () => [...target.relationships.list()].filter(relation => scope.relationshipsSince === undefined || relation.updatedTurn >= scope.relationshipsSince).sort((a, b) => b.updatedTurn - a.updatedTurn || b.id - a.id).slice(0, MAX_RELATIONSHIPS_SHOWN).map(relation => ({
       from: keyOf(relation.fromId), to: keyOf(relation.toId), label: relation.label, summary: relation.summary,
       familiarity: relation.familiarity, trust: relation.trust, affinity: relation.affinity, tension: relation.tension, updated_turn: relation.updatedTurn,
       ...earlierStates(target, relation.fromId, relation.toId),
     })),
-    knowledge: characters.flatMap(character => target.knowledge.list(character.id).flatMap(entry => {
+    knowledge: () => characters.flatMap(character => target.knowledge.list(character.id).flatMap(entry => {
       let subject: string | undefined
       if (entry.subjectKind === 'location') {
         const place = target.locations.get(entry.subjectId)
@@ -183,7 +186,8 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
       return subject === undefined ? [] : [{ character: characterKey(character), kind: entry.subjectKind, subject, learned_turn: entry.learnedTurn, last_observed_turn: entry.lastObservedTurn ?? null }]
     })).slice(0, MAX_KNOWLEDGE_SHOWN),
   }
-  return scope.only === undefined ? view : Object.fromEntries(Object.entries(view).map(([key, part]) => [key, scope.only!.includes(key as keyof RecordsView) ? part : []])) as unknown as RecordsView
+  const included = scope.only === undefined ? undefined : new Set<string>(scope.only)
+  return Object.fromEntries(Object.entries(sections).map(([key, read]) => [key, included === undefined || included.has(key) ? read() : []])) as unknown as RecordsView
 }
 
 /** The states a profile was in before the present one (the last three), so that "used to trust" can be told apart from "trusts". */

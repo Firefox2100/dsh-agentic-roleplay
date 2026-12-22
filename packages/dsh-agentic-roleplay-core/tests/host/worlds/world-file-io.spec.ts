@@ -37,4 +37,16 @@ describe('changing world.json', () => {
     ])
     expect(order).toEqual(['a1', 'b1', 'a1 done', 'a2'])
   })
+
+  it('lets work that holds a folder ask for that folder again without waiting for itself', async () => {
+    const order: string[] = []
+    const result = await serialized('a', async () => {
+      order.push('outer start')
+      await serialized('a', async () => { order.push('inner') })
+      order.push('outer end')
+      return 'done'
+    })
+    expect(result).toBe('done')
+    expect(order).toEqual(['outer start', 'inner', 'outer end'])
+  })
 })

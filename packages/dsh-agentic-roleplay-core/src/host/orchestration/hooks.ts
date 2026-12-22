@@ -287,8 +287,8 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     // full (or a local model that serves one call at a time) keeps the turn waiting for that work, as before.
     const overlap = store.settings().background.concurrent || roomForBackground(ctx.get('aiProviders'), selected?.provider)
     const backgroundStarted = performance.now()
-    const backgroundJobs = new Set<string>()
-    if (!overlap) await engine.quiesce(owner.chat, { skipOptional: true, onWait: kind => { backgroundJobs.add(kind) } })
+    const backgroundSettledMs = new Map<string, number>()
+    if (!overlap) await engine.quiesce(owner.chat, { skipOptional: true, onSettled: kind => { backgroundSettledMs.set(kind, Math.round(performance.now() - backgroundStarted)) } })
     const backgroundDone = performance.now()
     await ctx.roleplayOrchestration.unitFree(owner.chat)
     const syncDone = performance.now()
@@ -420,7 +420,8 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
         downstreamMs: Math.round(downstreamDone - preparationStarted),
         residencyMs: Math.round(residencyDone - downstreamDone),
         backgroundMs: Math.round(backgroundDone - backgroundStarted),
-        backgroundJobs: [...backgroundJobs],
+        backgroundJobs: [...backgroundSettledMs.keys()],
+        backgroundSettledMs: Object.fromEntries(backgroundSettledMs),
         syncMs: Math.round(syncDone - backgroundDone),
         timelineMs: Math.round(timelineDone - syncDone),
         recallWaitMs: Math.round(recallWaitDone - recallWaitStarted),

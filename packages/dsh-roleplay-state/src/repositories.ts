@@ -38,6 +38,7 @@ import type {
   NewStoryEvent,
   NewSummary,
   PendingCommit,
+  TransferEvidence,
   PerceivedEvent,
   Perception,
   StoryEvent,
@@ -304,6 +305,11 @@ export interface PendingCommitRepository {
   /** In story order. */
   list(): PendingCommit[]
   complete(rounds: readonly { turn: number; round: number }[]): void
+}
+
+export interface TransferEvidenceRepository {
+  add(evidence: TransferEvidence): void
+  forParticipant(character: string, turn: number): TransferEvidence[]
 }
 
 /** Whether vector search works in this session, and why not when it does not. */

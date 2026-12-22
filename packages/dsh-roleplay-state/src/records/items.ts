@@ -51,6 +51,8 @@ export type ItemPlan =
 export interface ItemEffect {
   item: { key: string; name: string }
   action: ItemAction
+  /** The checked destination of a whole-item gift that kept its identity. */
+  gift?: { recipient: string }
   /** In words: "now carried by Bob", "now in the chest". */
   summary: string
 }
@@ -282,7 +284,9 @@ export function applyItemPlan(ctx: ItemContext, plan: ItemPlan): ItemEffect {
       if (quantity >= item.quantity) {
         if (twin === undefined) {
           ctx.items.place(item.id, holder)
-          return describe(item, plan.spec.action, plan.summary)
+          const effect = describe(item, plan.spec.action, plan.summary)
+          return plan.spec.action === 'give' && plan.spec.to !== undefined && holder.kind === 'character'
+            ? { ...effect, gift: { recipient: plan.spec.to } } : effect
         }
         ctx.items.update(twin.id, { quantity: twin.quantity + item.quantity })
         ctx.items.remove(item.id)

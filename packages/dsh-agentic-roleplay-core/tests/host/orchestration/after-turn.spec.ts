@@ -39,6 +39,70 @@ beforeEach(() => {
 })
 afterEach(() => { session.close() })
 
+describe('overlapping after-turn work', () => {
+  function queueVariables() {
+    const seen: { turn: number; input: string; signal: AbortSignal }[] = []
+    const releases: (() => void)[] = []
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      authoring: { ...DEFAULT_SETTINGS.authoring, enabled: false },
+      factions: { ...DEFAULT_SETTINGS.factions, perTurn: 0 },
+      triggers: { ...DEFAULT_SETTINGS.triggers, enabled: false },
+      decisions: { ...DEFAULT_SETTINGS.decisions, errands: 'off' },
+      plan: { ...DEFAULT_SETTINGS.plan, auto: false },
+      reflection: { ...DEFAULT_SETTINGS.reflection, auto: false },
+    }
+    const variableTracker = { track: (job: { turn: number; input: string }, signal: AbortSignal) => new Promise<number>(resolve => {
+      seen.push({ turn: job.turn, input: job.input, signal })
+      releases.push(() => { resolve(0) })
+    }) }
+    const queue = new AfterTurnJobs({
+      boundaries: () => ({ variableTracker }) as unknown as Boundaries,
+      stores: () => ({ story: session, settings: () => settings }) as unknown as TurnStore,
+      track: (_chat, job) => { jobs.push(job) },
+      problem: message => { problems.push(message) },
+      written: () => undefined,
+    })
+    const start = (turn: number) => {
+      queue.start({ chat: 'c', turn }, new AbortController().signal, { input: `input ${turn}`, deeds: [], narration: '' })
+    }
+    return { queue, start, seen, releases }
+  }
+
+  it('tracks every turn and runs each variable transition once with its own facts', async () => {
+    const { start, seen, releases } = queueVariables()
+    start(3)
+    await vi.waitFor(() => { expect(seen).toHaveLength(1) })
+    start(4)
+    start(5)
+    expect(jobs).toHaveLength(3)
+    expect(seen.map(job => job.turn)).toEqual([3])
+    for (const next of [2, 3]) {
+      releases[next - 2]!()
+      await vi.waitFor(() => { expect(seen).toHaveLength(next) })
+    }
+    releases[2]!()
+    await Promise.all(jobs)
+    expect(seen.map(({ turn, input }) => [turn, input])).toEqual([[3, 'input 3'], [4, 'input 4'], [5, 'input 5']])
+  })
+
+  it('cancels running and queued work, then accepts new work for the same chat', async () => {
+    const { queue, start, seen, releases } = queueVariables()
+    start(3)
+    await vi.waitFor(() => { expect(seen).toHaveLength(1) })
+    start(4)
+    queue.stop('c')
+    expect(seen[0]?.signal.aborted).toBe(true)
+    releases[0]!()
+    await Promise.all(jobs)
+    expect(seen.map(job => job.turn)).toEqual([3])
+    start(5)
+    await vi.waitFor(() => { expect(seen.map(job => job.turn)).toEqual([3, 5]) })
+    releases[1]!()
+    await Promise.all(jobs)
+  })
+})
+
 describe('a reflection the player asked for', () => {
   it('runs in the background, one at a time per chat, and tells that what was written is to be indexed', async () => {
     afterTurn.reflectNow({ chat: 'c', turn: 7 }, new AbortController().signal)

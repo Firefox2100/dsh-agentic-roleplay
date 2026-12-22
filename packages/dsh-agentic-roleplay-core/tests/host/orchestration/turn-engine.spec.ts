@@ -535,6 +535,27 @@ describe('writing the records', () => {
     expect(started).toEqual([1])
   })
 
+  it('observes settlement of a keeper and the writer it starts before admitting the next turn', async () => {
+    store.settings = () => ({ ...QUIET, background: { concurrent: false } })
+    const keeper = Promise.withResolvers<{ writes: number; notes: string }>()
+    const tracker = Promise.withResolvers<number>()
+    const tracked = Promise.withResolvers<void>()
+    boundaries.committer = { commit: () => keeper.promise }
+    boundaries.variableTracker = { track: () => { tracked.resolve(); return tracker.promise } }
+    await play()
+    engine.record(owner)
+    await engine.narrate(owner, hello)
+    const completed: string[] = []
+    const admitting = engine.quiesce(owner.chat, { skipOptional: true, onSettled: kind => { completed.push(kind) } })
+    expect(completed).toEqual([])
+    keeper.resolve({ writes: 1, notes: '' })
+    await tracked.promise
+    tracker.resolve(0)
+    await admitting
+    expect(completed).toEqual(expect.arrayContaining(['records', 'after-turn', 'variables']))
+    expect(store.queue).toHaveLength(0)
+  })
+
   it('does not hold the next turn for a reflection, but anything that moves or ends the story still waits for it', async () => {
     let release!: () => void
     boundaries.reflector = { reflect: () => new Promise((done) => { release = () => { done({ characters: [] }) } }) }
@@ -1186,6 +1207,22 @@ describe('what the game master decides characters do with things', () => {
     expect(resolution.done?.things).toEqual([{ character: 'alice', name: 'Brass lantern', action: 'take', summary: 'now carried by Alice' }])
     expect(store.queue[0]?.entries.find(entry => entry.character === 'alice')?.items).toEqual([{ name: 'Brass lantern', action: 'take', summary: 'now carried by Alice' }])
     expect(store.queue[0]?.entries.find(entry => entry.character === 'bob')?.items).toBeUndefined()
+  })
+
+  it.each([false, true])('queues gift identity for sealing when keepRuns is %s', async (keepRuns) => {
+    store.settings = () => ({ ...QUIET, diagnostics: { ...QUIET.diagnostics, keepRuns } })
+    const gift = { item: 'lantern', action: 'give' as const, to: 'bob' }
+    store.commit = updates => updates.map(update => update.items === undefined ? [] : [{
+      item: { key: 'lantern', name: 'Brass lantern' }, action: 'give' as const,
+      summary: 'now carried by Bob', gift: { recipient: 'bob' },
+    }])
+    const { resolve } = await act([{ ...outcome('alice', 'succeeded'), itemChanges: [gift] }, outcome('bob', 'succeeded')])
+    const resolution = await resolve()
+    expect(resolution.done?.things).toEqual([{ character: 'alice', name: 'Brass lantern', action: 'give', summary: 'now carried by Bob' }])
+    expect(store.queue[0]?.entries.find(entry => entry.character === 'alice')?.items).toEqual([{
+      name: 'Brass lantern', action: 'give', summary: 'now carried by Bob',
+      gift: { item: 'lantern', recipient: 'bob' },
+    }])
   })
 
   it('tells each character what it has on it', async () => {

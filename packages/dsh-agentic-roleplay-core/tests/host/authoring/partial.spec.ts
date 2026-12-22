@@ -65,6 +65,13 @@ describe('changing one plot', () => {
     await mkdir(join(directory, 'plots.json'), { recursive: true })
     await expect(updatePlot(world(), 'a', { premise: 'X' })).rejects.toThrow(/EISDIR/)
   })
+
+  it('keeps both changes when two start together', async () => {
+    await writeFile(join(directory, 'plots.json'), JSON.stringify([plot('a', 'One.'), plot('b', 'Two.')]))
+    await Promise.all([updatePlot(world(), 'a', { premise: 'Changed A.' }), updatePlot(world(), 'b', { premise: 'Changed B.' })])
+    const after = await read('plots.json') as Record<string, unknown>[]
+    expect(after.map(entry => entry['premise'])).toEqual(['Changed A.', 'Changed B.'])
+  })
 })
 
 describe('the keys of a whole-world file', () => {

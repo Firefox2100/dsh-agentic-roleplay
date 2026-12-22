@@ -3,6 +3,7 @@ import { planDue, type PlanReason } from '../plan/plan.ts'
 import { AUTHORING_NEEDS, type Boundaries, type TurnStore } from './boundaries.ts'
 import type { ReflectionReason } from '../../shared/reflection.ts'
 import { ReflectionRefusedError } from '../sessions/errors.ts'
+import { SerialQueue } from '../serial.ts'
 
 /** Something made up that has waited this many turns is fitted into the world even if few are waiting. */
 const STALE_AFTER_TURNS = 4
@@ -32,13 +33,10 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
  * limits of the chat's settings, and a failure is reported and leaves the story as it was.
  */
 export class AfterTurnJobs {
-  private readonly consolidating = new Set<string>()
-  private readonly strategizing = new Set<string>()
-  private readonly judging = new Set<string>()
+  private readonly queue = new SerialQueue()
+  private readonly queued = new Map<string, { cancel: AbortController; remaining: number }>()
+  private readonly latest = new Map<string, symbol>()
   private readonly reflecting = new Set<string>()
-  private readonly casting = new Set<string>()
-  private readonly tracking = new Set<string>()
-  private readonly erranding = new Set<string>()
   private readonly planning = new Set<string>()
   private readonly reflectionRuns = new Map<string, { turn: number; cancel: AbortController }>()
   private readonly pendingReflections = new Map<string, { owner: { chat: string; turn: number }; reason: Exclude<ReflectionReason, 'manual'>; cancel: AbortSignal }>()
@@ -49,10 +47,35 @@ export class AfterTurnJobs {
 
   /** Stops replaceable long-running work and drops anything queued behind it. */
   stop(chat: string): void {
+    this.queued.get(chat)?.cancel.abort()
+    this.queued.delete(chat)
     this.pendingReflections.delete(chat)
     this.pendingPlans.delete(chat)
     this.reflectionRuns.get(chat)?.cancel.abort()
     this.planRuns.get(chat)?.cancel.abort()
+  }
+
+  /** Keep work tracked from admission to completion, including time spent behind another turn. */
+  private enqueue(chat: string, kind: string, cancel: AbortSignal, problem: string, work: (signal: AbortSignal) => Promise<void>, coalesce = false): void {
+    if (cancel.aborted) return
+    const batch = this.queued.get(chat) ?? { cancel: new AbortController(), remaining: 0 }
+    this.queued.set(chat, batch)
+    batch.remaining += 1
+    const signal = AbortSignal.any([cancel, batch.cancel.signal])
+    const key = JSON.stringify([chat, kind])
+    const ticket = Symbol()
+    if (coalesce) this.latest.set(key, ticket)
+    const job = this.queue.run(key, async () => {
+      if (coalesce && this.latest.get(key) !== ticket) return
+      if (coalesce) this.latest.delete(key)
+      if (!signal.aborted) await work(signal)
+    }).catch((error: unknown) => {
+      if (!signal.aborted) this.deps.problem(`${problem}: ${messageOf(error)}`, chat)
+    }).finally(() => {
+      batch.remaining -= 1
+      if (batch.remaining === 0 && this.queued.get(chat) === batch) this.queued.delete(chat)
+    })
+    this.deps.track(chat, job, kind)
   }
 
   start(owner: { chat: string; turn: number }, cancel: AbortSignal, facts?: { input: string; deeds: string[]; narration: string }): void {
@@ -70,23 +93,23 @@ export class AfterTurnJobs {
   /** The values the story tracks are looked at once the turn is over, and set when what happened changed them. */
   private trackVariables(owner: { chat: string; turn: number }, cancel: AbortSignal, facts: { input: string; deeds: string[]; narration: string }): void {
     const store = this.deps.stores(owner.chat)
-    if (store === undefined || store.settings().decisions.variables === 'off' || this.tracking.has(owner.chat)) return
-    this.tracking.add(owner.chat)
-    this.deps.track(owner.chat, this.deps.boundaries().variableTracker.track({ chat: owner.chat, turn: owner.turn, store, ...facts }, cancel)
-      .then((set) => { if (set > 0) this.deps.written(owner.chat) })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the tracked values were not looked at: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.tracking.delete(owner.chat) }), 'variables')
+    if (store === undefined || store.settings().decisions.variables === 'off') return
+    this.enqueue(owner.chat, 'variables', cancel, 'the tracked values were not looked at', async signal => {
+      if (this.deps.stores(owner.chat)?.story !== store.story || store.settings().decisions.variables === 'off') return
+      const set = await this.deps.boundaries().variableTracker.track({ ...owner, store, ...facts }, signal)
+      if (set > 0) this.deps.written(owner.chat)
+    })
   }
 
   /** Characters the story told or left to wait for the player are kept where they are until the player comes to them. */
   private keepErrands(owner: { chat: string; turn: number }, cancel: AbortSignal, facts: { input: string; deeds: string[]; narration: string }): void {
     const store = this.deps.stores(owner.chat)
-    if (store === undefined || store.settings().decisions.errands === 'off' || this.erranding.has(owner.chat)) return
-    this.erranding.add(owner.chat)
-    this.deps.track(owner.chat, this.deps.boundaries().errandKeeper.keep({ chat: owner.chat, turn: owner.turn, store, ...facts }, cancel)
-      .then((kept) => { if (kept > 0) this.deps.written(owner.chat) })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`who waits for the player was not looked at: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.erranding.delete(owner.chat) }), 'errands')
+    if (store === undefined || store.settings().decisions.errands === 'off') return
+    this.enqueue(owner.chat, 'errands', cancel, 'who waits for the player was not looked at', async signal => {
+      if (this.deps.stores(owner.chat)?.story !== store.story || store.settings().decisions.errands === 'off') return
+      const kept = await this.deps.boundaries().errandKeeper.keep({ ...owner, store, ...facts }, signal)
+      if (kept > 0) this.deps.written(owner.chat)
+    })
   }
 
   /** Whether a reflection is running for the chat. */
@@ -141,48 +164,47 @@ export class AfterTurnJobs {
   /** Fit what was made up into the rest of the world, when enough of it is waiting or some has waited long; with `idle` (the player is away and no turn will come to age it) whatever waits. */
   consolidate(owner: { chat: string; turn: number }, cancel: AbortSignal, idle = false): void {
     const store = this.deps.stores(owner.chat)
-    if (store === undefined || this.consolidating.has(owner.chat)) return
-    const { authoring } = store.settings()
-    const pending = store.story.consolidation.pending()
-    if (!authoring.enabled || pending.length === 0) return
-    if (!idle && pending.length < authoring.consolidateAfter && !pending.some(item => owner.turn - item.createdTurn >= STALE_AFTER_TURNS)) return
-    this.consolidating.add(owner.chat)
-    this.deps.track(owner.chat, this.deps.boundaries().author.consolidate({ chat: owner.chat, turn: owner.turn, store }, cancel)
-      .then(() => { this.deps.written(owner.chat) })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`made-up characters and places were not fitted into the world: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.consolidating.delete(owner.chat) }), 'consolidation')
+    if (store === undefined || !store.settings().authoring.enabled || store.story.consolidation.pending().length === 0) return
+    this.enqueue(owner.chat, 'consolidation', cancel, 'made-up characters and places were not fitted into the world', async signal => {
+      if (this.deps.stores(owner.chat)?.story !== store.story) return
+      const { authoring } = store.settings()
+      const pending = store.story.consolidation.pending()
+      if (!authoring.enabled || pending.length === 0) return
+      if (!idle && pending.length < authoring.consolidateAfter && !pending.some(item => owner.turn - item.createdTurn >= STALE_AFTER_TURNS)) return
+      await this.deps.boundaries().author.consolidate({ ...owner, store }, signal)
+      this.deps.written(owner.chat)
+    })
   }
 
   /** The organisations whose time has come decide what they do; the strategist holds the limits. */
   private strategize(owner: { chat: string; turn: number }, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
-    if (store === undefined || this.strategizing.has(owner.chat) || store.settings().factions.perTurn === 0) return
-    this.strategizing.add(owner.chat)
-    this.deps.track(owner.chat, this.deps.boundaries().strategist.strategize({ chat: owner.chat, turn: owner.turn, store }, cancel)
-      .then((report) => { if (report.acted.length > 0) this.deps.written(owner.chat) })
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`organisations were not asked what they do: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.strategizing.delete(owner.chat) }), 'strategy')
+    if (store === undefined || store.settings().factions.perTurn === 0) return
+    this.enqueue(owner.chat, 'strategy', cancel, 'organisations were not asked what they do', async signal => {
+      if (this.deps.stores(owner.chat)?.story !== store.story || store.settings().factions.perTurn === 0) return
+      const report = await this.deps.boundaries().strategist.strategize({ ...owner, store }, signal)
+      if (report.acted.length > 0) this.deps.written(owner.chat)
+    })
   }
 
   /** What a trigger asked the world author to make (a beat with `dispatch: author`) is made now, one request after the other: the game master is never asked, so it cannot ignore it. */
   private cast(owner: { chat: string; turn: number }, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
-    if (store === undefined || this.casting.has(owner.chat) || store.claimAuthorBeats === undefined || !store.settings().authoring.enabled) return
-    const requests = store.claimAuthorBeats()
-    if (requests.length === 0) return
-    this.casting.add(owner.chat)
-    this.deps.track(owner.chat, (async () => {
+    if (store === undefined || store.claimAuthorBeats === undefined || !store.settings().authoring.enabled) return
+    this.enqueue(owner.chat, 'casting', cancel, 'the world author could not make what a trigger asked for', async signal => {
+      if (this.deps.stores(owner.chat)?.story !== store.story || !store.settings().authoring.enabled) return
+      const requests = store.claimAuthorBeats?.() ?? []
       for (const request of requests) {
         const need = AUTHORING_NEEDS.find(candidate => candidate === request.need)
         if (need === undefined) { this.deps.problem(`a trigger asked the world author for "${request.need}", which is not a reason to make something up`, owner.chat); continue }
         try {
-          await this.deps.boundaries().author.create({ chat: owner.chat, turn: owner.turn, need, what: request.text, store, priority: 'background' }, cancel)
+          await this.deps.boundaries().author.create({ chat: owner.chat, turn: owner.turn, need, what: request.text, store, priority: 'background' }, signal)
           this.deps.written(owner.chat)
         } catch (error) {
-          if (!cancel.aborted) this.deps.problem(`the world author could not make what a trigger asked for: ${messageOf(error)}`, owner.chat)
+          if (!signal.aborted) this.deps.problem(`the world author could not make what a trigger asked for: ${messageOf(error)}`, owner.chat)
         }
       }
-    })().finally(() => { this.casting.delete(owner.chat) }), 'casting')
+    }, true)
   }
 
   /** The story's plan is looked at when the records say it needs it (or every few turns), in the background: it only ever sets beats and cues. */
@@ -236,10 +258,12 @@ export class AfterTurnJobs {
   /** The statements that triggers wait on are judged; a trigger fires from the verdict at the next look. */
   private judge(owner: { chat: string; turn: number }, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
-    if (store === undefined || this.judging.has(owner.chat) || !store.settings().triggers.enabled || store.settings().triggers.judgedPerTurn === 0) return
-    this.judging.add(owner.chat)
-    this.deps.track(owner.chat, this.deps.boundaries().judge.judge({ chat: owner.chat, turn: owner.turn, store }, cancel)
-      .catch((error: unknown) => { if (!cancel.aborted) this.deps.problem(`the statements triggers wait on were not judged: ${messageOf(error)}`, owner.chat) })
-      .finally(() => { this.judging.delete(owner.chat) }), 'judge')
+    if (store === undefined || !store.settings().triggers.enabled || store.settings().triggers.judgedPerTurn === 0) return
+    this.enqueue(owner.chat, 'judge', cancel, 'the statements triggers wait on were not judged', async signal => {
+      if (this.deps.stores(owner.chat)?.story !== store.story) return
+      const { triggers } = store.settings()
+      if (!triggers.enabled || triggers.judgedPerTurn === 0) return
+      await this.deps.boundaries().judge.judge({ ...owner, store }, signal)
+    })
   }
 }

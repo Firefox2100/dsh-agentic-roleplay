@@ -16,6 +16,10 @@ The durable hierarchy moves from event to perception to recalled memory:
 
 Rounds enter `pending_commits`. The keeper checks its edits against a private SQLite copy. An interrupted attempt discards those edits. An accepted attempt replays them in one live transaction with sealing for that batch and acknowledgement of those rounds. If the live record view changed while the keeper worked, the batch can be retried from the new view. The game master may request `record_memory`; otherwise `memory.backlogRounds` (default `6`) is the backstop. A failed keeper leaves work queued. Read-back verification is controlled by `memory.verify` and must compare the written records with the source round before sealing. `read_records` defaults to the due rounds and returns compact JSON. The keeper can ask for explicit rounds or use `history: true` for the whole record. The claims helper uses the same stored event ID for a spoken line and for evidence, and validates source IDs before accepting its submission.
 
+Whole-item gifts that retain the same item key leave a transfer receipt when the round seals. Publication writes the receipt and removes the pending round in the same SQLite transaction. Receipt reads are scoped to the giver or recipient and a story turn. The keeper cannot author receipts through record tools. An item link, current possession, or a line of dialogue does not produce a receipt. Stack splits and merges leave ordinary action records because their source and destination item keys can differ.
+
+Receipts travel with the session database through snapshots and restore. They establish an adjudicated handoff. Later permission, ownership or what a witness saw must still be verified separately. Existing saves and pending rounds without gift identity are not backfilled from prose.
+
 ## Recall pipeline
 
 Recall searches only the subject character's perceptions and beliefs:
@@ -29,6 +33,8 @@ Recall searches only the subject character's perceptions and beliefs:
 
 `recall_items` is the canonical search projection, `recall_fts` its word index, and `recall_vec` its per-character vector index. Changed text invalidates its vector. The first successful vectors fix the session's model and dimensions; incompatible vectors are refused while cues and words continue to work.
 
+Reading a character's perceptions joins their events and loads the ordered character and item links in one SQLite statement. The join is scoped to that character before the result is passed to recall ranking.
+
 Imperfect memory uses story time:
 
 ```text
@@ -37,7 +43,7 @@ retention = 0.5 ^ (elapsed story days / half-life)
 
 An unimportant event begins with a six-day half-life. Each importance step doubles it, beliefs last four times longer, recall reinforces it, and a deterministic per-record variation avoids uniform fading. Importance `5` never falls below the faded form. With `memory.flaky` off, recall and perception are exact.
 
-Once a belief cites a perception as support, recall avoids presenting both together and multiplies that perception's half-life by `memory.foldedFade` (default `0.5`). Contradictory evidence marks a recalled belief as disputed. Evidence does not rewrite or remove the underlying perception.
+Once a belief cites a perception as support, recall avoids presenting both together and multiplies that perception's half-life by `memory.foldedFade` (default `0.5`). A contradictory link marks the belief as disputed and leaves the perception eligible for ordinary recall. Evidence does not rewrite or remove the underlying perception.
 
 ## Conversation compaction
 

@@ -4,7 +4,7 @@ import { parseCalendarEdit, parseRoutineEdit, parseVariablesEdit } from '../../.
 import { InvalidEditProblems, parseCharacterEdit, parseFactionEdit, parseLoreEdit, parsePlaceEdit, parseRelationEdit, parseThingEdit, type PlotsEdit } from '../../../shared/world-state.ts'
 import { parseWorldInfoEdit } from '../../../shared/world-info.ts'
 import { SessionNotFoundError, WorldNotFoundError } from '../../sessions/errors.ts'
-import { readBinaryBody, readJsonBody } from '../body.ts'
+import { MAX_PROMPT_BODY_BYTES, MAX_WORLD_INFO_BODY_BYTES, readBinaryBody, readJsonBody } from '../body.ts'
 import { sendError, sendJson } from '../respond.ts'
 import type { ApiDeps } from '../api.ts'
 import { copySizeOf } from '../../images/copies.ts'
@@ -125,7 +125,7 @@ export function worldFilesRoutes({ imageCopies, worldFiles, worldEditor, session
     '/worlds/info': {
       GET: async (_req, res, url) => { try { sendJson(res, 200, await worldFiles.info(url.searchParams.get('id') ?? '')) } catch (error) { if (error instanceof WorldNotFoundError) return sendError(res, 404, error.message); throw error } },
       PUT: async (req, res, url) => {
-        try { sendJson(res, 200, await worldFiles.editInfo(url.searchParams.get('id') ?? '', parseWorldInfoEdit(await readJsonBody(req)))) } catch (error) {
+        try { sendJson(res, 200, await worldFiles.editInfo(url.searchParams.get('id') ?? '', parseWorldInfoEdit(await readJsonBody(req, MAX_WORLD_INFO_BODY_BYTES)))) } catch (error) {
           if (error instanceof WorldNotFoundError) return sendError(res, 404, error.message)
           if (error instanceof InvalidEditProblems) return sendJson(res, 422, { message: error.message, problems: error.problems })
           throw error
@@ -138,7 +138,7 @@ export function worldFilesRoutes({ imageCopies, worldFiles, worldEditor, session
     '/worlds/prompts/item': {
       GET: async (_req, res, url) => { try { sendJson(res, 200, await worldFiles.readPrompt(url.searchParams.get('id') ?? '', url.searchParams.get('language') ?? 'en', url.searchParams.get('prompt') ?? '')) } catch (error) { return sendError(res, error instanceof WorldNotFoundError ? 404 : 422, error instanceof Error ? error.message : String(error)) } },
       PUT: async (req, res, url) => {
-        const body = await readJsonBody(req)
+        const body = await readJsonBody(req, MAX_PROMPT_BODY_BYTES)
         if (typeof body['text'] !== 'string') return sendError(res, 400, 'text must be text')
         try { await worldFiles.writePrompt(url.searchParams.get('id') ?? '', url.searchParams.get('language') ?? 'en', url.searchParams.get('prompt') ?? '', body['text']); sendJson(res, 200, {}) } catch (error) { return sendError(res, error instanceof WorldNotFoundError ? 404 : 422, error instanceof Error ? error.message : String(error)) }
       },

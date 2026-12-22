@@ -614,6 +614,9 @@ describe('roleplay API', () => {
     expect(refused.status).toBe(422)
     expect(await refused.json()).toMatchObject({ problems: ['time_zone is not a time zone'] })
     expect((await put({ name: '' })).status).toBe(422)
+    const longOpening = 'The harbor keeps its accounts in salt. '.repeat(500)
+    expect(Buffer.byteLength(JSON.stringify({ opening: longOpening }))).toBeGreaterThan(16 * 1024)
+    expect((await put({ opening: longOpening })).status).toBe(200)
   })
 
   it('serves a world\'s prompts and takes its own versions', async () => {
@@ -621,7 +624,9 @@ describe('roleplay API', () => {
     expect(await (await fetch(`${origin}/worlds/prompts/item?id=harbor&language=en&prompt=roleplay/style`)).json()).toMatchObject({ text: 'Write plainly.' })
     expect((await fetch(`${origin}/worlds/prompts/item?id=harbor&language=en&prompt=roleplay/nope`)).status).toBe(422)
     const put = (text: unknown) => fetch(`${origin}/worlds/prompts/item?id=harbor&language=en&prompt=roleplay/style`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
-    expect((await put('Be brief.')).status).toBe(200)
+    const longPrompt = '"Keep the account exact."\n'.repeat(700)
+    expect(Buffer.byteLength(JSON.stringify({ text: longPrompt }))).toBeGreaterThan(16 * 1024)
+    expect((await put(longPrompt)).status).toBe(200)
     expect((await put('')).status).toBe(422)
     expect((await put(3)).status).toBe(400)
     expect((await fetch(`${origin}/worlds/prompts/item?id=harbor&language=en&prompt=roleplay/style`, { method: 'DELETE' })).status).toBe(200)
@@ -871,9 +876,12 @@ describe('roleplay API', () => {
       expect((await send('PUT', '/presets/prompt?name=noir&language=en&id=roleplay/style', { text: ' ' })).status).toBe(400)
       expect((await send('PUT', '/presets/prompt?name=noir&language=1&id=roleplay/style', { text: 'x' })).status).toBe(422)
       expect((await send('DELETE', '/presets/prompt?name=noir&language=zh&id=roleplay/style')).status).toBe(200)
+      const longPrompt = 'Keep the account exact.\n'.repeat(700)
+      expect(Buffer.byteLength(JSON.stringify({ text: longPrompt }))).toBeGreaterThan(16 * 1024)
+      expect((await send('PUT', '/presets/prompt?name=noir&language=en&id=roleplay/game-master', { text: longPrompt })).status).toBe(200)
       expect(await (await send('POST', '/presets/authoring?name=noir', { language: 'zh' })).json()).toEqual({ chatSessionId: 'preset-author-noir' })
       expect((await fetch(`${origin}/presets/import?name=st&language=en`, { method: 'POST', body: new Uint8Array(10) })).status).toBe(200)
-      expect(presetCalls).toEqual(['info noir {"title":"Noir","sampling":{"master":0.9}}', 'prompt noir en roleplay/style Terse.', 'prompt noir zh roleplay/style undefined', 'author noir zh', 'import st 10 en'])
+      expect(presetCalls).toEqual(['info noir {"title":"Noir","sampling":{"master":0.9}}', 'prompt noir en roleplay/style Terse.', 'prompt noir zh roleplay/style undefined', `prompt noir en roleplay/game-master ${longPrompt}`, 'author noir zh', 'import st 10 en'])
     })
 
     it('reports and changes the preset of a story, and answers an unknown story with 404', async () => {
@@ -1416,10 +1424,11 @@ describe('roleplay API', () => {
       expect(await (await fetch(`${origin}/prompts/item?id=roleplay/game-master&language=en`)).json()).toMatchObject({ current: 'mine', shipped: 'theirs' })
       expect((await fetch(`${origin}/prompts/item?id=nope&language=en`)).status).toBe(422)
       const put = (body: unknown) => fetch(`${origin}/prompts/item?id=roleplay/game-master&language=en`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-      expect((await put({ text: 'new' })).status).toBe(200)
+      const text = 'Keep the account exact.\n'.repeat(800)
+      expect((await put({ text })).status).toBe(200)
       expect((await put({ text: 3 })).status).toBe(400)
       expect(await (await fetch(`${origin}/prompts/item/reset?id=roleplay/game-master&language=en`, { method: 'POST' })).json()).toEqual({ id: 'roleplay/game-master', language: 'en', state: 'default' })
-      expect(importCalls).toEqual(['prompt write roleplay/game-master en new', 'prompt reset roleplay/game-master en'])
+      expect(importCalls).toEqual([`prompt write roleplay/game-master en ${text}`, 'prompt reset roleplay/game-master en'])
     })
 
     it('resets differing prompts in the selected language or across all languages', async () => {

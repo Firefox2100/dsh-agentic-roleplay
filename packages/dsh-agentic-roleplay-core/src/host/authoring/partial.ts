@@ -5,6 +5,7 @@ import { PLOTS_FILE_NAME, parsePlotsFile } from '../plots/load.ts'
 import { readTriggerDocuments, writeTriggerDocument } from '../triggers/files.ts'
 import type { WorldParts } from '../triggers/check.ts'
 import { editWorldPlots, type EditableWorld } from '../worlds/world-editor.ts'
+import { serialized } from '../worlds/world-file-io.ts'
 import { mergeChanges } from './documents.ts'
 import { readWorldFile, writeWorldFile, type WorldFileKind } from './world-files.ts'
 
@@ -34,24 +35,28 @@ function changeEntry(list: readonly unknown[], idOf: (entry: Entry) => string | 
 
 /** Changes some fields of one plot and checks the whole list as a replacement is checked. */
 export async function updatePlot(world: EditableWorld, key: string, changes: unknown, options: { dryRun?: boolean } = {}): Promise<void> {
-  let stored: unknown
-  try { stored = JSON.parse((await readFile(join(world.directory, PLOTS_FILE_NAME), 'utf8')).replace(/^\uFEFF/, '')) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    stored = []
-  }
-  const plots = changeEntry(Array.isArray(stored) ? stored : [], entry => (typeof entry['id'] === 'string' ? entry['id'] : undefined), 'plot', key, changes)
-  const parsed = parsePlotsFile(JSON.stringify(plots))
-  if (!parsed.ok) throw new InvalidEditProblems(parsed.issues.map(issue => `${issue.path}: ${issue.message}`))
-  await editWorldPlots(world, { plots: parsed.value }, options)
+  await serialized(world.directory, async () => {
+    let stored: unknown
+    try { stored = JSON.parse((await readFile(join(world.directory, PLOTS_FILE_NAME), 'utf8')).replace(/^\uFEFF/, '')) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      stored = []
+    }
+    const plots = changeEntry(Array.isArray(stored) ? stored : [], entry => (typeof entry['id'] === 'string' ? entry['id'] : undefined), 'plot', key, changes)
+    const parsed = parsePlotsFile(JSON.stringify(plots))
+    if (!parsed.ok) throw new InvalidEditProblems(parsed.issues.map(issue => `${issue.path}: ${issue.message}`))
+    await editWorldPlots(world, { plots: parsed.value }, options)
+  })
 }
 
 /** Changes some fields of one trigger and checks it as a replacement is checked. */
 export async function updateTrigger(directory: string, parts: WorldParts, key: string, changes: unknown, options: { dryRun?: boolean } = {}): Promise<void> {
-  needChanges(changes)
-  const documents = await readTriggerDocuments(directory)
-  const stored = documents.find(entry => entry['key'] === key)
-  if (stored === undefined) throw noEntry('trigger', key, documents.flatMap(entry => (typeof entry['key'] === 'string' ? entry['key'] : [])))
-  await writeTriggerDocument(directory, parts, key, mergeChanges(stored, changes), options)
+  await serialized(directory, async () => {
+    needChanges(changes)
+    const documents = await readTriggerDocuments(directory)
+    const stored = documents.find(entry => entry['key'] === key)
+    if (stored === undefined) throw noEntry('trigger', key, documents.flatMap(entry => (typeof entry['key'] === 'string' ? entry['key'] : [])))
+    await writeTriggerDocument(directory, parts, key, mergeChanges(stored, changes), options)
+  })
 }
 
 const LISTS: Record<WorldFileKind, { what: string; list: (document: unknown) => unknown[]; put: (document: unknown, list: unknown[]) => unknown; id: (entry: Entry) => string | undefined }> = {

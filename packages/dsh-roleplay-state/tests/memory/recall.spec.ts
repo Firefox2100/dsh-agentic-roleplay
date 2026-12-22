@@ -249,8 +249,12 @@ describe('recall', () => {
 
     it('says a belief is disputed once something the character took in since speaks against it', () => {
       const ids = scene()
+      store.memories.addEvidence(ids.belief, ids.first, 'supports', 3)
       store.memories.addEvidence(ids.belief, ids.second, 'contradicts', 4)
-      expect(asked().find(entry => entry.source.kind === 'memory' && entry.source.id === ids.belief)).toMatchObject({ disputed: true })
+      const recalled = asked({ recall: 5, flaky: false })
+      expect(recalled.find(entry => entry.source.kind === 'memory' && entry.source.id === ids.belief)).toMatchObject({ disputed: true })
+      expect(recalled.some(entry => entry.source.kind === 'perception' && entry.source.id === ids.second)).toBe(true)
+      expect(recalled.some(entry => entry.source.kind === 'perception' && entry.source.id === ids.first)).toBe(false)
     })
   })
 

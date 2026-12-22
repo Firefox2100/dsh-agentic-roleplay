@@ -17,6 +17,8 @@ import { LORE_DIR } from '../lore/load.ts'
 import { LORE_FILE_NAME, parseLoreFile } from '../lore/lore-file.ts'
 import type { EditableWorld } from '../worlds/world-editor.ts'
 import { atomicWrite } from '../atomic-write.ts'
+import { serialized } from '../worlds/world-file-io.ts'
+import { isDeepStrictEqual } from 'node:util'
 
 export const AUTHORED_ENTITY_KINDS = ['character', 'location', 'item', 'faction', 'lore'] as const
 export type AuthoredEntityKind = typeof AUTHORED_ENTITY_KINDS[number]
@@ -79,6 +81,18 @@ export interface WriteOptions {
   refuseUnread?: boolean
   /** Only check what would be written: nothing is. */
   dryRun?: boolean
+  /** The document shown when the user was asked to approve the edit. */
+  expected?: { document: unknown }
+}
+
+function checkRevision(stored: unknown, expected: WriteOptions['expected']): void {
+  if (expected !== undefined && !isDeepStrictEqual(stored, expected.document)) {
+    throw new InvalidEditProblems(['the document changed while approval was pending; read it again and request a new approval'])
+  }
+}
+
+async function readDocument(file: string): Promise<unknown> {
+  return JSON.parse((await readFile(file, 'utf8')).replace(/^﻿/, '')) as unknown
 }
 
 function unreadProblem(kind: AuthoredEntityKind, text: string, key: string): string | undefined {
@@ -103,33 +117,38 @@ function serializeDocument(kind: AuthoredEntityKind, key: string, value: unknown
 export async function readAuthoredEntityDocument(world: EditableWorld, kind: AuthoredEntityKind, key: string): Promise<unknown> {
   const found = await find(world, kind, key)
   if (found === undefined) throw await missing(world, kind, key)
-  return JSON.parse((await readFile(found.file, 'utf8')).replace(/^﻿/, '')) as unknown
+  return await readDocument(found.file)
 }
 
 export async function createAuthoredEntity(world: EditableWorld, kind: AuthoredEntityKind, key: string, document: unknown, options: WriteOptions = {}): Promise<void> {
-  if (!validNewKey(key)) throw new InvalidEditProblems(['key must be letters (any script), digits, ".", "_" or "-", starting with a letter or digit, at most 100 characters (no brackets, spaces or slashes)'])
-  if (await find(world, kind, key) !== undefined) throw new InvalidEditProblems([`the ${kind} "${key}" already exists: change it with update_world_element (only the fields that change) or replace_world_element (the whole document)`])
-  const format = formats[kind]
-  const root = join(world.directory, format.directory)
-  const folder = join(root, key)
-  const text = serializeDocument(kind, key, document, options)
-  if (options.dryRun === true) return
-  await mkdir(root, { recursive: true })
-  await mkdir(folder, { recursive: false })
-  try {
-    await writeFile(join(folder, format.file), text, { flag: 'wx' })
-  } catch (error) {
-    await rm(folder, { recursive: true, force: true })
-    throw error
-  }
+  return await serialized(world.directory, async () => {
+    if (!validNewKey(key)) throw new InvalidEditProblems(['key must be letters (any script), digits, ".", "_" or "-", starting with a letter or digit, at most 100 characters (no brackets, spaces or slashes)'])
+    if (await find(world, kind, key) !== undefined) throw new InvalidEditProblems([`the ${kind} "${key}" already exists: change it with update_world_element (only the fields that change) or replace_world_element (the whole document)`])
+    const format = formats[kind]
+    const root = join(world.directory, format.directory)
+    const folder = join(root, key)
+    const text = serializeDocument(kind, key, document, options)
+    if (options.dryRun === true) return
+    await mkdir(root, { recursive: true })
+    await mkdir(folder, { recursive: false })
+    try {
+      await writeFile(join(folder, format.file), text, { flag: 'wx' })
+    } catch (error) {
+      await rm(folder, { recursive: true, force: true })
+      throw error
+    }
+  })
 }
 
 export async function replaceAuthoredEntity(world: EditableWorld, kind: AuthoredEntityKind, key: string, document: unknown, options: WriteOptions = {}): Promise<void> {
-  const found = await find(world, kind, key)
-  if (found === undefined) throw await missing(world, kind, key)
-  const text = serializeDocument(kind, key, document, options)
-  if (options.dryRun === true) return
-  await atomicWrite(found.file, text)
+  return await serialized(world.directory, async () => {
+    const found = await find(world, kind, key)
+    if (found === undefined) throw await missing(world, kind, key)
+    if (options.expected !== undefined) checkRevision(await readDocument(found.file), options.expected)
+    const text = serializeDocument(kind, key, document, options)
+    if (options.dryRun === true) return
+    await atomicWrite(found.file, text)
+  })
 }
 
 /**
@@ -148,18 +167,27 @@ export function mergeChanges(stored: unknown, changes: unknown): unknown {
 
 /** Changes some fields of an entity's document and checks the result as a replacement is checked. */
 export async function updateAuthoredEntity(world: EditableWorld, kind: AuthoredEntityKind, key: string, changes: unknown, options: WriteOptions = {}): Promise<void> {
-  if (typeof changes !== 'object' || changes === null || Array.isArray(changes) || Object.keys(changes).length === 0) throw new InvalidEditProblems(['changes must be an object holding the fields to change (null removes a field)'])
-  const stored = await readAuthoredEntityDocument(world, kind, key)
-  await replaceAuthoredEntity(world, kind, key, mergeChanges(stored, changes), options)
+  return await serialized(world.directory, async () => {
+    if (typeof changes !== 'object' || changes === null || Array.isArray(changes) || Object.keys(changes).length === 0) throw new InvalidEditProblems(['changes must be an object holding the fields to change (null removes a field)'])
+    const found = await find(world, kind, key)
+    if (found === undefined) throw await missing(world, kind, key)
+    const stored = await readDocument(found.file)
+    checkRevision(stored, options.expected)
+    const text = serializeDocument(kind, key, mergeChanges(stored, changes), options)
+    if (options.dryRun !== true) await atomicWrite(found.file, text)
+  })
 }
 
 /** Deletions remain recoverable without making the trash visible to the world loaders. */
-export async function deleteAuthoredEntity(world: EditableWorld, kind: AuthoredEntityKind, key: string): Promise<string> {
-  const found = await find(world, kind, key)
-  if (found === undefined) throw await missing(world, kind, key)
-  const trash = join(world.directory, '.trash', formats[kind].directory)
-  await mkdir(trash, { recursive: true })
-  const destination = join(trash, `${found.folder}-${Date.now()}-${randomUUID()}`)
-  await rename(dirname(found.file), destination)
-  return destination
+export async function deleteAuthoredEntity(world: EditableWorld, kind: AuthoredEntityKind, key: string, expected?: WriteOptions['expected']): Promise<string> {
+  return await serialized(world.directory, async () => {
+    const found = await find(world, kind, key)
+    if (found === undefined) throw await missing(world, kind, key)
+    if (expected !== undefined) checkRevision(await readDocument(found.file), expected)
+    const trash = join(world.directory, '.trash', formats[kind].directory)
+    await mkdir(trash, { recursive: true })
+    const destination = join(trash, `${found.folder}-${Date.now()}-${randomUUID()}`)
+    await rename(dirname(found.file), destination)
+    return destination
+  })
 }

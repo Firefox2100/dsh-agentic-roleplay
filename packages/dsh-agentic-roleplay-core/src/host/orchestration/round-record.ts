@@ -19,7 +19,8 @@ function holds(member: TurnState['cast'][number], outcome: Outcome, check: Retur
 /** Records the game master's decisions as a finished round: what the characters did and said, what changed in the story, and the round queued for the keeper. `fire` runs the triggers the round may have made true. */
 export function recordRound(store: TurnStore, owner: TurnOwner, state: TurnState, fire: (round: number) => TriggerReport['fired']): NonNullable<ResolveReport['done']> {
   const decided = decisions(state)
-  const limit = store.settings().maxRounds
+  const settings = store.settings()
+  const limit = settings.maxRounds
   const round = state.rounds + 1
   const checked = new Map([...decided.values()].flatMap(({ outcome }) => (outcome.moveTo === undefined ? [] : [[outcome.character, store.checkMove(outcome.character, outcome.moveTo)] as const])))
   const refused = [...checked].flatMap(([character, check]) => (check.ok ? [] : [`${character}: ${check.problems.join('; ')}`]))
@@ -90,7 +91,11 @@ export function recordRound(store: TurnStore, owner: TurnOwner, state: TurnState
         ...((tracked.get(report.character) ?? []).length === 0 ? {} : { variables: tracked.get(report.character)! }),
         ...(state.cast.find(candidate => candidate.key === report.character)?.character.control === 'player' ? { player: true as const } : {}),
         ...(report.forced === true ? { forced: true as const } : {}),
-        ...((effects.get(report.character) ?? []).length === 0 ? {} : { items: (effects.get(report.character) ?? []).map(effect => ({ name: effect.item.name, action: effect.action, summary: effect.summary })) }),
+        ...((effects.get(report.character) ?? []).length === 0 ? {} : { items: (effects.get(report.character) ?? []).map(effect => ({
+          name: effect.item.name, action: effect.action, summary: effect.summary,
+          ...(effect.gift === undefined ? {} :
+            { gift: { item: effect.item.key, recipient: effect.gift.recipient } }),
+        })) }),
         ...(at === undefined ? {} : { at: { key: placeKey(at), name: at.name } }),
         ...(check?.ok === true && check.plan.from !== check.move.to ? { moved: { ...check.to, ...(check.position === undefined ? {} : { position: check.position }) } } : {}),
       }

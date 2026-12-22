@@ -132,7 +132,9 @@ describe('what a character can do with a thing', () => {
   })
 
   it('gives to someone who is here, and not to someone elsewhere, itself, or what it does not carry', () => {
-    act('alice', { item: 'coat', action: 'give', to: 'bob' })
+    expect(act('alice', { item: 'coat', action: 'give', to: 'bob' })).toMatchObject({
+      item: { key: 'coat' }, gift: { recipient: 'bob' },
+    })
     expect(holder('coat')).toEqual({ kind: 'character', characterId: idOf('bob'), mode: 'held' })
     expect(planProblems('alice', { item: 'satchel', action: 'give', to: 'carol' })).toEqual(['Carol is not here'])
     expect(planProblems('alice', { item: 'satchel', action: 'give', to: 'alice' })).toEqual(['Alice cannot give something to itself'])
@@ -223,8 +225,8 @@ describe('what a character can do with a thing', () => {
     expect([handful.quantity, item('coins').quantity]).toEqual([15, 25])
     act('alice', { item: 'coins', action: 'take', quantity: 5 })
     expect(store.items.get(handful.id)?.quantity).toBe(20)
-    act('alice', { item: itemKey(handful), action: 'give', to: 'bob', quantity: 8 })
-    act('alice', { item: itemKey(handful), action: 'give', to: 'bob', quantity: 12 })
+    expect(act('alice', { item: itemKey(handful), action: 'give', to: 'bob', quantity: 8 }).gift).toBeUndefined()
+    expect(act('alice', { item: itemKey(handful), action: 'give', to: 'bob', quantity: 12 }).gift).toBeUndefined()
     expect(store.items.contents({ kind: 'character', id: idOf('bob') }).filter(entry => entry.item.name === 'Silver coin').map(entry => entry.item.quantity)).toEqual([20])
     expect(store.items.get(handful.id)).toBeUndefined()
     expect(planProblems('alice', { item: 'coins', action: 'take', quantity: 99 })).toEqual(['there are only 20 Silver coin, not 99'])

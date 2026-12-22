@@ -7,7 +7,7 @@ export class ScriptedAdapter extends LlmAdapter {
   /** The controls set for the helper that made each request, as they were while it ran. */
   readonly samplings: (ChildSampling | undefined)[] = []
 
-  constructor(private readonly answer: (request: GenerateOptions) => StreamChunk[]) {
+  constructor(private readonly answer: (request: GenerateOptions) => StreamChunk[] | Promise<StreamChunk[]>) {
     super()
   }
 
@@ -18,6 +18,6 @@ export class ScriptedAdapter extends LlmAdapter {
   async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
     this.samplings.push(options.sessionId === undefined ? undefined : childSamplingOf(String(options.sessionId)))
-    for (const chunk of this.answer(options)) yield chunk
+    for (const chunk of await this.answer(options)) yield chunk
   }
 }

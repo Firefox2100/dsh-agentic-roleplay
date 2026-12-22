@@ -114,8 +114,8 @@ export class SqliteMemoryRepository implements MemoryRepository {
     const folded = new Map<PerceptionId, MemoryId[]>()
     const disputed = new Set<MemoryId>()
     for (const row of rows) {
-      folded.set(row.perception_id, [...(folded.get(row.perception_id) ?? []), row.memory_id])
       if (row.relation === 'contradicts') disputed.add(row.memory_id)
+      else if (row.relation === 'supports') folded.set(row.perception_id, [...(folded.get(row.perception_id) ?? []), row.memory_id])
     }
     return { folded, disputed }
   }

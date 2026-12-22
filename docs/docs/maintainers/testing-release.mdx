@@ -89,6 +89,18 @@ The state-transition benchmark compares generic change questions with questions 
 
 Do not tune a threshold from an unlabelled collection of worlds: add a case here first.
 
+### Evidence sufficiency
+
+Run `tests/benchmark/evidence-sufficiency.spec.ts` for the scripted handover replay. Set `BENCH_LIVE=1` and `BENCH_LLM_URL` for a direct-model run. Use `BENCH_EVIDENCE_FORMAT=tool` to compare tool calls with the default structured replies and `BENCH_REPEAT` for repeated trials. Both formats use the same `BENCH_EVIDENCE_MAX_TOKENS` ceiling, defaulting to 1,000. The `decision` format uses `BENCH_DECISION_URL` and `BENCH_DECISION_MODEL` for the binary targeted-read decision. Compare its action and state scores, since the binary endpoint does not return citations. Reports in `eval/results/evidence-<label>.json` track available evidence, reads, proposed actions, final inventory, conflicts, tokens when reported, and time per case.
+
+For browser delivery, open a throwaway save in a Chromium instance with a local DevTools port, then run `node eval/browser-delivery.mjs <port> eval/results/browser-delivery.json "<first turn>" "<next turn>"`. The browser script submits through the normal composer and timestamps visible preview and final transcript nodes after a rendering opportunity. Between turns it enters the next draft and measures when the normal send button is enabled. Compare with the host turn trace for background settlement and request-ready timing.
+
+Set `BENCH_EVIDENCE_SET=challenge` to run the targeted-read handover cases with rumours, an invalid authority or recipient, conditions, same-turn contradictions and renewals. Compare action and state scores first. A correct hold and an unsupported citation are distinct outcomes. For admission traces, `preparation.backgroundSettledMs` gives the elapsed time until the last awaited job of each kind settled. The values share a start time and can overlap.
+
+Run `tests/benchmark/keeper-receipt.spec.ts` to compare staged event verification using a separate read or a compact receipt. With `BENCH_LIVE=1`, the matched LocalAI arms test a valid event, a wrong event detail and an extra witness. The fixture supplies the edit and scores the verifier against actual publication. General keeper authoring is covered separately.
+
+Run `node eval/keeper-live.mjs <DSH startup log> eval/results/keeper-live.json` against an isolated DSH instance to measure live adoption. The script starts two synthetic saves and makes recording due after the first played round. Each row reports narration delivery, publication, token retry and receipt use alongside sealed events and the player's location.
+
 ## Persisted compatibility
 
 Never edit an existing migration after release. Add a new ordered migration and keep row mapping tolerant only where the schema explicitly permits it. Opening a session that is behind the latest schema first checks its integrity and keeps a copy of it as it was in `migration-backups/schema-<version>.sqlite` beside the database; a migration that damages data can be undone by putting that copy back as `session.sqlite`. Keep world files human-editable and report all validation problems in one pass. Stable ids and media paths must not be silently rewritten.

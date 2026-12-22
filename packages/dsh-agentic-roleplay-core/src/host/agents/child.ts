@@ -95,7 +95,12 @@ export class ChildTimeoutError extends Error {
 }
 
 class ChildResultError extends Error {
-  constructor(message: string, readonly failure: ActivityFailure) { super(message) }
+  constructor(message: string, readonly failure: ActivityFailure, readonly beforeToolCall = false) { super(message) }
+}
+
+/** The effective request ceiling when a child ran out of output before making any tool call. */
+export function unusedChildTokenLimit(error: unknown): number | undefined {
+  return error instanceof ChildResultError && error.failure.key === 'tokenLimit' && error.beforeToolCall ? error.failure.limit : undefined
 }
 
 function activityFailure(error: unknown): ActivityFailure {
@@ -373,6 +378,7 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
   let overran = false
   let rambled = false
   let hidden = false
+  let toolAttempted = false
   let refusals = 0
   let lastRefusal = ''
   let previous: { name: string; args: string; failed: boolean; repeats: number } | undefined
@@ -494,7 +500,10 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
         reminders += 1
         child.steer(createUserMessage({ content: [{ type: 'text', text: `You have not finished: call ${SUBMIT_TOOL} with your result, as the tool lists it.` }], source: { kind: 'roleplay' } }))
       })
-      childCtx.tools.guard(exec => (submitted === undefined ? undefined : `the result is already submitted, so \`${exec.name}\` is not run`))
+      childCtx.tools.guard((exec) => {
+        toolAttempted = true
+        return submitted === undefined ? undefined : `the result is already submitted, so \`${exec.name}\` is not run`
+      })
     },
   }
   helpers.set(childId, entry)
@@ -548,7 +557,12 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
     span?.end({ ...submitted === undefined ? {} : { output: submitted.value }, metadata: { calls: stats.calls, tokens: stats.tokens ?? NO_TOKENS } })
   }
   if (signal.aborted) throw new ChildResultError('cancelled', { key: 'cancelled' })
-  if (rambled && submitted === undefined) { const limit = task.maxTokens ?? sampling?.maxTokens; throw new ChildResultError(limit === undefined ? `the agent wrote text up to the limit of its model and never called ${SUBMIT_TOOL}, and was stopped` : `the agent wrote text up to the limit of ${limit} tokens and never called ${SUBMIT_TOOL}, and was stopped`, { key: 'tokenLimit', ...(limit === undefined ? {} : { limit }), tool: SUBMIT_TOOL }) }
+  if (rambled && submitted === undefined) {
+    const limit = task.maxTokens ?? sampling?.maxTokens
+    const ceiling = limit === undefined ? 'its model' : `${limit} tokens`
+    throw new ChildResultError(`the agent wrote text up to the limit of ${ceiling} and never called ${SUBMIT_TOOL}, and was stopped`,
+      { key: 'tokenLimit', ...(limit === undefined ? {} : { limit }), tool: SUBMIT_TOOL }, !toolAttempted && stats.record.length === 0)
+  }
   if (hidden && submitted === undefined) throw new Error(ANSWERED_IN_THINKING)
   if (overran && submitted === undefined) {
     if (refusals >= MAX_RESULT_REFUSALS) throw new ChildResultError(`the result was refused ${refusals} times and the agent was stopped; the last reason: ${lastRefusal}`, { key: 'resultRefused', count: refusals, reason: lastRefusal })

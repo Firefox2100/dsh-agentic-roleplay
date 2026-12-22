@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs'
 import { worldRendering } from '../images/rendering.ts'
+import { serialized, updateWorldFile } from './world-file-io.ts'
 import { readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CharacterDefinition, VisualIdentityInput } from 'dsh-roleplay-model'
@@ -126,43 +127,48 @@ export async function readWorldEditor(world: EditableWorld): Promise<WorldState>
 }
 
 export async function editWorldPlots(world: EditableWorld, edit: PlotsEdit, options: { dryRun?: boolean } = {}): Promise<WorldState> {
-  const parsed = parsePlotsFile(JSON.stringify(edit.plots))
-  if (!parsed.ok) throw new InvalidEditProblems(parsed.issues.map(formatIssue))
-  const state = await readWorldEditor(world)
-  const references = plotReferenceProblems(parsed.value, [...state.characters.map(entry => entry.key), ...state.factions.map(entry => entry.key), ...state.places.map(entry => entry.key), ...state.things.map(entry => entry.key), ...(state.lore ?? []).map(entry => entry.key)])
-  if (references.length > 0) throw new InvalidEditProblems(references)
-  if (options.dryRun === true) return state
-  const document = parsed.value.map(plot => ({ ...plot, pacing: { quiet_turns: plot.pacing.quietTurns, cooldown_turns: plot.pacing.cooldownTurns, cooldown_days: plot.pacing.cooldownDays } }))
-  await replaceFile(join(world.directory, PLOTS_FILE_NAME), JSON.stringify(document, null, 2) + '\n')
-  return await readWorldEditor(world)
+  return await serialized(world.directory, async () => {
+    const parsed = parsePlotsFile(JSON.stringify(edit.plots))
+    if (!parsed.ok) throw new InvalidEditProblems(parsed.issues.map(formatIssue))
+    const state = await readWorldEditor(world)
+    const references = plotReferenceProblems(parsed.value, [...state.characters.map(entry => entry.key), ...state.factions.map(entry => entry.key), ...state.places.map(entry => entry.key), ...state.things.map(entry => entry.key), ...(state.lore ?? []).map(entry => entry.key)])
+    if (references.length > 0) throw new InvalidEditProblems(references)
+    if (options.dryRun === true) return state
+    const document = parsed.value.map(plot => ({ ...plot, pacing: { quiet_turns: plot.pacing.quietTurns, cooldown_turns: plot.pacing.cooldownTurns, cooldown_days: plot.pacing.cooldownDays } }))
+    await replaceFile(join(world.directory, PLOTS_FILE_NAME), JSON.stringify(document, null, 2) + '\n')
+    return await readWorldEditor(world)
+  })
 }
 
 export async function editWorldLore(world: EditableWorld, key: string, edit: LoreEdit): Promise<WorldState> {
-  if (edit.knownBy !== undefined) {
-    const { characters } = await loadCharacters(world.directory)
-    const strangers = edit.knownBy.filter(name => !knowsCharacter(characters, name))
-    if (strangers.length > 0) throw new InvalidEditProblems(strangers.map(name => `"${name}" is not a character of this world`))
-  }
-  return await editEntityFile(world, LORE_DIR, LORE_FILE_NAME, key, parseLoreFile, (document) => {
-    if (edit.title !== undefined) document['title'] = edit.title
-    if (edit.kind !== undefined) document['kind'] = edit.kind
-    if (edit.scope !== undefined) {
-      document['scope'] = edit.scope
-      if (edit.scope === 'everyone' && edit.knownBy === undefined) delete document['known_by']
+  return await serialized(world.directory, async () => {
+    if (edit.knownBy !== undefined) {
+      const { characters } = await loadCharacters(world.directory)
+      const strangers = edit.knownBy.filter(name => !knowsCharacter(characters, name))
+      if (strangers.length > 0) throw new InvalidEditProblems(strangers.map(name => `"${name}" is not a character of this world`))
     }
-    if (edit.knownBy !== undefined) { if (edit.knownBy.length === 0) delete document['known_by']; else document['known_by'] = edit.knownBy }
-    if (edit.summary !== undefined) setOptional(document, 'summary', edit.summary)
-    if (edit.body !== undefined) setOptional(document, 'body', edit.body)
-    if (edit.sources !== undefined) document['sources'] = edit.sources
-    if (edit.startsAt !== undefined) { if (edit.startsAt === null) delete document['starts_at']; else document['starts_at'] = new Date(edit.startsAt).toISOString() }
-    if (edit.endsAt !== undefined) { if (edit.endsAt === null) delete document['ends_at']; else document['ends_at'] = new Date(edit.endsAt).toISOString() }
+    return await editEntityFile(world, LORE_DIR, LORE_FILE_NAME, key, parseLoreFile, (document) => {
+      if (edit.title !== undefined) document['title'] = edit.title
+      if (edit.kind !== undefined) document['kind'] = edit.kind
+      if (edit.scope !== undefined) {
+        document['scope'] = edit.scope
+        if (edit.scope === 'everyone' && edit.knownBy === undefined) delete document['known_by']
+      }
+      if (edit.knownBy !== undefined) { if (edit.knownBy.length === 0) delete document['known_by']; else document['known_by'] = edit.knownBy }
+      if (edit.summary !== undefined) setOptional(document, 'summary', edit.summary)
+      if (edit.body !== undefined) setOptional(document, 'body', edit.body)
+      if (edit.sources !== undefined) document['sources'] = edit.sources
+      if (edit.startsAt !== undefined) { if (edit.startsAt === null) delete document['starts_at']; else document['starts_at'] = new Date(edit.startsAt).toISOString() }
+      if (edit.endsAt !== undefined) { if (edit.endsAt === null) delete document['ends_at']; else document['ends_at'] = new Date(edit.endsAt).toISOString() }
+    })
   })
 }
 
 export async function editWorldNarrationVoice(world: EditableWorld, voice: string): Promise<WorldState> {
-  const file = join(world.directory, 'world.json'); const text = await readFile(file, 'utf8'); const document = JSON.parse(text) as Json
-  if (voice.trim() === '') delete document['narration_voice']; else document['narration_voice'] = voice.trim()
-  await replaceFile(file, JSON.stringify(document, null, /^([ \t]+)"/m.exec(text)?.[1] ?? '  ') + (text.endsWith('\n') ? '\n' : ''))
+  await updateWorldFile(world.directory, document => {
+    if (voice.trim() === '') delete document['narration_voice']
+    else document['narration_voice'] = voice.trim()
+  })
   return await readWorldEditor(world)
 }
 
@@ -245,23 +251,25 @@ export const replaceFile = atomicWrite
  * @throws {InvalidEditProblems} when the character is not there, or the result would not be a valid character.
  */
 export async function editWorldCharacter(world: EditableWorld, key: string, edit: CharacterEdit): Promise<WorldState> {
-  const folder = await folderOf(world.directory, key)
-  if (folder === undefined) throw new InvalidEditProblems([`there is no character "${key}"`])
-  const file = join(world.directory, CHARACTERS_DIR, folder, CHARACTER_FILE_NAME)
-  const text = (await readFile(file, 'utf8')).replace(/^﻿/, '')
-  const document = JSON.parse(text) as Json
-  const problems: string[] = []
-  if (edit.place !== undefined) {
-    const { locations } = await loadLocations(world.directory)
-    if (!locations.some(location => location.id === edit.place?.location)) problems.push(`there is no place "${edit.place.location}"`)
-  }
-  apply(document, edit, problems)
-  const next = JSON.stringify(document, null, /^([ \t]+)"/m.exec(text)?.[1] ?? '  ') + (text.endsWith('\n') ? '\n' : '')
-  const parsed = parseCharacterFile(next, folder)
-  if (!parsed.ok) problems.push(...parsed.issues.map(formatIssue))
-  if (problems.length > 0) throw new InvalidEditProblems(problems)
-  await replaceFile(file, next)
-  return await readWorldEditor(world)
+  return await serialized(world.directory, async () => {
+    const folder = await folderOf(world.directory, key)
+    if (folder === undefined) throw new InvalidEditProblems([`there is no character "${key}"`])
+    const file = join(world.directory, CHARACTERS_DIR, folder, CHARACTER_FILE_NAME)
+    const text = (await readFile(file, 'utf8')).replace(/^﻿/, '')
+    const document = JSON.parse(text) as Json
+    const problems: string[] = []
+    if (edit.place !== undefined) {
+      const { locations } = await loadLocations(world.directory)
+      if (!locations.some(location => location.id === edit.place?.location)) problems.push(`there is no place "${edit.place.location}"`)
+    }
+    apply(document, edit, problems)
+    const next = JSON.stringify(document, null, /^([ \t]+)"/m.exec(text)?.[1] ?? '  ') + (text.endsWith('\n') ? '\n' : '')
+    const parsed = parseCharacterFile(next, folder)
+    if (!parsed.ok) problems.push(...parsed.issues.map(formatIssue))
+    if (problems.length > 0) throw new InvalidEditProblems(problems)
+    await replaceFile(file, next)
+    return await readWorldEditor(world)
+  })
 }
 
 export async function entityFolder(worldDirectory: string, directory: string, fileName: string, key: string, parse: (text: string, fallback: string) => { ok: boolean; value?: { id: string } }): Promise<string | undefined> {
@@ -294,45 +302,51 @@ async function editEntityFile(world: EditableWorld, directory: string, fileName:
 }
 
 export async function editWorldPlace(world: EditableWorld, key: string, edit: PlaceEdit): Promise<WorldState> {
-  if (edit.parent !== undefined && edit.parent !== null) {
-    const places = (await readWorldEditor(world)).places
-    if (!places.some(place => place.key === edit.parent)) throw new InvalidEditProblems([`there is no place "${edit.parent}" to put it in`])
-    const parents = new Map(places.map(place => [place.key, place.parent?.key]))
-    for (let at: string | undefined = edit.parent; at !== undefined; at = parents.get(at)) {
-      if (at === key) throw new InvalidEditProblems(['a place cannot be inside itself or a place within it'])
+  return await serialized(world.directory, async () => {
+    if (edit.parent !== undefined && edit.parent !== null) {
+      const places = (await readWorldEditor(world)).places
+      if (!places.some(place => place.key === edit.parent)) throw new InvalidEditProblems([`there is no place "${edit.parent}" to put it in`])
+      const parents = new Map(places.map(place => [place.key, place.parent?.key]))
+      for (let at: string | undefined = edit.parent; at !== undefined; at = parents.get(at)) {
+        if (at === key) throw new InvalidEditProblems(['a place cannot be inside itself or a place within it'])
+      }
     }
-  }
-  return await editEntityFile(world, LOCATIONS_DIR, LOCATION_FILE_NAME, key, parseLocationFile, (document) => {
-    if (edit.name !== undefined) document['name'] = edit.name
-    if (edit.description !== undefined) document['description'] = edit.description
-    if (edit.features !== undefined) document['features'] = edit.features.map(feature => ({ id: feature.key, name: feature.name, description: feature.description }))
-    if (edit.parent === null) delete document['parent']
-    else if (edit.parent !== undefined) document['parent'] = edit.parent
-    setVisualIdentity(document, edit.visualIdentity)
+    return await editEntityFile(world, LOCATIONS_DIR, LOCATION_FILE_NAME, key, parseLocationFile, (document) => {
+      if (edit.name !== undefined) document['name'] = edit.name
+      if (edit.description !== undefined) document['description'] = edit.description
+      if (edit.features !== undefined) document['features'] = edit.features.map(feature => ({ id: feature.key, name: feature.name, description: feature.description }))
+      if (edit.parent === null) delete document['parent']
+      else if (edit.parent !== undefined) document['parent'] = edit.parent
+      setVisualIdentity(document, edit.visualIdentity)
+    })
   })
 }
 
 export async function editWorldThing(world: EditableWorld, key: string, edit: ThingEdit): Promise<WorldState> {
-  if (edit.owner !== undefined && edit.owner !== null && !(await readWorldEditor(world)).characters.some(character => character.key === edit.owner)) throw new InvalidEditProblems([`there is no character "${edit.owner}" to own it`])
-  return await editEntityFile(world, ITEMS_DIR, ITEM_FILE_NAME, key, parseItemFile, (document) => {
-    for (const field of ['name', 'description', 'quantity', 'quality', 'notable', 'hidden'] as const) if (edit[field] !== undefined) document[field] = edit[field]
-    if (edit.containerState !== undefined) object(document, 'container')['state'] = edit.containerState
-    if (edit.owner === null) delete document['owner']
-    else if (edit.owner !== undefined) document['owner'] = edit.owner
-    setVisualIdentity(document, edit.visualIdentity)
+  return await serialized(world.directory, async () => {
+    if (edit.owner !== undefined && edit.owner !== null && !(await readWorldEditor(world)).characters.some(character => character.key === edit.owner)) throw new InvalidEditProblems([`there is no character "${edit.owner}" to own it`])
+    return await editEntityFile(world, ITEMS_DIR, ITEM_FILE_NAME, key, parseItemFile, (document) => {
+      for (const field of ['name', 'description', 'quantity', 'quality', 'notable', 'hidden'] as const) if (edit[field] !== undefined) document[field] = edit[field]
+      if (edit.containerState !== undefined) object(document, 'container')['state'] = edit.containerState
+      if (edit.owner === null) delete document['owner']
+      else if (edit.owner !== undefined) document['owner'] = edit.owner
+      setVisualIdentity(document, edit.visualIdentity)
+    })
   })
 }
 
 export async function editWorldFaction(world: EditableWorld, key: string, edit: FactionEdit): Promise<WorldState> {
-  return await editEntityFile(world, FACTIONS_DIR, FACTION_FILE_NAME, key, parseFactionFile, (document) => {
-    for (const field of ['name', 'aliases', 'summary', 'description', 'values', 'structure'] as const) if (edit[field] !== undefined) document[field] = edit[field]
-    const start = object(document, 'start')
-    if (edit.state?.publicState !== undefined) start['public_state'] = edit.state.publicState
-    if (edit.state?.innerState !== undefined) start['inner_state'] = edit.state.innerState
-    if (edit.goals !== undefined) {
-      const goals = Array.isArray(start['goals']) ? start['goals'] as Json[] : []
-      for (const goal of edit.goals) { const target = goals[Number(goal.ref)]; if (target === undefined) continue; for (const field of ['name', 'description', 'status', 'priority'] as const) if (goal[field] !== undefined) target[field] = goal[field] }
-    }
+  return await serialized(world.directory, async () => {
+    return await editEntityFile(world, FACTIONS_DIR, FACTION_FILE_NAME, key, parseFactionFile, (document) => {
+      for (const field of ['name', 'aliases', 'summary', 'description', 'values', 'structure'] as const) if (edit[field] !== undefined) document[field] = edit[field]
+      const start = object(document, 'start')
+      if (edit.state?.publicState !== undefined) start['public_state'] = edit.state.publicState
+      if (edit.state?.innerState !== undefined) start['inner_state'] = edit.state.innerState
+      if (edit.goals !== undefined) {
+        const goals = Array.isArray(start['goals']) ? start['goals'] as Json[] : []
+        for (const goal of edit.goals) { const target = goals[Number(goal.ref)]; if (target === undefined) continue; for (const field of ['name', 'description', 'status', 'priority'] as const) if (goal[field] !== undefined) target[field] = goal[field] }
+      }
+    })
   })
 }
 
@@ -380,70 +394,72 @@ async function createWorldRelation(world: EditableWorld, edit: NewRelationEdit):
 const isNewRelation = (edit: RelationChange): edit is NewRelationEdit => 'create' in edit && edit.create === true
 
 export async function editWorldRelation(world: EditableWorld, edit: RelationChange): Promise<WorldState> {
-  if (isNewRelation(edit)) return await createWorldRelation(world, edit)
-  const parts = relationParts(edit.key)
-  if (parts[0] !== edit.kind) throw new InvalidEditProblems([`the relation key "${edit.key}" is not a ${edit.kind} key: copy it exactly from list_relationships ("${edit.kind}:..."), or to make a new one send create: true with from and to and no key`])
-  if (edit.kind === 'character' || edit.kind === 'knowledge') {
-    const character = parts[1]
-    if (character === undefined) throw new InvalidEditProblems(['the relation key is invalid'])
-    const folder = await folderOf(world.directory, character)
-    if (folder === undefined) throw new InvalidEditProblems([`there is no character "${character}"`])
-    return await editEntityFile(world, CHARACTERS_DIR, CHARACTER_FILE_NAME, character, parseCharacterFile, document => {
-      if (edit.kind === 'character') {
-        const target = parts[2]
+  return await serialized(world.directory, async () => {
+    if (isNewRelation(edit)) return await createWorldRelation(world, edit)
+    const parts = relationParts(edit.key)
+    if (parts[0] !== edit.kind) throw new InvalidEditProblems([`the relation key "${edit.key}" is not a ${edit.kind} key: copy it exactly from list_relationships ("${edit.kind}:..."), or to make a new one send create: true with from and to and no key`])
+    if (edit.kind === 'character' || edit.kind === 'knowledge') {
+      const character = parts[1]
+      if (character === undefined) throw new InvalidEditProblems(['the relation key is invalid'])
+      const folder = await folderOf(world.directory, character)
+      if (folder === undefined) throw new InvalidEditProblems([`there is no character "${character}"`])
+      return await editEntityFile(world, CHARACTERS_DIR, CHARACTER_FILE_NAME, character, parseCharacterFile, document => {
+        if (edit.kind === 'character') {
+          const target = parts[2]
+          const relationships = Array.isArray(document['relationships']) ? document['relationships'] as Json[] : []
+          const index = relationships.findIndex(entry => entry?.['to'] === target)
+          if (index < 0) throw new InvalidEditProblems(['the relationship no longer exists: list_relationships shows the keys there are now'])
+          if (edit.remove === true) relationships.splice(index, 1)
+          else for (const field of ['label', 'summary', 'familiarity', 'trust', 'affinity', 'tension'] as const) if (edit[field] !== undefined) relationships[index]![field] = edit[field]
+          document['relationships'] = relationships
+        } else {
+          const subjectKind = parts[2]; const one = parts[3]; const two = parts[4]
+          const knowledge = object(document, 'knowledge')
+          const field = subjectKind === 'location' ? 'locations' : subjectKind === 'item' ? 'items' : 'exits'
+          const entries = Array.isArray(knowledge[field]) ? knowledge[field] as unknown[] : []
+          const index = subjectKind === 'exit' ? entries.findIndex(entry => typeof entry === 'object' && entry !== null && (entry as Json)['from'] === one && (entry as Json)['to'] === two) : entries.indexOf(one)
+          if (index < 0) throw new InvalidEditProblems(['the knowledge relation no longer exists: list_relationships shows the keys there are now'])
+          entries.splice(index, 1); knowledge[field] = entries
+        }
+      })
+    }
+    if (edit.kind === 'exit') {
+      const from = parts[1]; const to = parts[2]
+      if (from === undefined || to === undefined) throw new InvalidEditProblems(['the exit key is invalid'])
+      return await editEntityFile(world, LOCATIONS_DIR, LOCATION_FILE_NAME, from, parseLocationFile, document => {
+        const exits = Array.isArray(document['exits']) ? document['exits'] as Json[] : []
+        const index = exits.findIndex(entry => entry?.['to'] === to)
+        if (index < 0) throw new InvalidEditProblems(['the exit no longer exists: list_relationships shows the keys there are now'])
+        if (edit.remove === true) exits.splice(index, 1)
+        else {
+          for (const field of ['description', 'state', 'note'] as const) if (edit[field] !== undefined) exits[index]![field] = edit[field]
+          if (edit.travelSeconds === null) delete exits[index]!['travel_time_seconds']
+          else if (edit.travelSeconds !== undefined) exits[index]!['travel_time_seconds'] = edit.travelSeconds
+        }
+        document['exits'] = exits
+      })
+    }
+    const faction = edit.kind === 'membership' ? parts[1] : parts[2]
+    if (faction === undefined) throw new InvalidEditProblems(['the relation key is invalid'])
+    return await editEntityFile(world, FACTIONS_DIR, FACTION_FILE_NAME, faction, parseFactionFile, document => {
+      if (edit.kind === 'membership') {
+        const character = parts[2]
+        const members = Array.isArray(document['members']) ? document['members'] as Json[] : []
+        const index = members.findIndex(entry => entry?.['character'] === character)
+        if (index < 0) throw new InvalidEditProblems(['the membership no longer exists: list_relationships shows the keys there are now'])
+        if (edit.remove === true) members.splice(index, 1)
+        else for (const field of ['role', 'rank', 'status', 'public', 'commitment'] as const) if (edit[field] !== undefined) members[index]![field] = edit[field]
+        document['members'] = members
+      } else {
+        const targetKind = parts[3]; const target = parts[4]
         const relationships = Array.isArray(document['relationships']) ? document['relationships'] as Json[] : []
-        const index = relationships.findIndex(entry => entry?.['to'] === target)
+        const index = relationships.findIndex(entry => typeof entry?.['to'] === 'object' && entry['to'] !== null && (entry['to'] as Json)['kind'] === targetKind && (entry['to'] as Json)['id'] === target)
         if (index < 0) throw new InvalidEditProblems(['the relationship no longer exists: list_relationships shows the keys there are now'])
         if (edit.remove === true) relationships.splice(index, 1)
         else for (const field of ['label', 'summary', 'familiarity', 'trust', 'affinity', 'tension'] as const) if (edit[field] !== undefined) relationships[index]![field] = edit[field]
         document['relationships'] = relationships
-      } else {
-        const subjectKind = parts[2]; const one = parts[3]; const two = parts[4]
-        const knowledge = object(document, 'knowledge')
-        const field = subjectKind === 'location' ? 'locations' : subjectKind === 'item' ? 'items' : 'exits'
-        const entries = Array.isArray(knowledge[field]) ? knowledge[field] as unknown[] : []
-        const index = subjectKind === 'exit' ? entries.findIndex(entry => typeof entry === 'object' && entry !== null && (entry as Json)['from'] === one && (entry as Json)['to'] === two) : entries.indexOf(one)
-        if (index < 0) throw new InvalidEditProblems(['the knowledge relation no longer exists: list_relationships shows the keys there are now'])
-        entries.splice(index, 1); knowledge[field] = entries
       }
     })
-  }
-  if (edit.kind === 'exit') {
-    const from = parts[1]; const to = parts[2]
-    if (from === undefined || to === undefined) throw new InvalidEditProblems(['the exit key is invalid'])
-    return await editEntityFile(world, LOCATIONS_DIR, LOCATION_FILE_NAME, from, parseLocationFile, document => {
-      const exits = Array.isArray(document['exits']) ? document['exits'] as Json[] : []
-      const index = exits.findIndex(entry => entry?.['to'] === to)
-      if (index < 0) throw new InvalidEditProblems(['the exit no longer exists: list_relationships shows the keys there are now'])
-      if (edit.remove === true) exits.splice(index, 1)
-      else {
-        for (const field of ['description', 'state', 'note'] as const) if (edit[field] !== undefined) exits[index]![field] = edit[field]
-        if (edit.travelSeconds === null) delete exits[index]!['travel_time_seconds']
-        else if (edit.travelSeconds !== undefined) exits[index]!['travel_time_seconds'] = edit.travelSeconds
-      }
-      document['exits'] = exits
-    })
-  }
-  const faction = edit.kind === 'membership' ? parts[1] : parts[2]
-  if (faction === undefined) throw new InvalidEditProblems(['the relation key is invalid'])
-  return await editEntityFile(world, FACTIONS_DIR, FACTION_FILE_NAME, faction, parseFactionFile, document => {
-    if (edit.kind === 'membership') {
-      const character = parts[2]
-      const members = Array.isArray(document['members']) ? document['members'] as Json[] : []
-      const index = members.findIndex(entry => entry?.['character'] === character)
-      if (index < 0) throw new InvalidEditProblems(['the membership no longer exists: list_relationships shows the keys there are now'])
-      if (edit.remove === true) members.splice(index, 1)
-      else for (const field of ['role', 'rank', 'status', 'public', 'commitment'] as const) if (edit[field] !== undefined) members[index]![field] = edit[field]
-      document['members'] = members
-    } else {
-      const targetKind = parts[3]; const target = parts[4]
-      const relationships = Array.isArray(document['relationships']) ? document['relationships'] as Json[] : []
-      const index = relationships.findIndex(entry => typeof entry?.['to'] === 'object' && entry['to'] !== null && (entry['to'] as Json)['kind'] === targetKind && (entry['to'] as Json)['id'] === target)
-      if (index < 0) throw new InvalidEditProblems(['the relationship no longer exists: list_relationships shows the keys there are now'])
-      if (edit.remove === true) relationships.splice(index, 1)
-      else for (const field of ['label', 'summary', 'familiarity', 'trust', 'affinity', 'tension'] as const) if (edit[field] !== undefined) relationships[index]![field] = edit[field]
-      document['relationships'] = relationships
-    }
   })
 }
 
@@ -546,12 +562,16 @@ export async function readWorldTrigger(world: EditableWorld, key: string): Promi
 
 /** Makes or replaces one trigger from a complete document, checked as a story start checks it, and answers the world as it stands. */
 export async function writeWorldTrigger(world: EditableWorld, key: string, document: unknown): Promise<WorldState> {
-  await writeTriggerDocument(world.directory, await loadWorldParts(world.directory), key, document)
-  return await readWorldEditor(world)
+  return await serialized(world.directory, async () => {
+    await writeTriggerDocument(world.directory, await loadWorldParts(world.directory), key, document)
+    return await readWorldEditor(world)
+  })
 }
 
 /** Removes one trigger, keeping its document in the world's trash, and answers the world as it stands. */
 export async function removeWorldTrigger(world: EditableWorld, key: string): Promise<WorldState> {
-  await deleteTriggerDocument(world.directory, key)
-  return await readWorldEditor(world)
+  return await serialized(world.directory, async () => {
+    await deleteTriggerDocument(world.directory, key)
+    return await readWorldEditor(world)
+  })
 }

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { fingerprint, grouped, parseNumbers, recommend, syntheticContext } from './calibrate-lib.mjs'
+
+test('calibration strips a long trailing slash run while retaining the endpoint path', () => {
+  const script = fileURLToPath(new URL('./calibrate.mjs', import.meta.url))
+  const endpoint = 'http://localhost:8081/v1'
+  const plan = execFileSync(process.execPath, [script, '--dry-run', '--url', endpoint + '/'.repeat(4096)], { encoding: 'utf8' })
+  assert.equal(JSON.parse(plan).baseUrl, endpoint)
+})
 
 test('parses lists and makes stable fingerprints', () => {
   assert.deepEqual(parseNumbers('4, 8,4', []), [4, 8])

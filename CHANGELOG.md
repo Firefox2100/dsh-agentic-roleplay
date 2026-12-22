@@ -9,6 +9,74 @@ was published from a tree whose version was never committed, so it has no tag.
 
 ## Unreleased
 
+### Changed
+
+- Event and character perception reads now load ordered character and item links in one SQLite statement, reducing query overhead for long recall histories.
+
+### Fixed
+
+- After-turn jobs retain queued work when a prior turn is still running. Rewind, deletion, and shutdown cancel queued work and wait for active work to settle.
+- World editor and author entity writes share a per-world queue. An approved entity edit, replacement, or deletion is refused if its source changed during approval.
+- Recall keeps contradictory perceptions available alongside disputed beliefs.
+- Timeline checkpoints and rewinds preserve output and log anchors written during settlement or cancellation.
+- Global and world prompt editors accept larger JSON documents while keeping the default limit for other requests.
+- Preset prompt edits and world info edits accept documents that a long prompt or opening makes larger than the default request limit.
+- World plot and trigger edits share the world file queue, so concurrent changes are kept; branching a story again reads the timeline after a pending turn has settled.
+- World narration voice edits share the world metadata write queue. Character asides honor the configured child reasoning effort.
+
+### Added
+
+- A targeted recall benchmark compares character-scoped history with automatic recall on four operations, scoring
+  false actions, missed actions, evidence delivery, and private-record exposure for Qwen and kev-9b.
+- The targeted recall benchmark can stress the retrieval budget with long histories, rephrased evidence, and model-selected lookup scopes.
+- A matched LocalAI benchmark measures final authorization accuracy when tagged evidence is checked for sufficiency and supplemented with bounded actor-visible fallback records.
+- A DSH loop replay compares a recent untagged window with a cross-tag history search for mistagged and older corrections, then checks the delivered authorization results.
+- The DSH replay can compare batched and independent verdicts on the same retrieved evidence and record the model-call cost.
+- A matched DSH replay checks whether explicit object and recipient identities improve one-request authorization decisions across aliases and duplicate names.
+- The binding replay now derives identities from sealed character perceptions and checks that the delivered verdict holds for unresolved or contradictory links.
+- A live keeper benchmark captures paraphrased and relayed rulings and compares plain authorization verdicts with source-checked verdicts.
+- The keeper benchmark checks clause-level attribution and recipient-scoped conditions against the captured records and delivered speech.
+- Added fresh keeper ruling scenarios for reversed recipient order, shared conditions, conflicting authority, and uncertain relays.
+- A keeper replay compares clause binding with grounding implicit offers in the player's request and tests explicit authority conflicts.
+- A keeper benchmark replays the same ruling proposals to measure completed availability checks, outstanding prerequisites, and implied offers.
+- Added held-out keeper scenarios and a matched comparison that scores timing instructions and prerequisite checks independently.
+- Added a keeper benchmark that combines a spoken grant with adjacent delivered action and checks object and recipient collisions.
+- Added a keeper benchmark for selecting verified speech and action pairs by ID, with an audit of item references on sealed DSH events.
+- Added a zero-call comparison for verified evidence pairs and diagnostic capture of stable whole-item gifts in pending DSH rounds.
+- Scoped record reads skip unrequested sections and fetch event rows for the requested turns directly.
+- Benchmarks now measure keeper publication conflicts, snapshot costs, and preview placement in the browser.
+- The evidence-pair benchmark checks later withdrawals and ambiguous action-to-speech adjacency before admitting candidates.
+- Sealing a DSH round preserves adjudicated whole-item transfers in a participant-scoped evidence ledger.
+- Added a sealed transfer benchmark for same-name objects, later restrictions, private records, and snapshot restoration.
+- A live DSH replay checks mixed-operation recall against the delivered transcript using held-out synthetic histories.
+- A DSH orchestration benchmark checks that unsupported operation verdicts are refused and accepted verdicts reach the player through the out-of-character answer path.
+- A live keeper-tag benchmark compares Qwen and kev-9b scope selection on sealed DSH records, including missing and overlapping tag replays.
+
+## 0.18.2 — Pending release
+
+### Added
+
+- An evidence-sufficiency benchmark compares automatic recall, targeted reads, on-demand lookup, and authorized
+  oracle evidence. It reports proposal accuracy and resulting state separately, including hidden, stale and
+  uncaptured evidence.
+- The evidence benchmark supports matched reply and tool-call token budgets and a binary decision-model arm. A
+  browser evaluation script measures visible preview and final transcript frames and next-send readiness on a DSH chat.
+- Added a challenge set for ambiguous handover evidence and per-job settlement timing for work that blocks the next turn.
+- The keeper can request a compact read-back receipt for edits limited to due-round events and acknowledge its
+  revision after comparing the stored events and perceptions with the source round.
+
+### Fixed
+
+- Calibration trims trailing slashes from endpoint URLs in linear time.
+- A historical or partial record read no longer satisfies the keeper's verification requirement. The claims pass
+  reports spoken entries that lack a matching stored event.
+- If the keeper reaches its estimated output limit before using any tool, it retries once at the configured ceiling
+  within the original deadline. Keeper traces report budget retries and receipt verification.
+
+### Changed
+
+- The claims pass reads the due rounds' event range once and reuses it to match spoken lines and assemble evidence.
+
 ## 0.18.1
 
 ### Added

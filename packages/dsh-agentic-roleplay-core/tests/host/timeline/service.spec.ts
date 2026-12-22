@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sessionFolder } from '@dsh-agentic-roleplay/state'
 import { afterAll, describe, expect, it } from 'vitest'
-import { Timelines } from '../../../src/host/timeline/service.ts'
+import { Timelines, type TimelineDeps } from '../../../src/host/timeline/service.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'dsh-roleplay-timeline-'))
 
 afterAll(() => { rmSync(root, { recursive: true, force: true }) })
 
 /** A story of its own for each test: the timeline is read from the folder, so tests must not share one. */
-function timelines(problems?: () => { at: number; message: string }[]): { timelines: Timelines; cancelled: () => number; chat: string; id: string } {
+function timelines(problems?: () => { at: number; message: string }[], overrides: Partial<TimelineDeps> = {}): { timelines: Timelines; cancelled: () => number; chat: string; id: string } {
   const id = randomUUID()
   const chat = `session-${id}`
   mkdirSync(sessionFolder(root, id), { recursive: true })
@@ -24,6 +24,7 @@ function timelines(problems?: () => { at: number; message: string }[]): { timeli
     agentOf: async () => undefined,
     keepSnapshots: () => 0,
     ...(problems === undefined ? {} : { problems }),
+    ...overrides,
   })
   return { timelines: service, cancelled: () => cancelled, chat, id }
 }
@@ -47,6 +48,29 @@ describe('the timeline of a story', () => {
     const second = await service.begin(chat, 5, 'two')
     expect(second.parent).toBe(first.id)
     expect(service.read(id).nodes.map(node => [node.turn, node.parent])).toEqual([[4, null], [5, first.id]])
+  })
+
+  it('preserves delivery and log anchors written while a checkpoint waits for quiescence', async () => {
+    let duringQuiescence: (() => void) | undefined
+    const { timelines: service, chat, id } = timelines(undefined, {
+      state: { snapshot: () => undefined } as unknown as TimelineDeps['state'],
+      engine: {
+        stop: () => undefined, forget: () => undefined,
+        quiesce: async () => {
+          const action = duringQuiescence
+          duringQuiescence = undefined
+          action?.()
+        },
+      },
+    })
+    const node = await service.begin(chat, 2, 'Open the door')
+    const output = { repaired: false, segments: [{ type: 'narration' as const, text: 'The door opens.' }] }
+    duringQuiescence = () => {
+      service.delivered(chat, output)
+      service.ended(chat, { snapshotEvents: () => [{ seq: 3, type: 'user/message', data: { source: { kind: 'user' } } }] }, 8)
+    }
+    await service.mark(chat, node.id, 'Door opened')
+    expect(service.read(id).nodes[0]).toMatchObject({ label: 'Door opened', output, userSeq: 3, startSeq: 3, endSeq: 8 })
   })
 
   it('carries what the story could not do into what the client is told', async () => {

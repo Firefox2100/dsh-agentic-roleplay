@@ -171,13 +171,15 @@ export class Timelines {
       const name = label.trim()
       if (name === '' || name.length > MAX_LABEL) throw new TimelineError(`a checkpoint's name is 1 to ${MAX_LABEL} characters`)
       if (note !== undefined && note.length > MAX_NOTE) throw new TimelineError(`a checkpoint's note is at most ${MAX_NOTE} characters`)
+      const initial = this.read(id)
+      const before = initial.nodes.find(candidate => candidate.id === target)
+      if (before === undefined) throw new TimelineError(`there is no turn "${target}"`)
+      if (before.snapshot === undefined && initial.head === target) await this.deps.engine.quiesce(chat)
+      // Delivery and turn/end update the timeline synchronously while quiescing.
       const timeline = this.read(id)
       const node = timeline.nodes.find(candidate => candidate.id === target)
       if (node === undefined) throw new TimelineError(`there is no turn "${target}"`)
-      if (node.snapshot === undefined && timeline.head === node.id) {
-        await this.deps.engine.quiesce(chat)
-        this.keep(id, timeline, node.id, true)
-      }
+      if (node.snapshot === undefined && timeline.head === target) this.keep(id, timeline, target, true)
       if (node.snapshot === undefined) throw new TimelineError('the state of the story at that turn was not kept, so it cannot be a checkpoint')
       node.label = name
       if (note === undefined || note.trim() === '') delete node.note
@@ -220,8 +222,8 @@ export class Timelines {
   move(chat: string, target: string | null): Promise<{ draft?: string }> {
     return this.serial(chat, async () => {
       const id = this.idOf(chat)
-      const timeline = this.read(id)
-      const to = target === null ? undefined : timeline.nodes.find(node => node.id === target)
+      const initial = this.read(id)
+      const to = target === null ? undefined : initial.nodes.find(node => node.id === target)
       if (target !== null && to === undefined) throw new TimelineError(`there is no turn "${target}"`)
       const snapshot = target === null ? START_SNAPSHOT : to!.snapshot
       if (snapshot === undefined || !this.deps.state.snapshots(this.deps.sessionsDir(), id).includes(snapshot)) throw new TimelineError('the state of the story at that turn was not kept')
@@ -236,6 +238,8 @@ export class Timelines {
       await this.deps.engine.quiesce(chat)
       this.deps.engine.forget(chat)
 
+      // Cancellation can synchronously deliver output and append the turn's log anchors.
+      const timeline = this.read(id)
       const was = pathTo(timeline, timeline.head)
       const plan = planMove(timeline, target, [...agent.session.surface.nodes] as number[])
       this.deps.state.restore(this.deps.sessionsDir(), id, snapshot)
@@ -274,8 +278,12 @@ export class Timelines {
       const from = this.idOf(parent)
       const directory = this.deps.sessionsDir()
       if (existsSync(sessionDatabase(directory, id)) || !existsSync(sessionDatabase(directory, from))) return false
-      const branch = branchTimeline(this.read(from), cut, this.deps.state.snapshots(directory, from))
-      if ('live' in branch.from) await this.deps.engine.quiesce(parent)
+      let branch = branchTimeline(this.read(from), cut, this.deps.state.snapshots(directory, from))
+      if ('live' in branch.from) {
+        await this.deps.engine.quiesce(parent)
+        // Delivery and turn/end write the turn's anchors (and keep its state) while quiescing.
+        branch = branchTimeline(this.read(from), cut, this.deps.state.snapshots(directory, from))
+      }
       const name = branchName(this.deps.state.openSession(directory, from).metadata.get().name)
       this.deps.state.fork(directory, from, id, branch.from, { name, keep: branch.keep })
       try {

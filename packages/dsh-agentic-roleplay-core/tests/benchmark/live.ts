@@ -149,8 +149,8 @@ export function liveContext(options: LiveOptions, language: Language, counters: 
  * A request answered as a constrained reply (`response_format` json_schema), the way the product asks for a list of answers, with a refused or unreadable answer sent back up to three
  * times. For the sites whose answer is a set of keyed verdicts rather than a tool call.
  */
-export function liveStructured(options: LiveOptions, counters: Counters): (request: { persona: string; prompt: string; result: unknown }) => Promise<unknown> {
-  return async ({ persona, prompt, result }) => {
+export function liveStructured(options: LiveOptions, counters: Counters): (request: { persona: string; prompt: string; result: unknown; maxTokens?: number }) => Promise<unknown> {
+  return async ({ persona, prompt, result, maxTokens = 1500 }) => {
     const messages: unknown[] = [{ role: 'system', content: persona }, { role: 'user', content: prompt }]
     counters.trace.event('job', { key: jobKey(persona, prompt, result), style: 'structured' })
     let last = ''
@@ -159,7 +159,7 @@ export function liveStructured(options: LiveOptions, counters: Counters): (reque
       counters.llmCalls += 1
       if (attempt > 1) counters.llmRetries += 1
       const answer = await post<Completion>(`${options.llm.url}/chat/completions`, {
-        model: options.llm.model, messages, temperature: options.llm.temperature, max_tokens: 1500,
+        model: options.llm.model, messages, temperature: options.llm.temperature, max_tokens: maxTokens,
         response_format: { type: 'json_schema', json_schema: { name: 'result', strict: true, schema: result } },
         ...thinkingFields(options.llm.reasoning),
       }, options.llm.apiKey, 600_000, counters.trace)

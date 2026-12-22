@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAuthoredEntity, deleteAuthoredEntity, mergeChanges, readAuthoredEntityDocument, replaceAuthoredEntity, updateAuthoredEntity } from '../../../src/host/authoring/documents.ts'
+import { editWorldCharacter } from '../../../src/host/worlds/world-editor.ts'
+import { authoringApproval, authoredWorldWriteTools } from '../../../src/host/authoring/write-tools.ts'
+import { authoringChatSessionId } from '../../../src/shared/authoring-chat.ts'
 
 let directory: string
 const world = () => ({ id: 'harbor', directory })
@@ -54,6 +57,27 @@ describe('changing some fields of an entity', () => {
     await createAuthoredEntity(world(), 'location', 'dock', { name: 'The Dock', description: 'Fog.' })
     await updateAuthoredEntity(world(), 'location', 'dock', { name: 'North Dock' })
     expect(await readAuthoredEntityDocument(world(), 'location', 'dock')).toEqual({ id: 'dock', name: 'North Dock', description: 'Fog.' })
+  })
+
+  it('keeps disjoint edits made concurrently by the editor and the author', async () => {
+    await writeFile(join(directory, 'world.json'), JSON.stringify({ name: 'Harbor' }))
+    await Promise.all([
+      editWorldCharacter(world(), 'clara', { name: 'Clara Voss' }),
+      updateAuthoredEntity(world(), 'character', 'clara', { summary: 'Keeps the inn.' }),
+    ])
+    expect(await readAuthoredEntityDocument(world(), 'character', 'clara')).toMatchObject({ name: 'Clara Voss', summary: 'Keeps the inn.' })
+  })
+
+  it('rejects a replacement approved against older contents', async () => {
+    const args = { kind: 'character', key: 'clara', document: { name: 'Clara Vale' } }
+    const exec = { name: 'replace_world_element', arguments: args, agent: { session: { id: authoringChatSessionId('harbor') } } } as never
+    const current = () => readAuthoredEntityDocument(world(), 'character', 'clara')
+    expect(await authoringApproval(exec, async () => ({ kind: 'allow' }), undefined, { current })).toMatchObject({ kind: 'ask' })
+    await updateAuthoredEntity(world(), 'character', 'clara', { summary: 'A new note from the editor.' })
+    const reader = { read: async () => ({ record: { directory, summary: { id: 'harbor' } } }) } as never
+    const replace = authoredWorldWriteTools(reader).find(tool => tool.name === 'replace_world_element')!
+    await expect(replace.execute(args as never, exec)).rejects.toThrow('the document changed while approval was pending')
+    expect(await current()).toMatchObject({ name: 'Clara', summary: 'A new note from the editor.' })
   })
 
   it('refuses an empty change, an unknown entity and a result the format refuses, and writes nothing', async () => {

@@ -15,6 +15,8 @@ interface EventRow {
   sealed: number
   location_id: number | null
   created_at: string
+  involved_ids: string
+  item_ids: string
 }
 
 interface PerceptionRow {
@@ -41,6 +43,18 @@ const toPerception = (row: PerceptionRow): Perception => ({
   recalls: row.recalls,
   ...(row.last_recalled_turn === null ? {} : { lastRecalledTurn: row.last_recalled_turn }),
   createdAt: row.created_at,
+})
+
+// Aggregate each edge list independently so an event with several people and items has no duplicate edges.
+const eventColumns = `e.*,
+  (SELECT json_group_array(character_id ORDER BY character_id) FROM event_involves WHERE event_id = e.id) AS involved_ids,
+  (SELECT json_group_array(item_id ORDER BY item_id) FROM event_items WHERE event_id = e.id) AS item_ids`
+
+const toEvent = (row: EventRow): StoryEvent => ({
+  items: JSON.parse(row.item_ids) as number[],
+  id: row.id, turn: row.turn, round: row.round, text: row.text, importance: row.importance,
+  tags: parseStringList(row.tags, 'events.tags'), involves: JSON.parse(row.involved_ids) as CharacterId[],
+  ...(row.location_id === null ? {} : { locationId: row.location_id }), sealed: row.sealed === 1, createdAt: row.created_at,
 })
 
 /** What the repository tells the index about its texts. */
@@ -77,8 +91,8 @@ export class SqliteEventRepository implements EventRepository {
   }
 
   get(id: EventId): StoryEvent | undefined {
-    const row = this.db.get<EventRow>('SELECT * FROM events WHERE id = ?', [id])
-    return row === undefined ? undefined : this.toEvent(row)
+    const row = this.db.get<EventRow>(`SELECT ${eventColumns} FROM events e WHERE e.id = ?`, [id])
+    return row === undefined ? undefined : toEvent(row)
   }
 
   list(filter: StoryEventFilter = {}): StoryEvent[] {
@@ -94,7 +108,7 @@ export class SqliteEventRepository implements EventRepository {
     if (filter.aboutItem !== undefined) add('id IN (SELECT event_id FROM event_items WHERE item_id = ?)', filter.aboutItem)
     if (filter.involving !== undefined) add('id IN (SELECT event_id FROM event_involves WHERE character_id = ?)', filter.involving)
     const clause = where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`
-    return this.db.all<EventRow>(`SELECT * FROM events ${clause} ORDER BY turn, round, id`, params).map(row => this.toEvent(row))
+    return this.db.all<EventRow>(`SELECT ${eventColumns} FROM events e ${clause} ORDER BY e.turn, e.round, e.id`, params).map(toEvent)
   }
 
   update(id: EventId, patch: StoryEventPatch): StoryEvent {
@@ -167,15 +181,17 @@ export class SqliteEventRepository implements EventRepository {
     let extra = ''
     if (filter.fromTurn !== undefined) { extra += ' AND e.turn >= ?'; params.push(filter.fromTurn) }
     if (filter.toTurn !== undefined) { extra += ' AND e.turn <= ?'; params.push(filter.toTurn) }
-    const rows = this.db.all<PerceptionRow & { e_id: number }>(
-      `SELECT p.*, e.id AS e_id FROM perceptions p JOIN events e ON e.id = p.event_id
+    const rows = this.db.all<EventRow & Omit<PerceptionRow, 'id' | 'created_at'> & { perception_id: number; perceived_at: string }>(
+      `SELECT ${eventColumns}, p.id AS perception_id, p.created_at AS perceived_at,
+         p.event_id, p.character_id, p.mode, p.content, p.gist, p.accuracy, p.recalls, p.last_recalled_turn
+       FROM perceptions p JOIN events e ON e.id = p.event_id
        WHERE p.character_id = ?${extra} ORDER BY e.turn, e.round, e.id`,
       params,
     )
-    return rows.flatMap((row) => {
-      const event = this.get(row.e_id)
-      return event === undefined ? [] : [{ perception: toPerception(row), event }]
-    })
+    return rows.map(row => ({
+      event: toEvent(row),
+      perception: toPerception({ ...row, id: row.perception_id, created_at: row.perceived_at }),
+    }))
   }
 
   touchPerceptions(ids: readonly number[], turn: number): void {
@@ -213,16 +229,6 @@ export class SqliteEventRepository implements EventRepository {
 
   private indexPerception(event: StoryEvent, perception: Perception): void {
     this.index.put({ kind: 'perception', refId: perception.id, characterId: perception.characterId, text: perception.content, extra: this.extraOf(event) })
-  }
-
-  private toEvent(row: EventRow): StoryEvent {
-    const involves = this.db.all<{ character_id: number }>('SELECT character_id FROM event_involves WHERE event_id = ? ORDER BY character_id', [row.id]).map(entry => entry.character_id)
-    const items = this.db.all<{ item_id: number }>('SELECT item_id FROM event_items WHERE event_id = ? ORDER BY item_id', [row.id]).map(entry => entry.item_id)
-    return {
-      items,
-      id: row.id, turn: row.turn, round: row.round, text: row.text, importance: row.importance,
-      tags: parseStringList(row.tags, 'events.tags'), involves, ...(row.location_id === null ? {} : { locationId: row.location_id }), sealed: row.sealed === 1, createdAt: row.created_at,
-    }
   }
 
   private require(id: EventId): StoryEvent {

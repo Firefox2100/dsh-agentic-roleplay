@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWrite } from '../atomic-write.ts'
@@ -5,13 +6,17 @@ import { SerialQueue } from '../serial.ts'
 import { WORLD_FILE_NAME } from './world-file.ts'
 
 const queue = new SerialQueue()
+/** The directories whose queue the work running in this call chain holds already. */
+const held = new AsyncLocalStorage<ReadonlySet<string>>()
 
 /**
- * Runs `work` after everything asked for the same folder before it has finished. The import, the editor and the assistant each read `world.json`, change a field and write it
- * back; run side by side, the last one to write would take back what the others changed.
+ * Runs `work` after earlier writes for the same world directory. Hold the queue across reads, validation and writes that depend on those reads.
+ * Work asked from inside work that already holds the directory is done as part of that work, and runs at once.
  */
 export function serialized<T>(directory: string, work: () => Promise<T>): Promise<T> {
-  return queue.run(directory, work)
+  const inside = held.getStore()
+  if (inside?.has(directory) === true) return work()
+  return queue.run(directory, () => held.run(new Set([...(inside ?? []), directory]), work))
 }
 
 type Json = Record<string, unknown>

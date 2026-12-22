@@ -52,7 +52,7 @@ export async function askAside(deps: AsideDeps, chat: string, asked: AsideReques
   const tools = !full || !settings.memory.lookup ? [] : createCharacterTools(() => ({ session: store.story, turn, policy: settings.memory, queryVector: store.queryVector }), character.id).filter(tool => toolEnabled(settings.tools, 'characters', tool.name))
   const tr = translator(languageOf(settings.prompts.language))
   const ask = async (refused?: string): Promise<string> => (await runChild<{ reply: string }>({
-    parent, signal, transient: true, structured: true,
+    parent, signal, transient: true, structured: true, reasoningEffort: settings.reasoning.children,
     sampling: childSampling(settings, 'characters', estimateAnswer([MAX_ASIDE_REPLY], settings.prompts.language)),
     ...childModel(settings, 'characters'),
     persona: full

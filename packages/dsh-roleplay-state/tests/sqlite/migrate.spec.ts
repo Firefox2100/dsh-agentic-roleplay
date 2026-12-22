@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   CHARACTER_CONTROLS, CHARACTER_KINDS, CHARACTER_ROLES, CHARACTER_TIERS,
   INTENT_HORIZONS, INTENT_STATUSES, INTENT_TYPES,
-  SchemaError, migrationBackupPath, nodeSqliteDriver, openSessionStore,
+  SchemaError, createSessionStore, migrationBackupPath, nodeSqliteDriver, openSessionStore,
 } from '../../src/index.ts'
 import { inspect, migrate } from '../../src/sqlite/migrate.ts'
 import { APPLICATION_ID, LATEST_VERSION, MIGRATIONS } from '../../src/sqlite/schema.ts'
@@ -18,6 +18,30 @@ beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'state-migrate-')) }
 afterEach(async () => { await rm(dir, { recursive: true, force: true }) })
 
 describe('migrate', () => {
+  it('inherits only a participant’s transfer evidence when opening a database snapshot', () => {
+    const story = createSessionStore(join(dir, 'live.sqlite'), {
+      id: 'gift', name: 'Gift', world: { id: 'gift', name: 'Gift' },
+    })
+    const gift = { turn: 3, round: 1, ordinal: 1, giver: 'alice', recipient: 'bob', item: 'spare-lantern' }
+    const snapshot = join(dir, 'snapshot.sqlite')
+    try {
+      story.transferEvidence.add(gift)
+      story.transferEvidence.add(gift)
+      expect(() => story.transaction(() => {
+        story.transferEvidence.add({ ...gift, ordinal: 2, item: 'bar-lantern' })
+        throw new Error('publication failed')
+      })).toThrow('publication failed')
+      story.snapshotTo(snapshot)
+    } finally { story.close() }
+    const restored = openSessionStore(snapshot)
+    try {
+      expect(restored.transferEvidence.forParticipant('alice', 3)).toEqual([gift])
+      expect(restored.transferEvidence.forParticipant('bob', 3)).toEqual([gift])
+      expect(restored.transferEvidence.forParticipant('carol', 3)).toEqual([])
+      expect(restored.transferEvidence.forParticipant('alice', 2)).toEqual([])
+    } finally { restored.close() }
+  })
+
   it('builds the schema on an empty database and marks it as ours', () => {
     const db = nodeSqliteDriver.open(':memory:')
     migrate(db)

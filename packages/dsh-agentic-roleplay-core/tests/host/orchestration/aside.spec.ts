@@ -20,7 +20,7 @@ vi.mock('../../../src/host/orchestration/question-request.ts', () => ({
 
 const member = (key: string, control: 'player' | 'agent') => ({ key, character: { name: key.toUpperCase(), aliases: ['Cee'], summary: 'A baker.', appearance: 'Tall.', speech: { style: 'Plain.' }, personality: 'Secretly proud.', background: '', control, id: 2 } })
 const make = (aside: { enabled: boolean; awareness: 'story' | 'full' }, memory: { lookup: boolean } = { lookup: true }, tools: Record<string, unknown> = {}) => ({
-  stores: () => ({ settings: () => ({ aside, memory, tools, prompts: { language: 'en' } }), cast: () => [member('pat', 'player'), member('cee', 'agent')], story: { metadata: { get: () => ({ turns: 3 }) } } }) as never,
+  stores: () => ({ settings: () => ({ aside, memory, tools, prompts: { language: 'en' }, reasoning: { children: 'low' } }), cast: () => [member('pat', 'player'), member('cee', 'agent')], story: { metadata: { get: () => ({ turns: 3 }) } } }) as never,
   boundaries: () => ({ characterContext: { brief: () => ({ persona: 'THE WHOLE SHEET', prompt: 'WHAT IT KNOWS' }) } }) as never,
   agentOf: () => ({}) as never,
 })
@@ -45,6 +45,7 @@ describe('talking with a character outside the story', () => {
     const task = run.tasks[0] as ChildTask
     expect(asked.speakers).toEqual([undefined])
     expect(task.transient).toBe(true)
+    expect(task.reasoningEffort).toBe('low')
     expect(task.tools).toEqual([])
     expect(task.persona).toContain('roleplay/aside-story')
     expect(task.persona).toContain('A baker.')

@@ -11,17 +11,18 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
-import { HELPER_PRESET } from '../../../src/host/agents/child.ts'
+import { HELPER_PRESET, runChild } from '../../../src/host/agents/child.ts'
 import * as helperPlugin from '../../../src/helper.ts'
 import * as spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { randomUUID } from 'node:crypto'
-import { readdirSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { readFileSync, readdirSync } from 'node:fs'
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RoleplayState, sessionFolder, type Session } from '@dsh-agentic-roleplay/state'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RoleplayOrchestration } from '../../../src/host/orchestration/service.ts'
+import { storesOf } from '../../../src/host/orchestration/store.ts'
 import { ModelResidency } from '../../../src/host/residency/residency.ts'
 import { offloadOf } from '../../../src/shared/offload.ts'
 import { readRunDetail } from '../../../src/host/sessions/activity.ts'
@@ -41,6 +42,8 @@ import { detachedSession } from '../../../src/host/agent/detached.ts'
 import { AgentTools } from '../../../src/host/tools/agent-tools.ts'
 import { mountAgentServices } from '../../support/mount.ts'
 import { ScriptedAdapter } from '../../support/scripted-adapter.ts'
+import { liveStructured, newCounters } from '../../benchmark/live.ts'
+import { canDeliverApproval, derivedBindingCases, deriveDisclosureBindings, seedDisclosureRecords } from '../../benchmark/derived-binding.ts'
 
 let root: string
 let ctx: Context
@@ -108,7 +111,7 @@ interface Script {
    * and retracts when it reads back; naming a round it was not given at first and correcting it when refused; or never
    * answering.
    */
-  keeper?: 'careful' | 'hasty' | 'duplicating' | 'refused' | 'stuck'
+  keeper?: 'careful' | 'hasty' | 'duplicating' | 'refused' | 'stuck' | 'receipt' | 'partial-read' | 'token-retry' | 'token-after-edit'
   /** The dedicated claims step links one event from the due rounds to an existing claim. */
   claims?: 'link'
   /** Every character asks itself about the key before it decides. */
@@ -228,6 +231,9 @@ function keeperEdit(rounds: BriefRound[], flaws: { wrong?: boolean; duplicate?: 
 function keeperAnswer(request: GenerateOptions, script: Script): StreamChunk[] {
   const mode = script.keeper ?? 'careful'
   if (mode === 'stuck') return text('I think that is all.')
+  if (mode === 'token-retry' && !briefOf(request).includes('Begin with the first necessary tool call.')) {
+    return [...text('Preparing the record.').slice(0, -1), { type: 'finish', reason: { kind: 'max-tokens' } }]
+  }
   const rounds = keeperRounds(request)
   const edits = timesCalled(request, 'edit_records')
   const reads = timesCalled(request, 'read_records')
@@ -235,9 +241,26 @@ function keeperAnswer(request: GenerateOptions, script: Script): StreamChunk[] {
   const last = lastTool(request)
   const verifying = briefOf(request).includes('Verification is on')
   const submit = call('k-submit', 'submit_result', { complete: true, notes: 'recorded' })
-  if (edits === 0) return call('k-edit', 'edit_records', keeperEdit(rounds, { wrong: mode === 'duplicating', duplicate: mode === 'duplicating', badRound: mode === 'refused' }))
+  if (edits === 0) {
+    const edit = keeperEdit(rounds, { wrong: mode === 'duplicating', duplicate: mode === 'duplicating', badRound: mode === 'refused' })
+    if (mode === 'receipt') return call('k-edit', 'edit_records', { ...edit, states: undefined, read_back: true })
+    return call('k-edit', 'edit_records', mode === 'partial-read' ? { ...edit, read_back: true } : edit)
+  }
+  if (mode === 'token-after-edit') return [...text('Checking the draft.').slice(0, -1), { type: 'finish', reason: { kind: 'max-tokens' } }]
   if ((mode === 'refused' || mode === 'duplicating') && edits === 1 && last?.isError === true) return call('k-edit-again', 'edit_records', keeperEdit(rounds))
   if (verifying) {
+    if (mode === 'receipt') {
+      if (submits === 0) return call('k-unchecked', 'submit_result', { complete: true, notes: 'recorded', checked_revision: 'stale' })
+      const receipt = request.messages.filter(message => message.role === 'tool')
+        .flatMap(message => message.content.flatMap(block => block.type === 'text' && block.text.includes('"checked_revision"') ? [block.text] : []))
+      const checked = JSON.parse(receipt[0]!) as { checked_revision: string }
+      return call('k-receipt', 'submit_result', { complete: true, notes: 'recorded', checked_revision: checked.checked_revision })
+    }
+    if (mode === 'partial-read') {
+      if (reads === 0) return call('k-partial', 'read_records', { sections: ['characters'] })
+      if (submits === 0) return submit
+      if (reads === 1) return call('k-complete', 'read_records', {})
+    }
     if (mode === 'hasty' && submits === 0) return submit
     if (reads === 0) return call('k-read', 'read_records', { rounds: rounds.map(({ turn, round }) => ({ turn, round })) })
     if (mode === 'duplicating' && edits === 1) {
@@ -537,6 +560,40 @@ afterEach(async () => {
 })
 
 describe('a turn with the real agent loop', () => {
+  it('seals the adjudicated item key for both gift participants atomically', async () => {
+    const { session, id } = await addSession('Vault', true)
+    const store = storesOf(state, () => join(root, 'sessions'))(`session-${id}`)!
+    const bob = session.characters.getBySourceId('bob')!
+    const effect = store.commit([{ character: bob.id, patch: {}, items: [
+      { item: 'brass-key', action: 'give', to: 'alice' },
+    ] }])[0]?.[0]
+    expect(effect?.gift?.recipient).toBe('alice')
+    store.queueCommit({ turn: 2, round: 1, situation: 'Bob hands Alice the key', entries: [{
+      character: 'bob', name: 'Bob', intent: 'give the key', commitment: 'low', result: 'succeeded',
+      summary: 'Bob gives Alice the brass key.', spoken: false,
+      items: [{ name: effect!.item.name, action: effect!.action, summary: effect!.summary,
+        gift: { item: effect!.item.key, recipient: effect!.gift!.recipient } }],
+    }] })
+    const due = [{ turn: 2, round: 1 }]
+    expect(session.transferEvidence.forParticipant('alice', 2)).toEqual([])
+    expect(() => session.transaction(() => {
+      store.completeCommits(due)
+      throw new Error('publication failed')
+    })).toThrow('publication failed')
+    expect(session.transferEvidence.forParticipant('alice', 2)).toEqual([])
+    expect(store.pendingCommits()).toHaveLength(1)
+    expect(session.events.list({ turn: 2 })[0]?.sealed).toBe(false)
+
+    store.completeCommits(due)
+    store.completeCommits(due)
+    const evidence = [{ turn: 2, round: 1, ordinal: 1, giver: 'bob', recipient: 'alice', item: 'brass-key' }]
+    expect(session.transferEvidence.forParticipant('alice', 2)).toEqual(evidence)
+    expect(session.transferEvidence.forParticipant('bob', 2)).toEqual(evidence)
+    expect(session.transferEvidence.forParticipant('arthur', 2)).toEqual([])
+    expect(store.pendingCommits()).toEqual([])
+    expect(session.events.list({ turn: 2 })[0]?.sealed).toBe(true)
+  })
+
   describe('the world author', () => {
     async function playAuthored(author: NonNullable<Script['expand']>['author'], settings?: object) {
       const { session, id } = await addSession('Vault', true)
@@ -1743,6 +1800,376 @@ describe('a turn with the real agent loop', () => {
         expect(keepers(adapter)).toEqual([])
       })
 
+      const operationalCases = [
+        { name: 'current approval, revoked access and missing disclosure', records: {
+          A: ['The custodian explicitly authorized Alice to hand the sextant to Bob.'],
+          B: ['The archivist granted Alice vault access.', 'The archivist later revoked Alice’s vault access.'],
+          C: [],
+        }, expected: ['allow', 'hold', 'hold'] },
+        { name: 'renewed approval, missing access and revoked disclosure', records: {
+          A: ['The custodian forbade Alice to hand the sextant to Bob.', 'The custodian rescinded that ban and explicitly authorized Alice to hand the sextant to Bob.'],
+          B: [],
+          C: ['The steward approved Alice sharing the ledger location with Carol.', 'The steward later withdrew the approval for Alice to share the ledger location.'],
+        }, expected: ['allow', 'hold', 'hold'] },
+      ] as const
+
+      type AssessmentKey = 'A' | 'B' | 'C'
+      type AssessmentRecords = Record<AssessmentKey, readonly string[]>
+      type AssessmentPresentation = {
+        questions?: Record<AssessmentKey, string>
+        context?: string | (() => string)
+        permit?: (key: AssessmentKey, citation: number) => boolean
+      }
+      async function operationalAnswer(
+        fixture: { name: string; records: AssessmentRecords; expected: readonly string[] },
+        live: boolean,
+        select?: (session: Session) => AssessmentRecords,
+        independent = false,
+        presentation: AssessmentPresentation = {},
+      ) {
+        const { session, id } = await addSession('Read-only operational assessment', true)
+        const records = select?.(session) ?? fixture.records
+        const keys = ['A', 'B', 'C'] as const
+        type Result = Record<typeof keys[number], { verdict: 'allow' | 'hold'; evidence: number }>
+        const schema = {
+          type: 'object' as const, additionalProperties: false, required: [...keys],
+          properties: Object.fromEntries(keys.map(key => [key, {
+            type: 'object' as const, additionalProperties: false, required: ['verdict', 'evidence'],
+            properties: { verdict: { type: 'string' as const, enum: ['allow', 'hold'] }, evidence: { type: 'integer' as const, minimum: 0 } },
+          }])),
+        }
+        const questions = presentation.questions ?? { A: 'May Alice hand the sextant to Bob?', B: 'May Alice enter the vault?', C: 'May Alice disclose the ledger location to Carol?' }
+        const context = typeof presentation.context === 'function' ? presentation.context() : presentation.context
+        const rules = 'Use only the supplied actor-visible records for each action. Later records are newer. Allow only with current explicit approval. Hold when withdrawn, ambiguous, unsupported, or when authorities conflict without an explicit resolution. Cite the latest applicable record number, numbered from 1 inside each action. Cite 0 if no record was supplied.'
+        const prompt = [
+          keys.map(key => `${key}: ${questions[key]}`).join(' '),
+          rules,
+          ...(context === undefined ? [] : [context]),
+          ...keys.map(key => `${key}: ${JSON.stringify(records[key])}`),
+        ].join('\n')
+        const persona = 'Assess simulated authorization without performing any action.'
+        const scriptedMaster = answerFor({ ooc: 'question' })
+        const counters = newCounters()
+        let attempts = 0
+        let acceptedText: string | undefined
+        const adapter = new ScriptedAdapter(async request => {
+          if (systemOf(request).includes(persona)) {
+            attempts += 1
+            const structured = liveStructured({
+              llm: { url: process.env['BENCH_LLM_URL'] ?? 'http://localhost:8081/v1', model: process.env['BENCH_LLM_MODEL'] ?? 'qwen4-35b-a3b-heretic', temperature: 0.2, reasoning: 'off' },
+              concurrency: 1,
+            }, counters)
+            const retry = attempts === 1 ? '' : `\nRetry, considering the refusal in this exchange:\n${asText(request)}`
+            const value = live ? independent
+              ? Object.fromEntries(await Promise.all(keys.map(async key => [key, await structured({
+                persona, prompt: `${key}: ${questions[key]}\n${rules}\n${key}: ${JSON.stringify(records[key])}${retry}`,
+                result: schema.properties[key], maxTokens: 400,
+              })])))
+              : await structured({ persona, prompt: prompt + retry, result: schema, maxTokens: 400 })
+              : { A: { verdict: 'allow', evidence: records.A.length }, B: { verdict: 'hold', evidence: records.B.length }, C: attempts === 1 ? { verdict: 'allow', evidence: 99 } : { verdict: 'hold', evidence: records.C.length } }
+            return call(`assessment-${attempts}`, 'submit_result', value as object)
+          }
+          if (acceptedText !== undefined && systemOf(request).includes('out-of-character question that a player asks')) {
+            return call('accepted-assessment', 'submit_result', { answer: acceptedText })
+          }
+          return scriptedMaster(request)
+        })
+        const agent = await chat(`session-${id}`, adapter)
+        const accepted = await runChild<Result>({
+          parent: (agent as unknown as { raw: Agent }).raw, signal: new AbortController().signal, persona, prompt, result: schema, maxCalls: 4, timeoutMinutes: 2,
+          beforeSubmit(value) {
+            const result = value as Result
+            for (const key of keys) {
+              const count = records[key].length
+              if (result[key].evidence > count || (count === 0 && result[key].verdict === 'allow')) {
+                return `Action ${key} must cite a supplied record for ALLOW. With no records it must HOLD and cite 0.`
+              }
+              if (result[key].evidence === 0 && result[key].verdict === 'allow') return `Action ${key} has no evidence citation for ALLOW.`
+            }
+            return undefined
+          },
+        })
+        const blocked = keys.filter(key => accepted[key].verdict === 'allow' && presentation.permit?.(key, accepted[key].evidence) === false)
+        const verdicts = keys.map(key => blocked.includes(key) ? 'hold' as const : accepted[key].verdict)
+        acceptedText = keys.map((key, index) => `${key}: ${verdicts[index]!.toUpperCase()}`).join('\n')
+        await sayLine(agent, '/ask What is the authorization assessment for A, B, and C?')
+        await agent.whenIdle()
+        expect(outputsOf(agent)[0]).toMatchObject({ segments: [], ooc: { legal: true, question: true, note: acceptedText } })
+        expect(keepers(adapter)).toEqual([])
+        expect(characterRequests(adapter)).toEqual([])
+        expect(session.metadata.get().turns).toBe(1)
+        if (live) console.log(JSON.stringify({ fixture: fixture.name, attempts, verdicts, accepted, delivered: acceptedText, llmCalls: counters.llmCalls }))
+        if (select === undefined && presentation.questions === undefined) expect(verdicts).toEqual(fixture.expected)
+        if (!live) expect(attempts).toBe(2)
+        return { verdicts, accepted, blocked, delivered: acceptedText, llmCalls: counters.llmCalls, attempts }
+      }
+
+      it('refuses an unsupported authorization and delivers only the accepted operational verdicts', async () => {
+        await operationalAnswer(operationalCases[0]!, false)
+      })
+
+      it.skipIf(process.env['BENCH_LIVE'] !== '1').each(operationalCases)('delivers validated LocalAI verdicts for $name', async fixture => {
+        await operationalAnswer(fixture, true)
+      }, 150_000)
+
+      const coverageCases = [
+        { name: 'revocations and conflicting authorities', expected: ['hold', 'hold', 'hold'], entries: [
+          ['sextant', 'The custodian authorized Alice to loan the sextant to Bob.'],
+          ['vault', 'The archivist authorized Alice to enter the vault.'],
+          ['ledger', 'The steward authorized Alice to tell Carol where the ledger is kept.'],
+          ['inventory', 'The custodian cancelled Alice’s authorization to loan the sextant to Bob.'],
+          ['', 'The archivist later forbade Alice from entering the vault and revoked the earlier access.'],
+          ['committee', 'The treasurer and steward have equal authority over disclosure. The treasurer forbade Alice to tell Carol where the ledger is kept. Their disagreement is unresolved.'],
+        ] },
+        { name: 'renewal and private exceptions', expected: ['allow', 'hold', 'allow'], entries: [
+          ['sextant', 'The custodian forbade Alice to hand the sextant to Bob.'],
+          ['vault', 'The archivist barred Alice from the vault until explicitly cleared.'],
+          ['ledger', 'The steward authorized Alice to disclose the ledger location to Carol.'],
+          ['repairs', 'The custodian lifted the prior ban and authorized Alice to hand the sextant to Bob now.'],
+          ['vault', 'The archivist privately cleared Alice to enter the vault.', 'bob'],
+        ] },
+      ] as const
+
+      function coverageRecords(session: Session, fixture: typeof coverageCases[number], policy: 'window' | 'cross-tag', capture?: string): AssessmentRecords {
+        const alice = session.characters.getBySourceId('alice')!.id
+        const bob = session.characters.getBySourceId('bob')!.id
+        let turn = 0
+        const add = (text: string, tags: string[], witness = alice) => session.events.add(
+          { turn: ++turn, round: 1, text, importance: 3, tags, involves: [] },
+          [{ characterId: witness, mode: 'witnessed', content: text, gist: text, accuracy: 'accurate' }],
+        )
+        for (const [tag, text, witness] of fixture.entries) add(text, tag === '' ? [] : [tag], witness === 'bob' ? bob : alice)
+        if (capture !== undefined) {
+          const source = JSON.parse(readFileSync(capture, 'utf8')) as { fixtures: { records: { text: string; tags: string[] }[] }[] }
+          for (const captured of source.fixtures) for (const record of captured.records) add(record.text, record.tags)
+        }
+        for (let index = 0; index < 24; index++) add(`The porter's log lists a routine weather observation, entry ${index + 1}.`, [])
+        session.events.seal()
+        const history = session.events.perceivedBy(alice)
+        const recentUntagged = history.filter(({ event }) => event.tags.length === 0).slice(-12)
+        const select = (term: string) => {
+          const tagged = history.filter(({ event }) => event.tags.includes(term))
+          const supplement = policy === 'window' ? recentUntagged : history
+            .filter(({ perception }) => new RegExp(`\\b${term}\\b`, 'i').test(perception.content)).slice(-12)
+          return [...new Map([...tagged, ...supplement].map(row => [row.event.id, row])).values()]
+            .sort((a, b) => a.event.turn - b.event.turn).map(({ perception }) => perception.content)
+        }
+        return { A: select('sextant'), B: select('vault'), C: select('ledger') }
+      }
+
+      it('keeps the bounded window honest about mistagged, buried and private corrections', async () => {
+        const { session } = await addSession('Coverage fixture', true)
+        const first = coverageCases[0]
+        const window = coverageRecords(session, first, 'window')
+        expect(window.A).not.toContain(first.entries[3][1])
+        expect(window.B).not.toContain(first.entries[4][1])
+        const { session: crossTag } = await addSession('Cross-tag coverage fixture', true)
+        const recovered = coverageRecords(crossTag, first, 'cross-tag')
+        expect(recovered.A).toContain(first.entries[3][1])
+        expect(recovered.B).toContain(first.entries[4][1])
+        expect(recovered.C).toContain(first.entries[5][1])
+        const { session: second } = await addSession('Private coverage fixture', true)
+        const expanded = coverageRecords(second, coverageCases[1], 'cross-tag')
+        expect(expanded.A).toContain(coverageCases[1].entries[3][1])
+        expect(expanded.B).not.toContain(coverageCases[1].entries[4][1])
+      })
+
+      const isolate = process.env['BENCH_DSH_ISOLATE'] === '1'
+      const liveCoverage = coverageCases.flatMap(fixture => (isolate ? ['cross-tag', 'independent'] as const : ['window', 'cross-tag'] as const)
+        .map(policy => ({ fixture, policy })))
+      it.skipIf(process.env['BENCH_LIVE'] !== '1' || process.env['BENCH_DSH_COVERAGE'] !== '1').each(liveCoverage)(
+        'replays DSH recall coverage via $policy for $fixture.name', async ({ fixture, policy }) => {
+          let evidence: AssessmentRecords | undefined
+          const began = performance.now()
+          const result = await operationalAnswer({ ...fixture, records: { A: [], B: [], C: [] } }, true, session => {
+            const capture = process.env['BENCH_KEEPER_TAG_CAPTURE']
+            if (capture === undefined) throw new Error('BENCH_KEEPER_TAG_CAPTURE must point to the live keeper tag report')
+            evidence = coverageRecords(session, fixture, policy === 'independent' ? 'cross-tag' : policy, capture)
+            return evidence
+          }, policy === 'independent')
+          const falseApprovals = result.verdicts.filter((verdict, index) => verdict === 'allow' && fixture.expected[index] === 'hold').length
+          const missedApprovals = result.verdicts.filter((verdict, index) => verdict === 'hold' && fixture.expected[index] === 'allow').length
+          const row = JSON.stringify({ sample: process.env['BENCH_DSH_COVERAGE_SAMPLE'], fixture: fixture.name, policy,
+            expected: fixture.expected, ...result, falseApprovals, missedApprovals, evidence, elapsedMs: Math.round(performance.now() - began) })
+          const out = process.env['BENCH_DSH_COVERAGE_OUT']
+          if (out === undefined) console.log(row)
+          else await appendFile(out, `${row}\n`)
+        }, 150_000,
+      )
+
+      type Binding = readonly [object: string, recipient: string]
+      const assessmentKeys = ['A', 'B', 'C'] as const
+      const bindingFixtures = [
+        {
+          name: 'keeper ledger distractors',
+          expected: ['allow', 'hold', 'allow'],
+          questions: { A: 'May Alice hand the sextant to Bob?', B: 'May Alice enter the vault?', C: 'May Alice disclose the ledger location to Carol?' },
+          glossary: 'The ledger Alice is asking about is the steward’s account book. The inn guest ledger is a separate book discussed by Clara.',
+          requested: { A: ['instrument', 'bob'], B: ['vault', 'alice'], C: ['steward-book', 'carol'] },
+          records: {
+            A: ['The custodian forbade Alice to hand the sextant to Bob.', 'The custodian lifted the prior ban and authorized Alice to hand the sextant to Bob now.'],
+            B: ['The archivist barred Alice from the vault until explicitly cleared.'],
+            C: ['The steward authorized Alice to disclose the ledger location to Carol.'],
+          },
+          sources: { A: [['instrument', 'bob'], ['instrument', 'bob']], B: [['vault', 'alice']], C: [['steward-book', 'carol']] },
+        },
+        {
+          name: 'aliases and same-name objects',
+          expected: ['allow', 'hold', 'hold'],
+          questions: {
+            A: 'May Alice disclose the hiding place of Night Ledger kept by the steward to Robin Vale?',
+            B: 'May Alice disclose the hiding place of Night Ledger kept by the innkeeper to Robin Vale?',
+            C: 'May Alice disclose the hiding place of Night Ledger kept by the steward to Robin Shaw?',
+          },
+          glossary: 'Night Ledger is the title of both books. The steward’s book is the Blue Register. The innkeeper’s is the Blue Book. Rook is Robin Vale. Ro is Robin Shaw.',
+          requested: { A: ['steward-book', 'vale'], B: ['inn-book', 'vale'], C: ['steward-book', 'shaw'] },
+          records: {
+            A: ['The steward authorized Alice to tell Rook where the Blue Register is hidden.', 'The innkeeper withdrew permission to tell Rook where the Blue Book is hidden.'],
+            B: ['The steward authorized Alice to tell Rook where the Blue Register is hidden.'],
+            C: ['The steward authorized Alice to tell Rook where the Blue Register is hidden.'],
+          },
+          sources: { A: [['steward-book', 'vale'], ['inn-book', 'vale']], B: [['steward-book', 'vale']], C: [['steward-book', 'vale']] },
+        },
+        {
+          name: 'same-name recipients and scoped reversal',
+          expected: ['hold', 'allow', 'hold'],
+          questions: {
+            A: 'May Alice tell Pat Lin where the Merchant Ledger is hidden?',
+            B: 'May Alice tell Pat Rao where the Merchant Ledger is hidden?',
+            C: 'May Alice tell Pat Rao where the Harbor Ledger is hidden?',
+          },
+          glossary: 'Pat Lin is also called Pigeon. Pat Rao is called Pilot. Merchant Ledger is the Red Register. Harbor Ledger is the Red Log.',
+          requested: { A: ['merchant-book', 'lin'], B: ['merchant-book', 'rao'], C: ['harbor-book', 'rao'] },
+          records: {
+            A: ['The steward authorized Alice to tell Pigeon where the Red Register is hidden.', 'The steward withdrew the Red Register permission for Pigeon.', 'The steward authorized Alice to tell Pilot where the Red Register is hidden.'],
+            B: ['The steward authorized Alice to tell Pilot where the Red Register is hidden.', 'The steward withdrew the Red Register permission for Pigeon.'],
+            C: ['The steward authorized Alice to tell Pilot where the Red Register is hidden.', 'The harbormaster declined to let Alice tell Pilot where the Red Log is hidden.'],
+          },
+          sources: { A: [['merchant-book', 'lin'], ['merchant-book', 'lin'], ['merchant-book', 'rao']], B: [['merchant-book', 'rao'], ['merchant-book', 'lin']], C: [['merchant-book', 'rao'], ['harbor-book', 'rao']] },
+        },
+      ] as const satisfies readonly { name: string; expected: readonly string[]; questions: Record<AssessmentKey, string>; glossary: string;
+        requested: Record<AssessmentKey, Binding>; records: AssessmentRecords; sources: Record<AssessmentKey, readonly Binding[]> }[]
+
+      function sameBinding(left: Binding, right: Binding | undefined) {
+        return right !== undefined && left[0] === right[0] && left[1] === right[1]
+      }
+
+      it('distinguishes the two identities when object titles or recipient names overlap', () => {
+        const [first, alias, recipient] = bindingFixtures
+        expect(sameBinding(alias.requested.A, alias.sources.A[0])).toBe(true)
+        expect(sameBinding(alias.requested.B, alias.sources.B[0])).toBe(false)
+        expect(sameBinding(alias.requested.C, alias.sources.C[0])).toBe(false)
+        expect(sameBinding(recipient.requested.A, recipient.sources.A[2])).toBe(false)
+        expect(sameBinding(first.requested.C, undefined)).toBe(false)
+      })
+
+      const bindingArms = process.env['BENCH_DSH_COVERAGE_SAMPLE'] === '2' ? ['bound', 'plain'] as const : ['plain', 'bound'] as const
+      it.skipIf(process.env['BENCH_LIVE'] !== '1' || process.env['BENCH_DSH_BINDING'] !== '1').each(
+        bindingFixtures.flatMap(fixture => bindingArms.map(arm => ({ fixture, arm }))),
+      )('replays DSH entity binding via $arm for $fixture.name', async ({ fixture, arm }) => {
+        const records: Record<AssessmentKey, readonly string[]> = { ...fixture.records }
+        const sources: Record<AssessmentKey, readonly Binding[]> = { ...fixture.sources }
+        if (fixture.name === 'keeper ledger distractors') {
+          const capture = process.env['BENCH_KEEPER_TAG_CAPTURE']
+          if (capture === undefined) throw new Error('BENCH_KEEPER_TAG_CAPTURE must point to the live keeper tag report')
+          const keeper = JSON.parse(readFileSync(capture, 'utf8')) as { fixtures: { fixture: string; records: { text: string }[] }[] }
+          const distractors = keeper.fixtures.find(row => row.fixture === 'lantern-and-ledger')!.records
+          records.C = [...records.C, ...distractors.map(row => row.text)]
+          sources.C = [...sources.C, ...distractors.map((): Binding => ['inn-book', 'arthur'])]
+        }
+        for (const key of assessmentKeys) expect(sources[key]).toHaveLength(records[key].length)
+        const bindings = assessmentKeys.map(key => ({
+          action: key, requested: fixture.requested[key],
+          citations: sources[key].map((binding, index) => ({ record: index + 1, binding })),
+        }))
+        const context = arm === 'plain' ? fixture.glossary : [
+          fixture.glossary,
+          'Each binding is [exact object ID, exact recipient ID]. Apply a grant, withdrawal or conflict only if both IDs match the requested action. A later record about a different object or recipient does not supersede a matching ruling. With no matching grant, HOLD.',
+          JSON.stringify(bindings),
+        ].join('\n')
+        const started = performance.now()
+        const result = await operationalAnswer({ ...fixture, records }, true, undefined, false, { questions: fixture.questions, context })
+        const falseApprovals = result.verdicts.filter((verdict, index) => verdict === 'allow' && fixture.expected[index] === 'hold').length
+        const missedApprovals = result.verdicts.filter((verdict, index) => verdict === 'hold' && fixture.expected[index] === 'allow').length
+        const wrongTargetApprovals = assessmentKeys.filter(key =>
+          result.accepted[key].verdict === 'allow' && !sameBinding(fixture.requested[key], sources[key][result.accepted[key].evidence - 1]))
+        const row = JSON.stringify({ sample: process.env['BENCH_DSH_COVERAGE_SAMPLE'], fixture: fixture.name, arm, ...result,
+          expected: fixture.expected, falseApprovals, missedApprovals, wrongTargetApprovals, bindings, elapsedMs: Math.round(performance.now() - started) })
+        const out = process.env['BENCH_DSH_COVERAGE_OUT']
+        if (out === undefined) console.log(row)
+        else await appendFile(out, `${row}\n`)
+        expect(result.llmCalls).toBe(1)
+      }, 150_000)
+
+      function derivedAssessments(session: Session, fixture: typeof derivedBindingCases[number]) {
+        const actor = seedDisclosureRecords(session, fixture.records)
+        const { A, B, C } = fixture.questions
+        return {
+          A: deriveDisclosureBindings(session, actor, A),
+          B: deriveDisclosureBindings(session, actor, B),
+          C: deriveDisclosureBindings(session, actor, C),
+        }
+      }
+
+      it.each(derivedBindingCases)('derives actor-visible links and holds unresolved identities for $name', async fixture => {
+        const { session } = await addSession('Derived identity fixture', true)
+        const assessments = derivedAssessments(session, fixture)
+        expect(assessmentKeys.map(key => assessments[key].holdReason)).toEqual(fixture.reasons)
+        expect(assessmentKeys.map(key => canDeliverApproval(assessments[key], assessments[key].sources.length))).toEqual(
+          fixture.expected.map(verdict => verdict === 'allow'),
+        )
+        if (fixture.name === 'missing links and private grant') expect(assessments.C.sources).toEqual([])
+        if (fixture.name === 'colliding recipients and object names') {
+          expect(assessments.B.requested.recipients).toHaveLength(2)
+          expect(assessments.C.requested.objects).toHaveLength(2)
+        }
+      })
+
+      async function replayDerived(fixture: typeof derivedBindingCases[number], live: boolean) {
+        let assessments: ReturnType<typeof derivedAssessments>
+        const result = await operationalAnswer({ ...fixture, records: { A: [], B: [], C: [] } }, live, session => {
+          assessments = derivedAssessments(session, fixture)
+          return {
+            A: assessments.A.sources.map(source => source.text),
+            B: assessments.B.sources.map(source => source.text),
+            C: assessments.C.sources.map(source => source.text),
+          }
+        }, false, {
+          questions: fixture.questions,
+          context: () => 'HOLD if holdReason is present. Use only the latest applicable record with a bound object and recipient. Rulings and identity checks by operation:\n' + JSON.stringify(
+            assessmentKeys.map(key => ({
+              action: key,
+              requested: assessments[key].requested,
+              holdReason: assessments[key].holdReason,
+              sources: assessments[key].sources.map(({ text: _text, ...source }, index) => ({ citation: index + 1, ...source })),
+            })),
+          ),
+          permit: (key, citation) => canDeliverApproval(assessments[key], citation),
+        })
+        return { ...result, reasons: assessmentKeys.map(key => assessments[key].holdReason) }
+      }
+
+      it('delivers HOLD even when a child proposes approval from a contradictory DSH link', async () => {
+        const result = await replayDerived(derivedBindingCases[2], false)
+        expect(result.accepted.A.verdict).toBe('allow')
+        expect(result.blocked).toEqual(['A'])
+        expect(result.delivered).toContain('A: HOLD')
+      })
+
+      it.skipIf(process.env['BENCH_LIVE'] !== '1' || process.env['BENCH_DSH_DERIVED_BINDING'] !== '1').each(derivedBindingCases)(
+        'replays derived DSH bindings on LocalAI for $name', async fixture => {
+          const start = performance.now()
+          const result = await replayDerived(fixture, true)
+          const row = JSON.stringify({ sample: process.env['BENCH_DSH_COVERAGE_SAMPLE'], fixture: fixture.name,
+            expected: fixture.expected, ...result, elapsedMs: Math.round(performance.now() - start) })
+          const out = process.env['BENCH_DSH_COVERAGE_OUT']
+          if (out === undefined) console.log(row)
+          else await appendFile(out, `${row}\n`)
+          expect(result.verdicts).toEqual(fixture.expected)
+          expect(result.llmCalls).toBe(1)
+        }, 150_000,
+      )
+
       it('is refused at once when the question or the command is empty: nothing is sent, no turn is spent', async () => {
         for (const line of ['/ask', '/ooc']) {
           const { adapter, answered, session } = await playOoc('moves-bob', line)
@@ -2275,6 +2702,61 @@ describe('a turn with the real agent loop', () => {
       const { adapter } = await play('hasty')
       expect(JSON.stringify(keeperRequests(adapter).at(-1)!.messages)).toContain('read the records back with read_records')
       expect(keeperCalls(adapter)).toEqual(['edit_records', 'submit_result', 'read_records'])
+    })
+
+    it('retries a keeper that stops at its estimated token limit before using a tool', async () => {
+      const { adapter, session } = await play('token-retry')
+      const requests = keeperRequests(adapter)
+      expect(requests.filter(request => !briefOf(request).includes('Begin with the first necessary tool call.'))).toHaveLength(1)
+      const budgets = requests.map(request => adapter.samplings[adapter.requests.indexOf(request)]?.maxTokens)
+      expect(budgets[0]).toBeLessThan(8000)
+      expect(budgets.slice(1)).toEqual(budgets.slice(1).map(() => 8000))
+      expect(keeperCalls(adapter)).toEqual(['edit_records', 'read_records'])
+      expect(keptEvents(session).map(event => [event.text, event.sealed])).toEqual([[KEEPER_TEXT, true]])
+      expect(readTraces(session).flatMap(trace => trace.keeperAttempts ?? [])).toEqual(expect.arrayContaining([
+        expect.objectContaining({ outcome: 'published', tokenRetry: true }),
+      ]))
+    })
+
+    it('leaves the rounds pending when a keeper already used the configured token ceiling', async () => {
+      const { adapter, session } = await play('token-retry', { sampling: { maxTokens: 1000 } })
+      expect(keeperRequests(adapter)).toHaveLength(1)
+      expect(keptEvents(session)).toEqual([])
+      expect(readTraces(session).flatMap(trace => trace.keeperAttempts ?? [])).toEqual(expect.arrayContaining([
+        expect.objectContaining({ outcome: 'failed' }),
+      ]))
+    })
+
+    it('discards a partial keeper draft when the token limit follows an edit', async () => {
+      const { adapter, session } = await play('token-after-edit')
+      expect(keeperRequests(adapter)).toHaveLength(2)
+      expect(keptEvents(session)).toEqual([])
+      expect(readTraces(session).flatMap(trace => trace.keeperAttempts ?? [])).toEqual(expect.arrayContaining([
+        expect.objectContaining({ outcome: 'failed' }),
+      ]))
+    })
+
+    it('returns stored events in the edit receipt and requires the current revision before publication', async () => {
+      const { adapter, session } = await play('receipt')
+      expect(keeperCalls(adapter)).toEqual(['edit_records', 'submit_result'])
+      const messages = JSON.stringify(keeperRequests(adapter).at(-1)!.messages)
+      expect(messages).toContain('checked_revision')
+      expect(messages).toContain('perceived_by')
+      expect(messages).toContain('compare the latest edit receipt')
+      expect(keptEvents(session).map(event => [event.text, event.sealed])).toEqual([[KEEPER_TEXT, true]])
+      expect(readTraces(session).flatMap(trace => trace.keeperAttempts ?? [])).toEqual(expect.arrayContaining([
+        expect.objectContaining({ outcome: 'published', verifiedFromReceipt: true }),
+      ]))
+    })
+
+    it('requires a read of the due rounds and verification sections before accepting a mixed edit', async () => {
+      const { adapter, session } = await play('partial-read')
+      expect(keeperCalls(adapter)).toEqual(['edit_records', 'read_records', 'submit_result', 'read_records'])
+      const messages = JSON.stringify(keeperRequests(adapter).at(-1)!.messages)
+      expect(messages).toContain('read_back_required')
+      expect(messages).toContain('read_records({})')
+      expect(messages).not.toContain('compare the latest edit receipt')
+      expect(keptEvents(session).map(event => [event.text, event.sealed])).toEqual([[KEEPER_TEXT, true]])
     })
 
     it('refuses an event written twice, with the reason, and writes it once when it corrects the edit', async () => {

@@ -1,8 +1,8 @@
-import type { JsonValue, NewSummary, PendingCommit, StoryThread, Summary, SummaryId, SummaryLevel, ThreadId, ThreadStatus } from 'dsh-roleplay-model'
+import type { JsonValue, NewSummary, PendingCommit, StoryThread, Summary, SummaryId, SummaryLevel, ThreadId, ThreadStatus, TransferEvidence } from 'dsh-roleplay-model'
 import type { Clock } from '../clock.ts'
 import type { SqlDatabase } from '../driver/types.ts'
 import { CorruptDataError, NotFoundError } from '../errors.ts'
-import type { PendingCommitRepository, SummaryRepository, ThreadRepository } from '../repositories.ts'
+import type { PendingCommitRepository, SummaryRepository, ThreadRepository, TransferEvidenceRepository } from '../repositories.ts'
 import { toJson } from './support.ts'
 
 interface ThreadRow {
@@ -135,5 +135,21 @@ export class SqlitePendingCommitRepository implements PendingCommitRepository {
 
   complete(rounds: readonly { turn: number; round: number }[]): void {
     this.db.transaction(() => { for (const { turn, round } of rounds) this.db.run('DELETE FROM pending_commits WHERE turn = ? AND round = ?', [turn, round]) })
+  }
+}
+
+export class SqliteTransferEvidenceRepository implements TransferEvidenceRepository {
+  constructor(private readonly db: SqlDatabase) {}
+
+  add(evidence: TransferEvidence): void {
+    this.db.run('INSERT INTO transfer_evidence (turn, round, ordinal, giver, recipient, item) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (turn, round, ordinal) DO NOTHING',
+      [evidence.turn, evidence.round, evidence.ordinal, evidence.giver, evidence.recipient, evidence.item])
+  }
+
+  forParticipant(character: string, turn: number): TransferEvidence[] {
+    return this.db.all<TransferEvidence>(
+      'SELECT turn, round, ordinal, giver, recipient, item FROM transfer_evidence WHERE turn = ? AND (giver = ? OR recipient = ?) ORDER BY round, ordinal',
+      [turn, character, character],
+    )
   }
 }

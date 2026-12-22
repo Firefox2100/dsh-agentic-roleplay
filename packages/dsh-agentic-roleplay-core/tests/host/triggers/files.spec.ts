@@ -80,4 +80,15 @@ describe('changing some fields of a trigger', () => {
     await expect(update('missing', { name: 'x' })).rejects.toThrow('the keys are: knock, smoke')
     expect((await stored())[0]).toMatchObject({ repeat: true })
   })
+
+  it('keeps both changes when two start together', async () => {
+    await write('knock', knock)
+    await write('smoke', { ...knock, name: 'Smoke', when: { type: 'event', tag: 'x' } })
+    const parts = await loadWorldParts(directory)
+    await Promise.all([
+      updateTrigger(directory, parts, 'knock', { repeat: true }),
+      updateTrigger(directory, parts, 'smoke', { name: 'Smoke, too' }),
+    ])
+    expect(await stored()).toMatchObject([{ key: 'knock', repeat: true }, { key: 'smoke', name: 'Smoke, too' }])
+  })
 })

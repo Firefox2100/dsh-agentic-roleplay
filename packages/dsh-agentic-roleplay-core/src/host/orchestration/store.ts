@@ -355,6 +355,18 @@ function storeOf(session: Session, folder: string, problem: (message: string) =>
     completeCommits: (rounds) => {
       session.transaction(() => {
         const keys = new Set(rounds.map(({ turn, round }) => `${turn}.${round}`))
+        for (const pending of session.pendingCommits.list()) {
+          if (!keys.has(`${pending.turn}.${pending.round}`)) continue
+          const round = pending.payload as unknown as RoundRecord
+          let ordinal = 0
+          for (const entry of round.entries) {
+            for (const effect of entry.items ?? []) {
+              if (effect.action !== 'give' || effect.gift === undefined) continue
+              session.transferEvidence.add({ turn: pending.turn, round: pending.round, ordinal: ++ordinal,
+                giver: entry.character, recipient: effect.gift.recipient, item: effect.gift.item })
+            }
+          }
+        }
         session.events.seal(session.events.list().filter(event => !event.sealed && keys.has(`${event.turn}.${event.round}`)).map(event => event.id))
         session.pendingCommits.complete(rounds)
       })

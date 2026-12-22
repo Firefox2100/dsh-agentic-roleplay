@@ -73,3 +73,15 @@ pnpm test:coverage
 不要根据未标注的世界集合去调阈值：先在这里加一个用例。
 
 状态转移评测比较泛化的变化问题和给定候选值的转移问题。配置 `BENCH_LLM_URL` 和 `BENCH_DECISION_URL`，用 `BENCH_LIVE=1` 运行 `tests/benchmark/state-transitions.spec.ts`。用 `BENCH_TRANSITION_SET=holdout` 与 `BENCH_TRANSITION_HYBRID=1` 在保留用例上检查独立的是／否阈值，并实际调用回退模型。用 `BENCH_TRANSITION_SET=transfers` 比较逐键路由与成组收付款，在内存会话中核对双方余额。交易的关联键与候选值由测试用例提供；漏改、误改和只更新一方分别计数。
+
+### 证据充分性
+
+脚本化的交接回放请运行 `tests/benchmark/evidence-sufficiency.spec.ts`。直接对模型运行时设置 `BENCH_LIVE=1` 和 `BENCH_LLM_URL`。用 `BENCH_EVIDENCE_FORMAT=tool` 比较工具调用与默认的结构化回复，用 `BENCH_REPEAT` 做重复试验；两种格式共用同一个 `BENCH_EVIDENCE_MAX_TOKENS` 上限，默认 1,000。`decision` 格式用 `BENCH_DECISION_URL` 和 `BENCH_DECISION_MODEL` 做目标性读取的二元决策；由于这个二元端点不返回引用，要比较它的行动得分和状态得分。`eval/results/evidence-<label>.json` 里的报告记录可用证据、读取、提出的行动、最终物品清单、冲突、报告给出的令牌数，以及每个用例的耗时。
+
+浏览器交付：在一个开启了本地 DevTools 端口的 Chromium 中打开一份一次性的存档，然后运行 `node eval/browser-delivery.mjs <port> eval/results/browser-delivery.json "<first turn>" "<next turn>"`。浏览器脚本通过普通的输入框提交，并在给渲染一次机会之后，记录可见的预览节点与最终对话节点的时间；两个回合之间它会输入下一段草稿，并测量普通的发送按钮何时可用。再把结果与宿主回合追踪里的后台收尾时间和请求就绪时间对照。
+
+设置 `BENCH_EVIDENCE_SET=challenge` 会运行目标性读取的交接用例，其中包含传闻、无效的授权人或接收人、条件、同一回合内的矛盾以及续期。先比较行动得分和状态得分：正确的搁置与不被支持的引用是两种不同的结果。对于准入追踪，`preparation.backgroundSettledMs` 给出每一类被等待的后台任务各自完成时的耗时；这些数值共享同一个起点，并且可能相互重叠。
+
+运行 `tests/benchmark/keeper-receipt.spec.ts`，比较用单独一次读取或一份紧凑回执来验证分阶段事件的两种做法。设置 `BENCH_LIVE=1` 时，成对配比的 LocalAI 组会测试一条有效事件、一条细节有误的事件和一个多余的证人。编辑内容由 fixture 提供，并按实际发布的情况给验证器打分；一般性的记录员撰写另有测试覆盖。
+
+在隔离的 DSH 实例上运行 `node eval/keeper-live.mjs <DSH startup log> eval/results/keeper-live.json`，测量在线采用情况。该脚本会新建两份合成存档，并让记录在第一个已玩回合之后到期。每一行报告旁白交付、发布、令牌重试和回执使用，以及已封存事件与玩家所在的位置。

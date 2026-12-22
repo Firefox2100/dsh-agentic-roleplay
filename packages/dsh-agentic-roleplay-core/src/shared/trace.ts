@@ -102,6 +102,8 @@ export interface TurnTrace {
     stageMs?: number
     claimsMs?: number
     keeperMs?: number
+    tokenRetry?: boolean
+    verifiedFromReceipt?: boolean
     outcome: 'published' | 'failed' | 'cancelled'
   }[]
   /** Work completed by the variable tracker after this turn. */
@@ -120,6 +122,8 @@ export interface TurnTrace {
     residencyMs: number
     backgroundMs: number
     backgroundJobs?: string[]
+    /** Elapsed from admission wait start to last settlement of each job kind. Intervals can overlap. */
+    backgroundSettledMs?: Record<string, number>
     syncMs: number
     timelineMs: number
     recallWaitMs: number

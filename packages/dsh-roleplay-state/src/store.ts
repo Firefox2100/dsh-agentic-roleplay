@@ -12,7 +12,7 @@ import type { OpenOptions, SqlDatabase, SqlDriver } from './driver/types.ts'
 import { ConflictError, CorruptDataError, NotFoundError, SchemaError } from './errors.ts'
 import type {
   ClockRepository, VariableRepository, EngagementRepository, TriggerRepository, DiceRepository, RoutineRepository, CharacterRepository, CharacterStateRepository, EventRepository, IntentRepository, MemoryRepository, MetadataRepository,
-  ConsolidationRepository, ItemRepository, KnowledgeRepository, LocationRepository, PendingCommitRepository, RelationshipRepository, PlacementRepository, RecallIndexRepository, SlotRepository, SummaryRepository, ThreadRepository, VectorSupport, VisualIdentityRepository,
+  ConsolidationRepository, ItemRepository, KnowledgeRepository, LocationRepository, PendingCommitRepository, RelationshipRepository, PlacementRepository, RecallIndexRepository, SlotRepository, SummaryRepository, ThreadRepository, TransferEvidenceRepository, VectorSupport, VisualIdentityRepository,
   FactionRepository, FactionStateRepository, FactionMembershipRepository, FactionRelationshipRepository, FactionIntentRepository,
   LoreRepository, ClaimRepository, ConcealmentRepository, GroupRepository,
 } from './repositories.ts'
@@ -22,7 +22,7 @@ import { readRecords, type RecordsScope, type RecordsView } from './records/read
 import { SqliteEventRepository } from './sqlite/event-repository.ts'
 import { SqliteMemoryRepository } from './sqlite/memory-repository.ts'
 import { SqliteClaimRepository, SqliteConcealmentRepository, SqliteGroupRepository } from './sqlite/claim-repositories.ts'
-import { SqlitePendingCommitRepository, SqliteSummaryRepository, SqliteThreadRepository } from './sqlite/narrative-repositories.ts'
+import { SqlitePendingCommitRepository, SqliteSummaryRepository, SqliteThreadRepository, SqliteTransferEvidenceRepository } from './sqlite/narrative-repositories.ts'
 import { SqliteRecallIndex } from './sqlite/recall-index.ts'
 import { SqliteEngagementRepository, SqliteRoutineRepository } from './sqlite/agenda-repositories.ts'
 import { SqliteTriggerRepository } from './sqlite/trigger-repository.ts'
@@ -73,6 +73,7 @@ export interface SessionStore {
   readonly groups: GroupRepository
   readonly summaries: SummaryRepository
   readonly pendingCommits: PendingCommitRepository
+  readonly transferEvidence: TransferEvidenceRepository
   readonly locations: LocationRepository
   readonly placements: PlacementRepository
   readonly relationships: RelationshipRepository
@@ -171,6 +172,7 @@ class SqliteSessionStore implements SessionStore {
   readonly groups: GroupRepository
   readonly summaries: SummaryRepository
   readonly pendingCommits: PendingCommitRepository
+  readonly transferEvidence: TransferEvidenceRepository
   readonly locations: LocationRepository
   readonly placements: PlacementRepository
   readonly relationships: RelationshipRepository
@@ -225,6 +227,7 @@ class SqliteSessionStore implements SessionStore {
     this.groups = new SqliteGroupRepository(db)
     this.summaries = new SqliteSummaryRepository(db, clock)
     this.pendingCommits = new SqlitePendingCommitRepository(db, clock)
+    this.transferEvidence = new SqliteTransferEvidenceRepository(db)
   }
 
   transaction<T>(fn: () => T): T {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InvalidEditError, applyRecordsEdit, characterKey, parseRecordsEdit, readRecords, recordsEditSchema, type RecordsEdit, type SessionStore } from '../../src/index.ts'
 import { memoryStore, newCharacter } from '../helpers.ts'
 
@@ -40,7 +40,7 @@ describe('what a belief rests on', () => {
     expect(belief!.confidence).toBe('likely')
     store.edit(edit({ turn: 3, beliefEdits: [{ id: belief!.id, confidence: 'doubtful', evidenceAgainst: [later] }] }))
     expect(store.memories.get(belief!.id)?.confidence).toBe('doubtful')
-    expect(store.memories.evidenceIndex(idOf('alice'))).toEqual({ folded: new Map([[mine, [belief!.id]], [later, [belief!.id]]]), disputed: new Set([belief!.id]) })
+    expect(store.memories.evidenceIndex(idOf('alice'))).toEqual({ folded: new Map([[mine, [belief!.id]]]), disputed: new Set([belief!.id]) })
     store.edit(edit({ beliefRetractions: [belief!.id] }))
     expect(store.memories.evidenceOf(belief!.id)).toEqual([])
   })
@@ -207,6 +207,28 @@ describe('the wire format', () => {
 })
 
 describe('reading the records back', () => {
+  it('reads only requested turns and sections, keeping event order and exact rounds', () => {
+    store.edit(edit({ events: [
+      { turn: 1, round: 1, text: 'first', importance: 2 },
+      { turn: 1, round: 2, text: 'other round', importance: 2 },
+      { turn: 3, round: 1, text: 'last', importance: 2 },
+    ] }))
+    const list = vi.spyOn(store.events, 'list')
+    const hidden = vi.spyOn(store.concealment, 'hiddenFrom')
+    try {
+      const view = readRecords(store, { only: ['events'], rounds: [
+        { turn: 3, round: 1 }, { turn: 1, round: 1 }, { turn: 1, round: 1 },
+      ] })
+      expect(view.events.map(event => event.text)).toEqual(['first', 'last'])
+      expect(view.characters).toEqual([])
+      expect(list.mock.calls).toEqual([[{ turn: 1 }], [{ turn: 3 }]])
+      expect(hidden).not.toHaveBeenCalled()
+    } finally {
+      list.mockRestore()
+      hidden.mockRestore()
+    }
+  })
+
   it('shows states, the events of the rounds asked for with who took them in, beliefs of their turns and open threads', () => {
     store.edit(edit({
       events: [{ turn: 1, round: 1, text: 'a', importance: 2, involves: ['alice'], perceivedBy: [{ character: 'alice', mode: 'witnessed' }] }, { turn: 1, round: 2, text: 'b', importance: 2 }],

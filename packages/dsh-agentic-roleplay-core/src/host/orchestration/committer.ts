@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { stageKeeper } from './keeper-stage.ts'
 import { runClaimsPass } from './claims-pass.ts'
 import { promptFor } from '../prompts/access.ts'
@@ -7,7 +8,7 @@ import { InvalidEditError, characterKey, createTools, dayPart, describeDuration,
 import { zoneOf } from '../clock/story-clock.ts'
 import { FIELD_TOKENS, tokensOf } from '../agents/budget.ts'
 import { KEEPER_MINUTES } from '../agents/limits.ts'
-import { childModel, childSampling, childTrace, runChild } from '../agents/child.ts'
+import { childModel, childSampling, childTrace, runChild, unusedChildTokenLimit, type ChildTask } from '../agents/child.ts'
 import { wrongLanguage } from '../translate/language.ts'
 import { externalGiven, presetScopeOf } from '../tools/external.ts'
 import { toolEnabled } from '../../shared/tools.ts'
@@ -69,6 +70,7 @@ export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify:
     memory.verify
       ? 'Verification is on: you cannot submit until you have read the records back after your last change.'
       : 'Verification is off: submit as soon as the records are written.',
+    ...(memory.verify ? ['For an edit limited to the events and perceptions of these rounds, request read_back in edit_records, compare the stored events with the source rounds, then include checked_revision in submit_result. For a mixed edit or when read_back_required is returned, use read_records with no filters.'] : []),
     '',
     job.rounds.length > 1 ? `${job.rounds.length} rounds are due for records: write all of them, oldest first.` : `${label(first)} is due for records.`,
     ...(job.focus === undefined || job.focus.length === 0 ? [] : ['', `The game master says this is worth keeping: ${job.focus.join('; ')}`]),
@@ -120,9 +122,41 @@ const RESULT: ObjectJsonSchema = {
   additionalProperties: false,
 }
 
+export type KeeperProgress = { edits: number; unchecked: boolean; needsFullRead: boolean; receipt?: string }
+
+export function keeperVerificationProblem(progress: KeeperProgress, revision: string | undefined): string | undefined {
+  if (!progress.unchecked || (progress.receipt !== undefined && revision === progress.receipt)) return undefined
+  const read = 'read the records back with read_records({}) and compare them with the rounds before you submit. Omit checked_revision after that read.'
+  return progress.receipt === undefined ? read : `${read} Or compare the latest edit receipt and return its exact checked_revision string.`
+}
+
+function updateKeeperReceipt(job: CommitJob, progress: KeeperProgress, edit: ReturnType<typeof parseRecordsEdit>, keys: string[], requested: boolean, result: unknown): unknown {
+  progress.edits += 1
+  progress.unchecked = true
+  delete progress.receipt
+  const rounds = job.rounds.map(({ turn, round }) => ({ turn, round }))
+  const editedEvents = edit.eventEdits ?? []
+  const eventOnly = keys.every(key => ['turn', 'events', 'event_edits'].includes(key))
+  const onlyDueEvents = eventOnly && editedEvents.every(({ id }) => {
+    const event = job.store.story.events.get(id)
+    return event !== undefined && rounds.some(round => round.turn === event.turn && round.round === event.round)
+  })
+  if (!onlyDueEvents) progress.needsFullRead = true
+  if (!requested) return result
+  if (progress.needsFullRead || ((edit.events?.length ?? 0) === 0 && editedEvents.length === 0)) {
+    return { ...result as object, read_back_required: true }
+  }
+  const view = job.store.story.records({ rounds, only: ['events'] })
+  progress.receipt = randomUUID()
+  return { ...result as object, checked_revision: progress.receipt, events: view.events }
+}
+
 /** The tools of the keeper, and what they do to the check it has to make. */
-function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; claims?: 'pass' | 'keeper' | 'off' }, progress: { edits: number; unchecked: boolean }): ToolDefinition[] {
+export function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; verify: boolean; claims?: 'pass' | 'keeper' | 'off' }, progress: KeeperProgress): ToolDefinition[] {
   const turn = Math.max(...job.rounds.map(round => round.turn))
+  const since = Math.min(...job.rounds.map(round => round.turn))
+  const rounds = job.rounds.map(({ turn, round }) => ({ turn, round }))
+  const isDue = (event: { turn: number; round: number }) => rounds.some(round => round.turn === event.turn && round.round === event.round)
   const keys = job.store.story.characters.list().map(characterKey)
   const { tools } = job.store.settings()
   const wanted = new Set(['read_records', 'edit_records', 'list_locations', 'get_location', 'list_factions', 'get_faction', 'get_item', 'get_agenda', 'list_variables', ...['search_events', 'list_threads', 'list_relationships', 'list_items'].filter(name => toolEnabled(tools, 'records', name))])
@@ -130,15 +164,34 @@ function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; c
     .filter(tool => wanted.has(tool.name))
     .map((tool): ToolDefinition => {
       if (tool.name === 'edit_records') {
+        const readBack: Partial<ToolDefinition> = memory.verify ? {
+          description: `${tool.description} For an edit containing only new events or due-round event edits, set read_back to true to see the stored events and perceptions in this call. Compare them with the source rounds before submitting the returned checked_revision. For other edits, use read_records after the edit.`,
+          parameters: { ...tool.parameters, properties: { ...(tool.parameters.properties ?? {}), read_back: { type: 'boolean', description: 'Return the due-round events as stored after an event-only edit.' } } },
+          output: {
+            schema: { type: 'object', additionalProperties: true, properties: {
+              checked_revision: { type: 'string' },
+              read_back_required: { type: 'boolean' },
+              events: { type: 'array', items: { type: 'object', additionalProperties: true } },
+            } },
+            render: (args: unknown, value: unknown) => {
+              const written = value as { checked_revision?: string; read_back_required?: boolean } | undefined
+              return written?.checked_revision === undefined && written?.read_back_required !== true
+                ? tool.output!.render(args as never, value as never)
+                : [{ type: 'text' as const, text: JSON.stringify(value) }]
+            },
+          },
+        } : {}
         return {
           ...tool,
+          ...readBack,
           execute: async (args, exec) => {
+            const { read_back: requested, ...editArgs } = args as Record<string, unknown>
+            const edit = parseRecordsEdit(editArgs)
             // The keeper writes about the rounds it was given, and only those.
-            const outside = (parseRecordsEdit(args).events ?? []).filter(event => !job.rounds.some(round => round.turn === event.turn && round.round === event.round))
+            const outside = (edit.events ?? []).filter(event => !isDue(event))
             if (outside.length > 0) {
               throw new InvalidEditError(outside.map(event => `an event has turn ${event.turn}, round ${event.round}, which is not one of the rounds given: ${job.rounds.map(label).join('; ')}`))
             }
-            const edit = parseRecordsEdit(args)
             if (memory.claims !== undefined && memory.claims !== 'keeper' && ((edit.claims ?? []).length > 0 || (edit.claimLinks ?? []).length > 0 || (edit.claimUnlinks ?? []).length > 0 || (edit.claimRetractions ?? []).length > 0 || (edit.claimQuestions ?? []).length > 0)) throw new InvalidEditError(['claim maintenance is not yours to write: leave out claims, claim_links, claim_unlinks, claim_retractions and claim_questions'])
             const wording = wrongLanguage(job.store.settings().prompts.language, {
               events: [...(edit.events ?? []).map(event => event.text), ...(edit.eventEdits ?? []).map(event => event.text)].join(' '),
@@ -149,30 +202,32 @@ function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; c
               ].join(' '),
             })
             if (wording !== undefined) throw new InvalidEditError([wording])
-            const result = await tool.execute(withKnownLabels(withKnownTags(args, tagUsage(job.store.story.events.list())), labelUsage(job.store.story.relationships.list().map(bond => bond.label))), exec)
-            progress.edits += 1
-            progress.unchecked = true
-            return result
+            const result = await tool.execute(withKnownLabels(withKnownTags(editArgs, tagUsage(job.store.story.events.list())), labelUsage(job.store.story.relationships.list().map(bond => bond.label))), exec)
+            if (!memory.verify) { progress.edits += 1; return result }
+            return updateKeeperReceipt(job, progress, edit, Object.keys(editArgs), requested === true, result)
           },
         }
       }
       if (tool.name === 'read_records') {
         // To check its work the keeper needs what it writes, not the whole world: the rest is left out unless it asks for it.
-        const since = Math.min(...job.rounds.map(round => round.turn))
-        const rounds = job.rounds.map(({ turn, round }) => ({ turn, round }))
         return {
           ...tool,
           description: `${tool.description} Defaults to the due rounds. Supply rounds for a specific historical scope, or history: true for all rounds.`,
           parameters: { ...tool.parameters, properties: { ...(tool.parameters.properties ?? {}), history: { type: 'boolean', description: 'Read all rounds when no explicit rounds were supplied. Use only when you need the full history.' } } },
           ...tool.output === undefined ? {} : { output: { ...tool.output, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] } },
           execute: async (args, exec) => {
-            const { history, ...requested } = args as Record<string, unknown>
+            const { history, ...requested } = args as { history?: boolean; rounds?: typeof rounds; sections?: string[]; relationships_since?: number }
             const result = await tool.execute({
               sections: [...VERIFY_SECTIONS], relationships_since: since,
               ...(history === true ? {} : { rounds }),
               ...requested,
             } as never, exec)
-            progress.unchecked = false
+            const readsDue = requested.rounds === undefined || rounds.every(round => requested.rounds!.some(entry => entry.turn === round.turn && entry.round === round.round))
+            const readsSections = requested.sections === undefined || VERIFY_SECTIONS.every(section => requested.sections!.includes(section))
+            if (readsDue && readsSections && (requested.relationships_since ?? since) <= since) {
+              progress.unchecked = false
+              progress.needsFullRead = false
+            }
             return result
           },
         }
@@ -224,7 +279,7 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
       job = stage.job
       try {
         const { memory } = job.store.settings()
-        const progress = { edits: 0, unchecked: false }
+        const progress: KeeperProgress = { edits: 0, unchecked: false, needsFullRead: false }
         let warned = false
         // Claims and their evidence are handled by one constrained step before the keeper; its proposals are applied independently.
         let found = 0
@@ -235,24 +290,37 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
         }
         const keeperAt = performance.now()
         const claimsMs = Math.round(keeperAt - claimsAt)
-        const result = await runChild<{ complete: boolean; notes: string }>({
-          parent, signal, reasoningEffort: job.store.settings().reasoning.children, sampling: childSampling(job.store.settings(), 'records', keeperEstimate(job.rounds.length, job.store.settings().prompts.language)), ...childModel(job.store.settings(), 'records'), trace: childTrace(job.store, 'records', 'record keeper'),
+        const settings = job.store.settings()
+        const sampling = childSampling(settings, 'records', keeperEstimate(job.rounds.length, settings.prompts.language))
+        const task: ChildTask = {
+          parent, signal, reasoningEffort: settings.reasoning.children, sampling, ...childModel(settings, 'records'), trace: childTrace(job.store, 'records', 'record keeper'),
           persona: promptFor(parent, 'roleplay/record-keeper', job.store.settings().prompts.language, { claims: promptFor(parent, keeperClaimsPrompt(memory.claims), job.store.settings().prompts.language) }),
           prompt: describePrompt(job, memory),
           tools: keeperTools(job, memory, progress),
           external: externalGiven(parent.ctx.tools, job.store.settings().tools, 'records', presetScopeOf(parent)),
-          result: RESULT,
-          beforeSubmit: () => {
+          result: memory.verify ? { ...RESULT, properties: { ...RESULT.properties, checked_revision: { type: 'string', description: 'Copy only the exact revision string returned by edit_records after comparing its receipt with the due rounds. Omit this field after read_records({}).' } } } : RESULT,
+          beforeSubmit: (answer) => {
             if (progress.edits === 0 && !warned && job.store.story.records({ rounds: job.rounds.map(({ turn, round }) => ({ turn, round })) }).events.length === 0) {
               warned = true
               return 'you have written nothing: record the rounds with edit_records. If truly nothing happened, say so in notes and submit again.'
             }
-            return memory.verify && progress.unchecked
-              ? 'read the records back with read_records and compare them with the rounds before you submit'
-              : undefined
+            const revision = (answer as { checked_revision?: string }).checked_revision
+            return memory.verify ? keeperVerificationProblem(progress, revision) : undefined
           },
           maxCalls: 60,
           timeoutMinutes: KEEPER_MINUTES,
+        }
+        let tokenRetry = false
+        const result = await runChild<{ complete: boolean; notes: string; checked_revision?: string }>(task).catch((error: unknown) => {
+          const limit = unusedChildTokenLimit(error)
+          const ceiling = settings.sampling.maxTokens
+          const remaining = KEEPER_MINUTES - (performance.now() - keeperAt) / 60_000
+          if (signal.aborted || limit === undefined || limit >= ceiling || remaining <= 0) throw error
+          tokenRetry = true
+          return runChild<{ complete: boolean; notes: string; checked_revision?: string }>({
+            ...task, sampling: { ...sampling, maxTokens: ceiling }, timeoutMinutes: remaining,
+            prompt: `${task.prompt}\n\nBegin with the first necessary tool call. Put the record changes in the tool arguments.`,
+          })
         })
         if (!result.complete) throw new Error(`the records could not be made to match the rounds: ${result.notes}`)
         signal.throwIfAborted()
@@ -260,7 +328,8 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
           writes: progress.edits + found,
           notes: `${result.notes}${passNote}`,
           publish: stage.publish,
-          timing: { stageMs, claimsMs, keeperMs: Math.round(performance.now() - keeperAt) },
+          timing: { stageMs, claimsMs, keeperMs: Math.round(performance.now() - keeperAt), tokenRetry,
+            verifiedFromReceipt: memory.verify && progress.unchecked && progress.receipt !== undefined && result.checked_revision === progress.receipt },
         }
       } finally { stage.close() }
     },

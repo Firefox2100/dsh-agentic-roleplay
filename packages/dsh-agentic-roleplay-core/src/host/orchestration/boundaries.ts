@@ -270,7 +270,7 @@ export interface CommitEntry {
   /** What the game master changed of what is tracked because of it, and what came of each. */
   variables?: { subject: string; name: string; from: string; to: string }[]
   /** What it did with things, and what came of each. */
-  items?: { name: string; action: string; summary: string }[]
+  items?: { name: string; action: string; summary: string; gift?: { item: string; recipient: string } }[]
   /** The dice that decided it, in words: what was rolled and what it came to. */
   rolled?: string
   /** The player's character: it was not asked to act, so `intent` is what the game master decided it did. */
@@ -321,7 +321,7 @@ export interface CommitReport {
   notes: string
   /** Publishes accepted edits inside the same transaction as the queue acknowledgement. */
   publish?: () => void
-  timing?: { stageMs: number; claimsMs: number; keeperMs: number }
+  timing?: { stageMs: number; claimsMs: number; keeperMs: number; tokenRetry?: boolean; verifiedFromReceipt?: boolean }
 }
 
 /**

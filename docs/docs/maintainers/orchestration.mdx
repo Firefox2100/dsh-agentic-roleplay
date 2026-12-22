@@ -33,6 +33,14 @@ Narration is the user-visible completion boundary. Record keeping, consolidation
 
 When a keeper run is active or queued at delivery, after-turn story writers start once that keeper chain settles. Narration can return while they wait. If a competing write elsewhere invalidates the keeper snapshot, the rounds stay queued for retry without using the failure budget.
 
+After-turn variable, errand, strategy, and judgment jobs retain their turn order within each job type. Consolidation rechecks the current pending work before each queued pass. Trigger authoring coalesces queued scans of the same pending beats. Queued jobs are tracked from admission so rewind and deletion can cancel them and wait for active jobs before touching the underlying story.
+
+A verifying keeper can request `read_back` with a due-round event edit. The receipt contains stored events and perceptions from the private draft and a `checked_revision` to echo after comparison. Each successful edit invalidates the previous receipt. Mixed edits require a full read of the verification sections for all due rounds, as do edits outside that receipt scope.
+
+A keeper stopped by its estimated output budget before any tool call can retry once as a fresh child at the configured ceiling. It uses the remaining keeper time and the same private stage. A cutoff after a tool call, cancellation or a failure at the ceiling follows normal pending-round recovery.
+
+When admission waits for earlier work, the trace records when each job kind last settled relative to the start of that wait. These timings can overlap. The scene and start-of-turn triggers consume tracked values, positions, claims and pending beats, so world writers can affect the first request.
+
 Triggers are evaluated at turn start, after every committed round, and after a time skip. Fired cues go only to their audience; pending beats must be explicitly addressed by narration and expire according to settings.
 
 ## Child agents
