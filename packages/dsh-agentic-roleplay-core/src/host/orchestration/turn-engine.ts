@@ -144,6 +144,8 @@ export class TurnEngine {
     private readonly written: (chat: string) => void = () => undefined,
     /** The most calls the provider's concurrency groups let run at once for this chat's route; undefined when not known. */
     private readonly room: (chat: string) => number | undefined = () => undefined,
+    /** Told how long each character that answered a wave took, in milliseconds, so a slow route can be asked for fewer at once. */
+    private readonly timed: (chat: string, durations: readonly number[]) => void = () => undefined,
   ) {
     this.afterTurn = new AfterTurnJobs({ boundaries: () => this.boundaries(), stores: chat => this.stores(chat), track: (chat, job, kind, optional) => { this.track(chat, job, kind, optional) }, problem: (message, chat) => { this.problem(message, chat) }, written: chat => { this.written(chat) } })
   }
@@ -911,7 +913,7 @@ export class TurnEngine {
 
   private ask(owner: TurnOwner, number: 1 | 2, keys: readonly string[], cast: readonly CastMember[], state: TurnState, run: RunCharacter, signal: AbortSignal, away = false): Promise<Attempt> {
     const done = this.observe?.(owner.chat, { turn: owner.turn, attempt: number, characters: keys, away })
-    const asked = askCharacters({ boundaries: this.boundaries(), store: this.stores(owner.chat), storeOf: o => this.storeOf(o), problem: (message, chat) => { this.problem(message, chat) }, room: chat => this.room(chat) }, owner, number, keys, cast, state, run, signal, away)
+    const asked = askCharacters({ boundaries: this.boundaries(), store: this.stores(owner.chat), storeOf: o => this.storeOf(o), problem: (message, chat) => { this.problem(message, chat) }, room: chat => this.room(chat), timed: (chat, durations) => { this.timed(chat, durations) } }, owner, number, keys, cast, state, run, signal, away)
     if (done === undefined) return asked
     return asked.then(attempt => { done(attempt); return attempt }, (error: unknown) => { done(error instanceof Error ? error : new Error(String(error))); throw error })
   }

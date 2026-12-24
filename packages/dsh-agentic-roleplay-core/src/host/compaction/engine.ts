@@ -61,13 +61,45 @@ export class RoleplayCompaction extends BasicCompactionEngine {
 
   private readonly folds = new Map<SessionId, Fold>()
   private readonly thinFolds = new Set<SessionId>()
+  private readonly idleFolds = new Set<SessionId>()
 
   constructor(ctx: Context, config: ConstructorParameters<typeof BasicCompactionEngine>[1] = {}) {
     super(ctx, config)
+    // A turn ends with the conversation at its largest, and the agent goes idle. When the chat's
+    // limit is already reached, fold now instead of when the next player message starts its first
+    // step: the chronicler then works while the player is reading, not while they wait.
+    ctx.on('agent/status', ({ agent, status }) => {
+      if (status === 'idle') this.precomputeIdle(agent)
+    })
   }
 
   private sessionsDir(): string {
     return join(this.ctx.roleplayRoot.path, 'sessions')
+  }
+
+  /** Fold an idle conversation that has reached its limit; a player message arriving meanwhile waits for maintenance to settle. */
+  private precomputeIdle(agent: Agent): void {
+    const id = roleplaySessionOf(agent.session.id)
+    if (id === undefined || agent.session.header.origin === 'subagent' || this.idleFolds.has(agent.session.id)) return
+    if (agent.session.requestHeader() === undefined) return
+    if (this.ctx.tokenMeter.measure(agent.session).totalTokens < MIN_LIMIT) return
+    this.idleFolds.add(agent.session.id)
+    let task: Promise<void>
+    try {
+      task = agent.runMaintenance(async (signal) => {
+        const folder = sessionFolder(this.sessionsDir(), id)
+        const { context } = liveSettings(folder, message => { this.ctx.logger.warn(`roleplay: ${message}`) })
+        const limit = await this.limitOf(agent, context, signal)
+        if (this.ctx.tokenMeter.measure(agent.session).totalTokens < limit) return
+        await this.compactIfNeeded(agent, 'pressure', signal)
+      })
+    } catch {
+      this.idleFolds.delete(agent.session.id)
+      return
+    }
+    void task
+      .catch((error: unknown) => { this.ctx.logger.warn(`roleplay: folding the conversation while idle failed: ${error instanceof Error ? error.message : String(error)}`) })
+      .finally(() => { this.idleFolds.delete(agent.session.id) })
   }
 
   override async compactIfNeeded(agent: Agent, trigger: CompactionTrigger, signal: AbortSignal): Promise<CompactionResult | null> {

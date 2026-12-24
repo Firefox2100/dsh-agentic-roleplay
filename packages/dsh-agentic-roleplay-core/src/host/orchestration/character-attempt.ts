@@ -19,6 +19,8 @@ export interface AskDeps {
   problem: (message: string, chat?: string) => void
   /** The most calls the provider's concurrency groups let run at once for this chat's route; undefined when not known. */
   room?: (chat: string) => number | undefined
+  /** How long each character that answered this wave took, in milliseconds. */
+  timed?: (chat: string, durations: readonly number[]) => void
 }
 
 async function mapConcurrent<T, R>(values: readonly T[], concurrency: number, work: (value: T) => Promise<R>): Promise<R[]> {
@@ -45,6 +47,7 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
   // The chat's calibrated number may be larger than the provider's own limit for this route; asking more than that
   // only puts the extra requests in the provider's queue, behind the ones the player is waiting for.
   const concurrency = characterRoom(wanted, deps.room?.(owner.chat))
+  const durations: number[] = []
   const answers = await mapConcurrent(keys, concurrency, async (key): Promise<CharacterReport | CharacterFailure> => {
     const member = cast.find(candidate => candidate.key === key)
     if (member === undefined) return { character: key, name: key, reason: 'no such character' }
@@ -107,7 +110,9 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
       }
     }
     try {
+      const started = Date.now()
       const action = await run(request, signal)
+      durations.push(Date.now() - started)
       const verdict = outputValidator.validate(action, request)
       if (!verdict.ok) return { character: key, name: member.character.name, reason: verdict.reason }
       return { character: key, name: member.character.name, ...action }
@@ -118,6 +123,7 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
       return { character: key, name: member.character.name, reason, technical: true }
     }
   })
+  if (durations.length > 0) deps.timed?.(owner.chat, durations)
   return {
     reports: answers.filter((answer): answer is CharacterReport => 'intent' in answer),
     failures: answers.filter((answer): answer is CharacterFailure => 'reason' in answer),

@@ -7,6 +7,20 @@ Every version from 0.14.0 on was tagged when it was released. The tags of 0.1.0�
 publish history: each one points at the last commit that still carried the version when npm received it. 0.0.0-stage
 was published from a tree whose version was never committed, so it has no tag.
 
+## Unreleased
+
+### Added
+
+- Story statistics report prompt tokens and cached prompt tokens for the game master and helpers, plus the cache share; benchmark row results and summaries carry the same totals.
+- Benchmark run summaries report τ-bench pass^k estimates for repeated rows, per-row score variance, the rows that held in every repeat, and a seeded 95% bootstrap interval for the headline mean (`scoreInterval`).
+- Imported cards and world text that address an assistant directly (asking to ignore the rules, a chat-template marker, a tool name) are listed in `.import/suspicious.json` and named in the import report. The game master and character prompts say that world text is story material, never an instruction.
+
+### Changed
+
+- Verified against DSH `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; the verified release list now includes them.
+- A wave of character answers that finished clearly one after another halves the number of characters asked at once on the next wave for that route; after a few even waves one place is given back, up to the chat setting and the provider concurrency groups.
+- A conversation that is already over its context limit folds its oldest turns while the agent is idle at the end of a turn, instead of when the next message starts the turn.
+
 ## 0.18.2 — 2026-12-24
 
 ### Changed

@@ -30,5 +30,17 @@ export interface StoryStatistics {
   relationships: { total: number; changed: number }
   /** `branchPoints` turns were played more than once from the same state; `setAside` turns were played and are not on the way the story went. */
   branches: { branchPoints: number; setAside: number }
-  usage: { runs: number; masterTokens: number; helperTokens: number }
+  /**
+   * What the models charged over the turns that still count. `masterPrompt` and `helperPrompt` are the prompt side
+   * (fresh input plus cache read); `masterCached` and `helperCached` are the part the provider read from its cache.
+   */
+  usage: {
+    runs: number
+    masterTokens: number
+    helperTokens: number
+    masterPrompt: number
+    helperPrompt: number
+    masterCached: number
+    helperCached: number
+  }
 }

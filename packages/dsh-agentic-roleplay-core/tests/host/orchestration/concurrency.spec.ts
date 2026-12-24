@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { characterRoom, concurrencyGateOf, concurrencyLimitOf, roomForBackground } from '../../../src/host/orchestration/concurrency.ts'
+import { characterRoom, CharacterConcurrencyGovernor, concurrencyGateOf, concurrencyLimitOf, roomForBackground } from '../../../src/host/orchestration/concurrency.ts'
 
 function provider(rules: readonly { id: string; max: number; routes?: readonly string[] }[], status: readonly unknown[]) {
   return { gate: { status: () => status, options: { rules: () => rules } } }
@@ -67,5 +67,68 @@ describe('how many calls a route may run at once', () => {
     expect(characterRoom(4, 8)).toBe(4)
     expect(characterRoom(4, 0)).toBe(1)
     expect(characterRoom(0, undefined)).toBe(1)
+  })
+})
+
+describe('learning how many characters a route can be asked for at once', () => {
+  const wave = (ms: number, count = 4) => Array.from({ length: count }, () => ms)
+
+  it('starts at the ceiling and has nothing to learn without a route or a timing', () => {
+    const governor = new CharacterConcurrencyGovernor()
+    expect(governor.limit('localai', 4)).toBe(4)
+    expect(governor.limit(undefined, 4)).toBe(4)
+    expect(governor.limit('', 4)).toBe(4)
+    governor.observe(undefined, 4, [100, 900])
+    governor.observe('localai', 4, [])
+    governor.observe('localai', 4, [0, Number.NaN, -5])
+    expect(governor.limit('localai', 4)).toBe(4)
+  })
+
+  it('leaves the ceiling alone while the answers of a wave take about as long as each other', () => {
+    const governor = new CharacterConcurrencyGovernor()
+    governor.observe('localai', 4, wave(100))
+    governor.observe('localai', 4, [100, 110, 120, 130])
+    expect(governor.limit('localai', 4)).toBe(4)
+  })
+
+  it('halves the next wave when this one looks queued, never below one', () => {
+    const governor = new CharacterConcurrencyGovernor()
+    governor.observe('localai', 4, [100, 200, 300, 400])
+    expect(governor.limit('localai', 4)).toBe(2)
+    governor.observe('localai', 4, [100, 300])
+    expect(governor.limit('localai', 4)).toBe(1)
+    governor.observe('localai', 4, wave(1_000))
+    expect(governor.limit('localai', 4)).toBe(1)
+  })
+
+  it('gives one place back after a few calm waves, but never above the ceiling', () => {
+    const governor = new CharacterConcurrencyGovernor({ recoverAfter: 2 })
+    governor.observe('localai', 4, [100, 200, 300, 400])
+    expect(governor.limit('localai', 4)).toBe(2)
+    governor.observe('localai', 4, wave(100, 2))
+    expect(governor.limit('localai', 4)).toBe(2)
+    governor.observe('localai', 4, wave(100, 2))
+    expect(governor.limit('localai', 4)).toBe(3)
+    for (let i = 0; i < 6; i += 1) governor.observe('localai', 4, wave(100, 2))
+    expect(governor.limit('localai', 4)).toBe(4)
+    // A lower ceiling from the provider or the setting caps what was learnt.
+    expect(governor.limit('localai', 2)).toBe(2)
+    governor.observe('localai', 2, wave(100))
+    expect(governor.limit('localai', 2)).toBe(2)
+  })
+
+  it('keeps one route apart from another, and can forget one', () => {
+    const governor = new CharacterConcurrencyGovernor()
+    governor.observe('localai', 4, [100, 200, 300, 400])
+    expect(governor.limit('localai', 4)).toBe(2)
+    expect(governor.limit('cloud', 4)).toBe(4)
+    governor.reset('localai')
+    expect(governor.limit('localai', 4)).toBe(4)
+  })
+
+  it('uses the median of the wave, so one slow character does not make a wave look queued', () => {
+    const governor = new CharacterConcurrencyGovernor()
+    governor.observe('localai', 4, [100, 100, 110, 9_000])
+    expect(governor.limit('localai', 4)).toBe(4)
   })
 })

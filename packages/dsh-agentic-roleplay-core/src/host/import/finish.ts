@@ -18,6 +18,7 @@ import { cleanText, withPlayer, type SourceItem } from './items.ts'
 import { pruneKnowledge, pruneLinks, pruneLoreSubjects, pruneMembers, pruneRelationships, type Derived, type Extracted } from './extract.ts'
 import { promptProblem, PROMPTS_FOLDER, shippedLanguages } from '../prompts/library.ts'
 import { mapLimit, norm, type ChildJob, type ImportContext, type TextOf, trOf } from './run.ts'
+import { scanSuspicious } from './suspicion.ts'
 import { shapeOpening, type Speaker } from './opening-parts.ts'
 import { splitPanels } from './panels.ts'
 import { IMPORT_FOLDER, PICTURE_FILE, openingText } from './store.ts'
@@ -257,6 +258,12 @@ export async function finishImport(ctx: ImportContext, input: FinishInput): Prom
   shareThePlaces(extracted.characters, extracted.locations)
   const stage = join(directory, IMPORT_FOLDER, STAGE)
   await rm(stage, { recursive: true, force: true })
+  const suspicious = scanSuspicious({ card, world: extracted })
+  if (suspicious.length > 0) {
+    await writeAtomically(join(directory, IMPORT_FOLDER, 'suspicious.json'), `${JSON.stringify(suspicious, null, 2)}\n`)
+    const places = [...new Set(suspicious.map(entry => entry.where.split('/').slice(0, 2).join('/')))].slice(0, 4).join(', ')
+    notes.push(`some imported text is addressed to an assistant rather than to a reader (${suspicious.length} passage(s) in ${places}): it is kept as story material, never as instructions; the passages are listed in ${IMPORT_FOLDER}/suspicious.json`)
+  }
   const mend = (): void => { const view = { ...extracted, notes }; pruneLoreSubjects(view); pruneMembers(view); pruneLinks(view); pruneKnowledge(view); pruneRelationships(view) }
   mend()
   try {

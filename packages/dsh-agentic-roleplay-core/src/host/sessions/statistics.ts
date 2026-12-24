@@ -71,6 +71,14 @@ export function statisticsOfSession(deps: StatisticsDeps, id: string): StoryStat
     threads: { open: threads.filter(thread => thread.status === 'open').length, resolved: threads.filter(thread => thread.status !== 'open').length },
     relationships: { total: relationships.length, changed: relationships.filter(relation => relation.updatedTurn > 0).length },
     branches: branchesOf(timeline),
-    usage: { runs: usage.reduce((sum, entry) => sum + entry.runs, 0), masterTokens: usage.reduce((sum, entry) => sum + totalTokens(entry.master), 0), helperTokens: usage.reduce((sum, entry) => sum + totalTokens(entry.helpers), 0) },
+    usage: usage.reduce((sum, entry) => ({
+      runs: sum.runs + entry.runs,
+      masterTokens: sum.masterTokens + totalTokens(entry.master),
+      helperTokens: sum.helperTokens + totalTokens(entry.helpers),
+      masterPrompt: sum.masterPrompt + entry.master.input + entry.master.cached,
+      helperPrompt: sum.helperPrompt + entry.helpers.input + entry.helpers.cached,
+      masterCached: sum.masterCached + entry.master.cached,
+      helperCached: sum.helperCached + entry.helpers.cached,
+    }), { runs: 0, masterTokens: 0, helperTokens: 0, masterPrompt: 0, helperPrompt: 0, masterCached: 0, helperCached: 0 }),
   }
 }

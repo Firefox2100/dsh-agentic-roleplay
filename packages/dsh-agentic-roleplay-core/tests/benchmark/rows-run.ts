@@ -77,6 +77,12 @@ export interface RowUsage {
   masterTokens: number
   helperTokens: number
   totalTokens: number
+  /** Prompt-side tokens (fresh input plus cache read) of the game master and the helpers. */
+  masterPrompt: number
+  helperPrompt: number
+  /** Of those prompt tokens, the part the provider read from its cache. */
+  masterCached: number
+  helperCached: number
   /** Time the player waited for the game master's turns, in milliseconds. */
   masterMs: number
 }
@@ -92,7 +98,7 @@ export interface ContinuitySnapshot {
 
 interface Delivered { opening?: NarrationSegment[]; turns: { turn: number; output?: { segments: NarrationSegment[]; ooc?: { legal: boolean; note?: string; question?: boolean } } }[] }
 interface StatusGroup { subject: string; key?: string; name?: string; values: { name: string; value: string }[] }
-interface StoryStatistics { usage: { runs: number; masterTokens: number; helperTokens: number }; realTime?: { waitedMs?: number } }
+interface StoryStatistics { usage: { runs: number; masterTokens: number; helperTokens: number; masterPrompt?: number; helperPrompt?: number; masterCached?: number; helperCached?: number }; realTime?: { waitedMs?: number } }
 
 /** The largest file whose text is read back for the expectations. */
 const MAX_FILE_TEXT = 200 * 1024
@@ -165,6 +171,10 @@ async function usageOf(rig: StoryRig, sessions: readonly string[]): Promise<RowU
     sessions: found.length,
     runs: found.reduce((sum, entry) => sum + entry.usage.runs, 0),
     masterTokens, helperTokens, totalTokens: masterTokens + helperTokens,
+    masterPrompt: found.reduce((sum, entry) => sum + (entry.usage.masterPrompt ?? 0), 0),
+    helperPrompt: found.reduce((sum, entry) => sum + (entry.usage.helperPrompt ?? 0), 0),
+    masterCached: found.reduce((sum, entry) => sum + (entry.usage.masterCached ?? 0), 0),
+    helperCached: found.reduce((sum, entry) => sum + (entry.usage.helperCached ?? 0), 0),
     masterMs: found.reduce((sum, entry) => sum + (entry.realTime?.waitedMs ?? 0), 0),
   }
 }

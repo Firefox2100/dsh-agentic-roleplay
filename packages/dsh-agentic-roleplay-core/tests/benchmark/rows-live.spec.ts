@@ -3,7 +3,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { loadData } from './framework/index.ts'
-import { byKind, describeKinds, flaky } from './report.ts'
+import { bootstrapMean, byKind, describeKinds, flaky, reliability } from './report.ts'
 import { recoverFromTraces, readProgressFile, rowKey } from './resume.ts'
 import { dataHash, playRow, StoryRig, type RowRun } from './rows-run.ts'
 import { openTrace, traceFolder } from './trace.ts'
@@ -59,9 +59,12 @@ const results: RowRun[] = [...completed.values()]
 function summaryOf(complete: boolean): Record<string, unknown> {
   const normal = results.filter(result => result.planted === undefined)
   const judged = normal.filter(result => result.score !== undefined)
+  const scores = judged.map(result => result.score!)
   return {
     label, complete, runs: results.length, planted: results.filter(result => result.planted !== undefined).map(result => `${result.row} #${result.run}: ${result.planted!.what}: ${result.planted!.outcome}`), failed: results.filter(result => result.failure !== undefined).map(result => `${result.row} #${result.run}: ${result.failure}`),
     score: judged.length === 0 ? 'n/a' : Number((judged.reduce((sum, result) => sum + result.score!, 0) / judged.length).toFixed(3)),
+    scoreInterval: bootstrapMean(scores),
+    reliability: reliability(results),
     missed: normal.flatMap(result => result.verdicts.filter(verdict => verdict.held === false).map(verdict => `${result.row} #${result.run} ${verdict.where} ${verdict.expectation.type}${verdict.found === undefined ? '' : `: ${verdict.found}`}`)),
     byRow: Object.fromEntries(rows.map(row => [row.id, results.filter(result => result.row === row.id).map(result => result.score ?? 'n/a')])),
     byKind: describeKinds(byKind(results, row => data.worlds[data.rows.find(entry => entry.id === row)?.world ?? '']?.meta.theme ?? '')),
@@ -74,6 +77,10 @@ function summaryOf(complete: boolean): Record<string, unknown> {
       masterTokens: results.reduce((sum, result) => sum + (result.usage?.masterTokens ?? 0), 0),
       helperTokens: results.reduce((sum, result) => sum + (result.usage?.helperTokens ?? 0), 0),
       totalTokens: results.reduce((sum, result) => sum + (result.usage?.totalTokens ?? 0), 0),
+      masterPrompt: results.reduce((sum, result) => sum + (result.usage?.masterPrompt ?? 0), 0),
+      helperPrompt: results.reduce((sum, result) => sum + (result.usage?.helperPrompt ?? 0), 0),
+      masterCached: results.reduce((sum, result) => sum + (result.usage?.masterCached ?? 0), 0),
+      helperCached: results.reduce((sum, result) => sum + (result.usage?.helperCached ?? 0), 0),
       masterSeconds: Math.round(results.reduce((sum, result) => sum + (result.usage?.masterMs ?? 0), 0) / 1000),
     },
     extended: rows.filter(row => row.extended === true).map(row => row.id),

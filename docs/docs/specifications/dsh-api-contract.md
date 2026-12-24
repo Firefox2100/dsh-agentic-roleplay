@@ -129,8 +129,8 @@ check and fix). `host/agents/child.ts` (`runChild`) does this through public API
 - **Tested release, ranged dependencies.** The packages declare DSH `>=0.3.0-rc.1 <0.3.1` (`engines.dsh` and the peer dependency), and the DSH sub-packages in
   `devDependencies` and the workspace override use that same range rather than one exact release, so upgrading DSH pulls them along instead of leaving them behind.
   `scripts/dsh-compat.mjs` is the one list these are derived from, and it also records the releases that were verified (`DSH_RELEASES`):
-  `tests/support/dsh-contract.spec.ts` fails while the installed release is not on that list. The current verified releases are 0.3.0-rc.1 and 0.3.0-rc.2;
-  because both belong to the same patch tuple, adding rc.2 did not change the dependency range. Supporting a later patch tuple therefore means inspecting its changes,
+  `tests/support/dsh-contract.spec.ts` fails while the installed release is not on that list. The current verified releases are 0.3.0-rc.1 through 0.3.0-rc.5;
+  because all belong to the same patch tuple, adding rc.3 through rc.5 did not change the dependency range. Supporting a later patch tuple therefore means inspecting its changes,
   porting every affected integration, testing against that release, and only then adding it to `DSH_RELEASES` and widening the range.
 - **Tool executor.** From 0.2.2 `dsh-tools` runs nothing by itself: a deployment mounts an executor (`dsh-base` mounts the native one), and a test that mounts the tool service mounts `@deepseek-ai/dsh-tool-registry-native` beside it. `ctx.tools.execute` takes a batch of calls.
 - **Model selection.** DSH fixes the provider, model and reasoning effort before `agent/request`. Authoring presets therefore validate their configured effort when the agent is created and record it with `agent.model.select()`. They do not rewrite the deprecated request hook.

@@ -29,6 +29,10 @@ export function StatisticsSection({ t, session }: { t: Translate; session: strin
     loadStatistics(session).then(setStats, (failure: unknown) => { setStats({ error: failure instanceof Error ? failure.message : String(failure) }) })
   }
   const total = stats !== undefined && stats !== 'loading' && !('error' in stats) ? stats.speaking.reduce((sum, voice) => sum + voice.length, 0) + stats.narration.length : 0
+  const usage = stats !== undefined && stats !== 'loading' && !('error' in stats) ? stats.usage : undefined
+  const promptTokens = usage === undefined ? 0 : (usage.masterPrompt ?? 0) + (usage.helperPrompt ?? 0)
+  const cachedTokens = usage === undefined ? 0 : (usage.masterCached ?? 0) + (usage.helperCached ?? 0)
+  const cacheShare = promptTokens === 0 ? 0 : cachedTokens === promptTokens ? 100 : Math.min(99.9, Math.max(0, Math.round(cachedTokens * 1000 / promptTokens) / 10))
   return (
     <details className={css.activity} data-testid="roleplay-statistics" onToggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open && stats === undefined) load() }}>
       <summary>{t('statsTitle')}</summary>
@@ -47,6 +51,7 @@ export function StatisticsSection({ t, session }: { t: Translate; session: strin
           <li>{t('statsRelationships', { changed: stats.relationships.changed, total: stats.relationships.total })}</li>
           <li>{t('statsBranches', { points: stats.branches.branchPoints, aside: stats.branches.setAside })}</li>
           <li>{t('statsUsage', { runs: stats.usage.runs, master: stats.usage.masterTokens.toLocaleString(), helpers: stats.usage.helperTokens.toLocaleString() })}</li>
+          {promptTokens > 0 && <li>{t('statsCached', { cached: cachedTokens.toLocaleString(), prompt: promptTokens.toLocaleString(), share: cacheShare })}</li>}
         </ul>
       )}
     </details>

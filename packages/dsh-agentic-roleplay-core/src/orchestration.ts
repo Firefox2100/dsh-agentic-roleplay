@@ -55,7 +55,7 @@ import { STANDING_PROMPT } from './host/import/extract.ts'
 import { currentTurn } from './host/orchestration/current-turn.ts'
 import { createClaimTools } from './host/orchestration/claim-tools.ts'
 import { createTools, PREVIEW_TOOL, type ToolDeps } from './host/orchestration/tools.ts'
-import { concurrencyLimitOf } from './host/orchestration/concurrency.ts'
+import { characterRoom, concurrencyLimitOf, CharacterConcurrencyGovernor } from './host/orchestration/concurrency.ts'
 import { createCheckNarrateTool } from './host/orchestration/check-tool.ts'
 import { EmbeddingIndex, type Embedder } from './host/memory/embedding-index.ts'
 import { rerankMemories } from './host/memory/rerank-memories.ts'
@@ -111,9 +111,14 @@ export function apply(ctx: Context): void {
     problem,
   })
   const stores = storesOf(ctx.roleplayState, sessionsDir, problem, (chat, text, signal) => index.queryVector(chat, text, signal), undefined, (language, id, variables, session) => ctx.roleplayPrompts.text(id, language, variables, session))
-  // The provider's concurrency groups may allow fewer calls than the chat's calibrated character count.
-  const roomFor = (chat: string): number | undefined => concurrencyLimitOf(ctx.get('aiProviders'), ctx.agents.get(SessionId(chat))?.model.current()?.provider)
-  const engine = new TurnEngine(boundaries, stores, problem, chat => { index.schedule(chat) }, roomFor)
+  // The provider's concurrency groups may allow fewer calls than the chat's calibrated character count, and the
+  // last waves of character answers on a route may have shown that asking all of those at once makes it queue.
+  const governor = new CharacterConcurrencyGovernor()
+  const routeOf = (chat: string): string | undefined => ctx.agents.get(SessionId(chat))?.model.current()?.provider
+  const ceilingFor = (chat: string): number => characterRoom(stores(chat)?.settings().characterConcurrency ?? 1, concurrencyLimitOf(ctx.get('aiProviders'), routeOf(chat)))
+  const roomFor = (chat: string): number | undefined => governor.limit(routeOf(chat), ceilingFor(chat))
+  const timed = (chat: string, durations: readonly number[]): void => { governor.observe(routeOf(chat), ceilingFor(chat), durations) }
+  const engine = new TurnEngine(boundaries, stores, problem, chat => { index.schedule(chat) }, roomFor, timed)
 
   // The ranker exists while a reranking service does, so that it never stands in the way of another plugin's ranker.
   ctx.inject(['rerankers'], (scope) => {
