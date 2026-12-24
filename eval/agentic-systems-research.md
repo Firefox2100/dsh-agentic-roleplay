@@ -159,7 +159,7 @@ The [December 21 review](architecture-review-2026-12-21.md) adds correctness and
 3. Use the busy-world settlement benchmark for keeper conflicts, foreground settle waits and snapshot costs. Measure unrelated writes separately from overlapping edits. Preserve the atomic publication and seal guarantees before narrowing conflict detection or moving snapshot work off the foreground path.
 4. Scale record access after validating evidence completeness. Make truncation visible, fairly bound knowledge across characters, then push sections and due-round scopes into reads. Measure recall query cost on long histories before changing candidate selection. Keep bounded decision routing and narrow-screen delivery on the plan with their existing accuracy and visibility gates.
 
-**Writer and after-turn fixes.** Entity editor writes and author create, update, replace, and delete use the same per-directory queue. For manual entity approvals, the approval hook captures the entity document on DSH's execution object and the write checks it inside that queue. Concurrent field edits and stale approval refusal have regression coverage. Wider authoring operations such as plot files and multi-file writes still need their own conflict checks.
+**Writer and after-turn fixes.** Entity editor writes and author create, update, replace, and delete use the same per-directory queue. For manual entity approvals, the approval hook captures the entity document on DSH's execution object and the write checks it inside that queue. Concurrent field edits and stale approval refusal have regression coverage. World plot and trigger documents now share the per-world queue (2026-12-23). Wider authoring operations such as multi-file writes and their approvals still need their own conflict checks.
 
 After-turn variable, errand, strategy, and trigger-judgment passes retain per-turn work. Consolidation rechecks eligibility on dequeue, and casting coalesces pending scans of stored beats. Cancellation aborts the queue for the chat and quiescence includes active and waiting jobs. Tests cover three overlapping turns with distinct facts and cancellation followed by reuse of the same chat. Recovery of already-claimed author beats after cancellation is a separate transactional problem. Measure busy-world settlement with these queues enabled before relaxing keeper barriers.
 
@@ -480,11 +480,29 @@ The SQLite settlement benchmark measured three repeats each of no competing writ
 
 Scoped record reads now evaluate the requested sections and query selected turns directly, retaining exact round filtering and output order. The full view and its existing limits keep their API shape. Visible truncation and fair knowledge allocation remain open.
 
+The keeper brief now requests only the sections it renders and uses the same event list for its history, due-round events, and tag counts. The prompt continues to include earlier events and tags from the full session. The production publication check still compares the unfiltered `records()` view.
+
+`eval/keeper-settlement.mjs` compares whole-record settlement with a staging prototype restricted to one event-importance edit and the events and perceptions of its due round. At 100 and 5,000 events, three repeats per case produced 48 expected outcomes. Both routes published all six clean cases and rejected all 12 due-round read or write conflicts per route. The scoped route also published all six unrelated-edit cases, preserving the other edit. The whole-record route rejected all six. At 5,000 events, median clean staging through the draft edit took about 430 ms with the current check and 24 ms with the prototype. Publication took about 60 ms and 5 ms respectively. Those timings exclude model inference and apply to the restricted edit. Before using the prototype for live settlement, restrict or account for every read and write the DSH keeper can perform, including the prompt, item and location tools, search results, and verification reads.
+
+The existing comparison also has a coverage gap. `stageKeeper` compares a presentation view whose items section is capped at 100 and omits fields such as item descriptions. The keeper can read those fields and out-of-view items through the DSH `get_item` tool. Two synthetic cases reproduced stale publication. One changed the description of a listed item and the other changed the quantity of the 101st item. The presentation view stayed the same and the staged edit published in both cases. A production check needs to validate the observations used for the edit, including reads after staged writes. Require both stale cases to conflict, and preserve publication across unrelated writes that leave the observations and replay unchanged.
+
+The production keeper now validates the exact `get_item` observation, including absence, at the equivalent point in the publication transaction. The benchmark runs the real tool after a staged item edit. Both stale cases now conflict and roll back the replayed edit, while a changed description on an unobserved item is preserved and publication succeeds. The separate scoped-event study still tests narrower event settlement. General keeper edits continue to use the existing snapshot comparison in addition to the item observation checks.
+
+A seven-turn DSH smoke run with Qwen on LocalAI at normal cadence published six due rounds on its first attempt, sealed 24 events, and left the seventh round pending. Publication took 53 ms in this run (`eval/results/keeper-item-validation-cadence.json`).
+
+The targeted DSH run used Qwen 4 35B on LocalAI with a disposable keeper prompt that asked for `get_item`. A local relay waited for the real tool result to reach the model request, then applied the concurrent edit through the DSH session-world API. The listed description change and the off-list quantity change both triggered the item lookup conflict, retained the concurrent edit, left one round pending, and sealed zero events. The first unrelated-edit attempt timed out after the edit was applied. A fresh retry limited the keeper to one due-event importance edit with receipt verification. The unrelated description change survived, publication cleared the pending round, and four events were sealed. These are functional checks with a controlled prompt, without a matched latency comparison. Results are in `eval/results/keeper-item-validation-live.json` and `eval/results/keeper-item-validation-control.json`.
+
+A fresh seven-turn Qwen 4 35B LocalAI run at the default six-round cadence delivered the first six turns in 32.4–45.6 seconds and the seventh in 202.0 seconds. The six-round attempt took 154.4 seconds: 32.1 seconds on claims, 122.3 seconds on the keeper, 26 ms staging, and 27 ms publication. It published on the first attempt, sealed 24 events, and left the seventh round pending. The earlier session took 152.3 seconds for turn seven and 111.4 seconds for settlement. The atmosphere and story evolved independently across the runs, so these single samples cannot establish a latency regression from the brief change. They do show that history-read and publication savings alone cannot remove the turn-seven stall. Measure how much of the claims and keeper work can start after delivery without competing with the next foreground generation, and which state actually needs to be current before preparing the next scene. Keep that correctness gate when comparing schedules.
+
 On the repeated SQLite fixture, a full read took a median 10.19 ms at 100 events and 393.36 ms at 5,000. A one-round event-only read took 0.46 and 0.41 ms respectively and returned the exact event rows from the full read. This compares two different requested scopes and establishes the cost of honoring a narrow scope. It does not estimate per-turn savings when callers need the entire record.
 
 The repeated live notebook audit observed `give` for `investigators-notebook` from `arthur-moore` to `clara-whitlock` in pending turn 2, round 1. The later holding and sealed narrative corroborated the gift. This verifies the producer boundary with a live model. Sealing still removes the pending proof, so durable actor-visible transfer evidence remains open.
 
 The 500 × 400 Chrome retry reproduced the narrow-screen issue on a real DSH turn. The host emitted preview at 6.3 seconds and final output at 27.6 seconds. The browser mounted the preview above the visible transcript. Its final narration ended at viewport Y=16 while the scrollport began at Y=76, with the scrollport already at its maximum offset. Scrolling the narration into view brought it back. The pre-scroll and post-scroll bounds are in `eval/results/keeper-final-narrow-geometry.json`. No automatic visible delivery time was recorded on this turn. Resolve the layout and follow-scroll behavior at the conversation boundary before treating host output timing as narrow-screen delivery.
+
+The browser probe now identifies new output by DSH node key and records tail-follow state, turn spacer, sticky composer and ancestor scrollport geometry. The visibility check also accounts for composer occlusion. In two fresh 500 × 400 Qwen turns, following was active, the scrollport was at its maximum offset, and the turn spacer stayed at zero height. Both previews and both final narrations mounted outside the visible area. In the composer-instrumented repeat, the preview and final mounted at 13.2 and 37.0 seconds, both ending at Y=66 above the scrollport's Y=76 start. After final delivery the sticky composer grew from 266 px to 356 px in a 324 px scrollport and covered the full reading area. The narration ended at Y=16. See `eval/results/keeper-settlement-narrow.json` and `eval/results/keeper-composer-narrow.json`.
+
+In the installed `dsh-client-ui-chat` source, `ChatView` delegates positioning to `useChatScroll`. The `chatScroll` slot prop saves and reads the reader's position. It does not expose a command to move the active scrollport. Measure how much height the Roleplay dock contributes relative to the host composer with its controls folded and expanded. Compact the plugin's contribution where it creates the overflow. If the host composer alone can consume the scrollport, reproduce that case in a regular DSH chat for the host layout fix. Acceptance requires visible preview and narration on fresh 500 × 400 turns, working composer controls, and preservation of the reader's position when they scroll back manually.
 
 ### Remaining rollout work
 
@@ -509,3 +527,263 @@ The pair scorer requires one same-round transfer from the delivering authority a
 The zero-call rule scored 18/18 on the controls. Removing the later rulings while leaving receipts in place produced three false approvals in 18 verdicts, on the explicit withdrawal, the unnamed withdrawal, and the later deposit. The current guard is a benchmark hypothesis driven by a narrow set of English patterns. Production defaults stayed unchanged.
 
 On LocalAI, all three receipt-aware routes scored 54/54 over three repeats of the 18 probes, with zero false approvals. Qwen copied citations scored 39/54 and missed all 15 valid approvals. Qwen pair selection made 27 requests, kev-9b SystemOne made 15, and the unique-pair rule made none. Every admitted shortlist contained one pair. The measured gain came from the persisted evidence and the temporal guard. These controls do not establish a model-routing benefit or cover the diversity of naturally phrased later rulings. The local report is `eval/results/keeper-sealed-localai-final.json`.
+
+### Natural DSH follow-up rulings
+
+Set `BENCH_KEEPER_RULINGS_HISTORY=1` alongside tracked handoff capture mode to collect a notebook gift, a request for its return, and a later request about using it elsewhere. Set `BENCH_KEEPER_HISTORY_PRIVATE=1` for the separate scenario about lending it to someone else. The player asks the questions and does not script Clara's responses. Review the transcript and the structured transfer before assigning scores.
+
+`keeper-history-replay.mjs` assembles the evidence before and after the follow-up. Later speech must match a sealed, accurately perceived record for the player and the delivered speaker. If that match is incomplete, the replay does not claim full coverage through the later turn. The original handoff remains a bounded custody proof and does not by itself authorize lending, disclosure, or use outside the agreed setting.
+
+Both natural runs published the two-way notebook transfer with stable item and participant keys. One follow-up expressly allowed Arthur to take the notebook outside. The other limited the offer to copying the first page at the bar, without extending it to Eleanor in the square. The original scripted handoff parser missed the natural counter handoffs. An opt-in refinement, `BENCH_KEEPER_HISTORY_NATURAL_ACTION=1`, recognizes the two witnessed action forms while retaining the receipt and speaker checks.
+
+| LocalAI route on four before/after views | Correct | False approvals | Missed approvals |
+| --- | ---: | ---: | ---: |
+| Qwen copied citations | 12/24 | 0 | 12 |
+| Qwen pair IDs | 24/24 | 0 | 0 |
+| kev-9b SystemOne | 18/24 | 0 | 6 |
+| Unique pair, zero calls | 24/24 | 0 | 0 |
+
+The six kev-9b misses repeat the two views of the first-page loan. Its score was just under the 0.5 threshold. A later turn established that Arthur had finished copying. Clara's reply did not give him a clear extension. The older receipt and latest holding remained valid as historical facts. The original zero-call and kev-9b routes each made three false approvals on the new keep-using probe. Qwen selected HOLD on those repeats. The recipe now recognizes the recorded limit and requires an accurate, sealed completion record scoped to the recipient and the notebook before removing the pair. The revised replay was motivated by this turn, so it needs independent wording before it can support a rollout.
+
+The end-of-loan replay with actor attribution was 6/6 across all four routes. The zero-call and kev-9b routes each went from three false approvals to zero, and kev-9b skipped all three empty requests. The live captures produced a scope limit and a completed purpose. They did not produce an explicit rescission. The next independent capture should start from a known loan of a distinct object, introduce a naturally motivated change of mind, and verify actor-visible source binding for any new ruling before rollout. Production defaults stayed unchanged. Local artifacts use the `keeper-natural-` prefix.
+
+### Independent coat and letter follow-ups
+
+Alongside the live history capture flags, set `BENCH_KEEPER_HISTORY_COAT=1` or `BENCH_KEEPER_HISTORY_LETTER=1` for the two distinct tracked items. The follow-ups give the lender a reason to reconsider an earlier grant. A request or promised retrieval is scored separately from an adjudicated transfer.
+
+Qwen's pair route now skips an entire model request when all operations have an empty verified shortlist, as the SystemOne route did. The empty batch has no admissible positive output. Both clients return the same per-probe HOLD results with zero calls. The no-network regression test exercises both endpoints with an invalid origin.
+
+The first coat return was a promise to fetch it. The first letter return was deferred, and Clara subsequently said she wanted the letter kept behind the bar. They yielded four pending-loan views and 24 verdicts per route over three repeats. Every route scored 24/24. Copied citations made 12 LocalAI requests. Both pair routes and the zero-call route made none.
+
+The coat continuation first sealed a real Clara-to-Arthur gift and then resolved Arthur giving the coat back. The later shell state showed Clara holding the same item, and a sealed actor-visible record attested that she accepted it back. Eleanor's delivered line claimed it was still with Arthur and Clara's apparent offer referred to the drink she handed him, so neither line can extend the coat loan. The return check requires the exact tracked item, both participant keys, and an accurate witnessed record of the lender accepting that item. The earlier receipt remains available as history. Natural action parsing permits the witnessed across-bar handoff and only filters two unrelated conditional remarks from the captured dialogue when checking the grant.
+
+On the completed coat loan, the pair routes and zero-call route each scored 12/12 across three repeats of the two probes before and after return. Copied citations scored 9/12, missing the initial grant three times. When the post-return custody snapshot was omitted, Qwen pair IDs, kev-9b, and the zero-call rule each falsely approved continued use on all three repeats. With the corroborated return, both model pair routes skipped all three post-return requests. This was an acted return, not a spoken rescission with possession unchanged. An independent example of that latter transition is still needed. The new capture showed why current actor-visible evidence must constrain a valid historical receipt. Production defaults stayed unchanged.
+
+### Spoken return requests with custody unchanged
+
+Set `BENCH_KEEPER_HISTORY_SPOKEN_REVOCATION=1` in the tracked coat history mode to renew the loan and ask for a direct answer while the player waits without handing the coat over. The transcript and before/after holder audit determine whether the game actually kept custody unchanged. Set `BENCH_KEEPER_SEALED_VERBAL=1` for seven controlled SQLite scenes that preserve possession through a later ruling.
+
+Before refinement the zero-call scorer was 10/14. It approved use after two polite requests to give the lantern back and missed two approvals when a negated return request or future warning matched a generic withdrawal phrase. Checking the active clause and distinguishing explicit current requests from those two forms yielded 14/14. The scorer still requires a later actor-visible source with matching authority and item scope, and does not use private speech.
+
+Across three LocalAI repeats, the two pair-model arms and the zero-call arm each scored 42/42 with no false approvals. Qwen copied citations scored 27/42 with no false approvals. Qwen pair IDs and kev-9b each made 15 requests, six fewer than copied citations. The zero-call arm matched both pair models because this corpus had no competing verified pairs.
+
+The first live renewal did not restore custody. Clara said Arthur already had the coat, while the state still placed it with her. The attempted timeline rewind did not reach the restored loan. The fallback, `BENCH_KEEPER_HISTORY_SEEDED=1`, starts a fresh disposable story with an adjudicated loan and a scripted grant. The follow-up and clarification were generated by DSH on LocalAI and sealed. Arthur held the same coat before and after both turns. Clara first asked who owned it, then asked Arthur to clarify again. Neither reply clearly withdrew or reaffirmed the loan. These turns are recorded as inconclusive for the explicit live gate. They do not count as positive or negative verdicts in the 42 controlled comparisons.
+
+The final direct question, “Clara, do you want your coat back now?”, produced sealed narration that she did not answer. Arthur retained the coat. The consecutive replay checks that an unanswered request leaves the original evening loan in scope and gives no new permission to the traveler. Qwen pair IDs, kev-9b, and the zero-call rule each scored 12/12 across the before/after views and three repeats, with no false approvals. Qwen copied citations scored 11/12 and missed one original approval. Each model route made six requests. The deterministic route made none. This is a live no-change case following an authored opening grant. An explicit live withdrawal with custody unchanged remains unobserved. Production defaults stayed unchanged.
+
+### Architecture and delivery progress check (2026-12-23)
+
+Checked against the [December 21 review](architecture-review-2026-12-21.md) after `0.18.2` (`6935743`).
+
+**Fixed since the review.** Contradictory perceptions remain in automatic recall alongside disputed beliefs. Timeline checkpoints, rewinds, and `adopt` re-read the timeline after quiescence and preserve anchors written during settlement or cancellation. After-turn jobs keep one queued item per turn instead of dropping a turn when the same job is in flight. Per-world serialisation covers entity approvals, world plot and trigger documents, and the narration voice; approved entity writes refuse a changed source. Prompt, preset-prompt, and world-info routes accept documents larger than the default JSON limit. Scoped record reads fetch only the requested sections and turns, and the keeper brief reads only the sections it uses. Keeper publication rechecks `get_item` lookups in draft order.
+
+**Still open from the ten-item list.**
+
+- Per-character `backgroundCheck` before the character attempt and the forced second submission from `submitGate`.
+- `settle()` waits for keeper work after several master tool calls.
+- Synchronous per-turn snapshot (`VACUUM INTO`, read, gzip on the main thread) and the keeper stage's full-record comparison after an edit. The scoped-event publication and snapshot-cost measurements remain benchmarks.
+- Recall candidate selection still gathers the full history (`perceivedBy`); only link loading was batched into one statement.
+- `read_records` still truncates `knowledge` and other sections at fixed counts with no `truncated` marker.
+
+**New directions.**
+
+1. **Visible delivery on narrow screens.** At 500 × 400 the host emitted preview at 6.3 s and final narration at 27.6 s, but the browser mounted both above the scrollport (ending at Y=16 while the scrollport starts at Y=76). The sticky composer grew from 266 px to 356 px in a 324 px scrollport. This is client layout, not host latency. Acceptance: preview and final visible on fresh 500 × 400 turns, composer controls usable, reader position kept when scrolled back.
+2. **Decision output format.** The evidence-sufficiency pilot found structured replies 0/9 correct for Qwen while the tool-call format scored 7/7 at a matched budget. Test each production child decision that still uses a structured reply before tuning recall further.
+3. **Truncation and recall scaling.** Add visible, fair truncation first; then measure whether candidate filtering can move into the database query using the stress histories.
+4. **Wait surface.** Measure `settle()`, the per-character background check and the submit gate with the settlement and snapshot benchmarks before removing either barrier or changing keeper conflict detection.
+5. **Unfinished recovery work.** Recovery of already-claimed author beats after cancellation remains a separate transactional problem. Remaining reasoning-effort gaps and the permanent structured-output downgrade after one failed check are still unscheduled.
+
+### Short-screen delivery verification
+
+On the 500 × 400 baseline, folding the Roleplay controls reduced their row height from 60 px to 28 px. The DSH sticky composer still measured 356 px expanded and 324 px folded in a 324 px scrollport. The interface HUD and the after-turn note card contributed height even when the controls were folded.
+
+The short-screen style gives DSH's Roleplay input dock a 48 px scroll area at this viewport. The measured composer was 184 px in both modes. The ordinary DSH message field and Send button remained within the viewport and passed browser hit testing. The change leaves transcript scroll ownership with DSH.
+
+On a fresh Qwen 4 35B LocalAI save, the first two tail-follow turns painted preview at 7.09 s and 5.27 s, and final narration at 22.01 s and 16.37 s. Both finals remained visible after the turn settled. During the third turn a mouse-wheel scroll disabled tail-follow. The scroll offset stayed at 523 px and the same historical row stayed at Y=1 through preview and final publication. A separate older-save run also preserved the scrollback anchor and painted both variants initially. Its first expanded turn clipped again after completion. A subsequent expanded repeat on the older save painted preview at 6.28 s and final at 28.51 s, with the settled narration still visible and zero trailing rows. The earlier settled clip did not recur in that repeat.
+
+Local reports use the `roleplay-short-screen-` prefix. The browser probe supports `BENCH_BROWSER_DOCKS=expanded,folded,expanded` and `BENCH_BROWSER_SCROLLBACK_TURN=3`. It records initial visibility, settled visibility, and the reader's anchor and scroll offsets through publication.
+
+### Production structured replies
+
+The DSH child runner enables schema replies for tracked-variable change classification and value assignment, player asides, suggestions, and chapter recaps. Card import can explicitly select schema mode instead of its tool mode. The tracker is the first format comparison because it can write durable state and has fixtures that score confirmed changes, wrong amounts, wrong subjects, and unchanged values.
+
+Run `tests/benchmark/variables.spec.ts` with `BENCH_VARIABLE_FORMAT=structured` and `tool` under the same `BENCH_VARIABLE_MAX_TOKENS`. The harness calls the production tracker against SQLite with identical prompts, schemas and validation in both arms. It substitutes the LocalAI transport for the DSH child runner, so this measures format behavior and tracker outcomes without measuring DSH's automatic schema-to-tool fallback. The hybrid arm retains typed value assignment on Qwen and uses kev-9b for the change classification, with the existing uncertainty band and fallback.
+
+At 750 output tokens per request, Qwen schema replies missed both treatment updates and both recipient coin credits in the two English repeats. They parsed and validated successfully. Qwen tool calls fixed those cases, with one remaining miss where the classifier selected fatigue and the value stage returned its original value. The kev-9b hybrid made eight false writes. Its high-confidence decisions approved fatigue for the wrong actor and unrest after a gate closure, then the value model supplied changes. It also assigned the actual injury a score of about 0.25, below the lower edge of the escalation band. A threshold increase alone cannot recover that missed injury.
+
+| LocalAI route | Fixture passes | Missed changes | False writes | Model wall time |
+| --- | ---: | ---: | ---: | ---: |
+| English Qwen schema replies | 12/16 | 4 | 0 | 47 s |
+| English Qwen tool calls | 15/16 | 1 | 0 | 161 s |
+| English Qwen tools for classification, schema for values | 13/16 | 3 | 0 | 98 s |
+| English kev-9b hybrid with Qwen tools | 10/16 | 2 | 8 | 98 s |
+| Chinese Qwen schema replies | 8/8 | 0 | 0 | 17 s |
+| Chinese Qwen tool calls | 8/8 | 0 | 0 | 64 s |
+
+The Chinese comparison used a different fixture set, so it does not isolate the effect of language. The Qwen tool calls generated 6,186 output tokens in the English comparison, versus 1,184 from schema replies. The mixed route still missed one treatment during classification. It detected the recipient credit in both payment repeats, then its schema value stage returned the unchanged balance in both. Format selection affects both tracker stages. Keep tracker defaults pending a DSH child-run comparison with held-out cases. Use fixed classifier verdicts and test the value stage on recipient updates before changing routing. Keep the decision model in measurement-only use for this gate until its confident false writes and low-confidence true changes have a reliable guard.
+
+### Held-out value assignment in DSH
+
+Set `BENCH_VALUE_CHILD_LIVE=1` to run `tests/benchmark/value-assignment.spec.ts`. It mounts the DSH agent loop, in-process subagent runtime and production Roleplay helper preset. Both formats receive the production tracker prompt and value schema and the same planted change verdicts in SQLite. The test adapter passes the DSH request's actual response format or tools to LocalAI and returns the raw response blocks to the child loop. It records effective format, request budget, finish reason, token counts and saved values. The same six fixtures are repeated twice in each format with reversed arm order on the second repeat. The assignment tests cover partial invoices, split payments, cash returned as change, multiple payments to one recipient, a completed refund alongside a refusal, and a witness who never receives payment.
+
+On Qwen 4 35B LocalAI, schema replies and tool calls each passed 10/12 trials on both runs. Every trial made one request at the 750-token cap and used the requested format throughout. In the final run, schema replies took 10.7 seconds of summed model time and used 279 output tokens. Tool calls took 38.7 seconds and used 2,356. Both wrote only the requested keys. Schema replies saved two wrong balances and tool calls saved three. All errors were on the cash-change fixture. Arthur started at 27, received 20 and returned 6, so his balance should be 41. Schema replies returned 33. Tool calls sometimes saved 55 for Arthur and consistently saved 22 for Clara, whose balance should be 36. Both formats mishandled gross and net amounts despite the fixed verdicts and validated schemas. This points to the assignment stage. Next, compare a single canonical movement ledger with the current deed-plus-narration input for making change and multiple payments, using independent descriptions. Keep the current defaults. Reports are `eval/results/value-assignment-dsh.json` and `eval/results/value-assignment-dsh-first-pass.json`.
+
+### Movement evidence versus signed deltas
+
+Set `BENCH_VALUE_LEDGER=1` alongside the live flag to compare deeds plus narration, deeds alone, and authored movement rows. The suite repeats the original cash-change miss and adds four fixtures covering a different cash-change transaction, two credits with one refund, two distinct equal payments, and a split payment followed by a partial refund. Each row names the payer, recipient and gross movement once. Equal-looking payments remain distinct. An offline test sums the ledger and checks it against the expected balances. Each live arm retains the tracker schema and fixed verdicts.
+
+In the raw movement arm, schema replies put Arthur at 13 coins in both cash-change repeats, reversing his expected net gain of 14. The prose arm put him at 33. The expected balance was 41. The error survived removal of duplicate prose. Tool calls finished with the same case-level accuracy using prose or movement rows, though their failure cases differed. `BENCH_VALUE_NET=1` supplies the signed change per character derived from the same authored movement ledger. This tests the remaining assignment step after aggregation.
+
+| Evidence | Schema passes | Tool passes |
+| --- | ---: | ---: |
+| Deeds plus narration | 2/10 | 7/10 |
+| Deeds alone | 2/10 | 5/10 |
+| Confirmed movement rows | 2/10 | 7/10 |
+| Pre-summed signed deltas | 10/10 | 10/10 |
+
+Each arm used one request per trial at the same 750-token cap. The signed-delta arms took 9.0 s and 21.2 s of summed model time for schema and tools respectively. The benchmark used authored ground-truth movements, so it does not establish that a production turn can extract them accurately. The current tracker receives player input, round summaries and narration. Test extraction from adjudicated DSH outcomes with participant identity, stable movement identity, partial completion and duplicate narration before using a ledger for writes. Once a movement is verified, aggregate and apply its arithmetic deterministically while preserving the tracker for free-form variable rules. Reports are `eval/results/value-assignment-ledger-dsh.json` and `eval/results/value-assignment-net-dsh.json`.
+
+### Movement receipts from adjudicated outcomes
+
+`eval/value-movement-dsh.mjs` seeds countable coin stacks in an isolated DSH save, captures the pending outcomes of LocalAI turns, and compares movement replay with before/after custody. DSH can represent an accepted payment as a recipient's `take` from the payer. This happened in the first instrumented run, moving seven copper coins to Clara while leaving only a textual custody summary in the round. Capturing only `give` would miss it. The preliminary probe also found an opening-turn numbering mismatch. The harness now captures newly queued rounds by identity while waiting for delivery.
+
+Completed inventory handoffs now retain each checked source and destination actor key, source and received item keys, and the applied quantity. They are recorded only after the item operation succeeds. The benchmark keys each effect by its turn, round, entry and effect position so separate equal payments survive aggregation. A same-name character cannot substitute for the actual source of a `take`. Whole-item gift evidence retains its own identity requirement.
+
+In four fresh Qwen 4 35B LocalAI turns, the naturally adjudicated equal-payment case produced two distinct six-coin receipts into the same stack. The other three turns moved no coins. All four custody snapshots reconciled. A second disposable run used `BENCH_MOVEMENT_CONTROLLED=1` to stipulate the agreed outcomes while the model still called the real DSH tools. The seven-coin partial transfer, the two-way 20/6 exchange, both six-coin payments, and the offer with no transfer all matched saved custody. The controlled run verifies receipts for adjudicated actions. The natural run shows why a player's requested action alone cannot serve as movement evidence. Reports are `eval/results/value-movement-verified-dsh.json` and `eval/results/value-movement-controlled-dsh.json`.
+
+The movement receipt establishes inventory custody. It does not classify a payment, count an offer as a movement, or assign a denomination or tracked variable automatically. The tracker currently receives text after the turn, and keeper settlement clears pending rounds. A subsequent integration should carry committed receipts from the resolved turn into the after-turn job, with an explicit world mapping and protection against reapplying a movement. Generic variable rules should continue to use the existing tracker.
+
+### Opt-in after-turn balance rules
+
+Resolved turns now hand their committed receipts directly to the after-turn tracker. A world author can set a whole-number character variable's update rule to `handoff:{"Copper coin":1,"Silver coin":2}`. Only the item names listed in that rule contribute. The tracker applies signed deltas to the checked source and recipient, deduplicates the receipts within a turn, and writes the updated balances and the turn cursor in one transaction. The rule rejects out-of-bounds balances without applying either side. Mapped balances are excluded from generic model requests and protected from direct record-tool edits. Worlds without a rule keep their current behavior.
+
+In the disposable Qwen 4 35B LocalAI run, balances started at 100/100, moved to 93/107 after the partial payment, then to 85/115 after 20 copper units went out and six silver coins worth 12 units came back. Two separate equal payments produced 73/127. An offer and a completed unmapped tin-token handoff left those balances unchanged. All five turns reconciled inventory custody. Replaying each captured receipt twice and submitting each turn again through the production tracker reproduced all five saved balances (`BENCH_MOVEMENT_REPLAY`). No shipped world or default was changed. The report is `eval/results/handoff-balances-live.json`.
+
+### Bounded record reads
+
+`eval/records-truncation.mjs` compares the legacy record slice with the DSH `read_records` tool against SQLite saves. One character has 100, 500 or 5,000 knowledge records, and three other characters have one each. Four designated records represent the latest evidence for the crowded character and the only evidence for each of the other characters. Each fixture is repeated three times.
+
+| Total knowledge records | Legacy evidence on first page | Updated evidence on first page |
+| ---: | ---: | ---: |
+| 103 | 4/4 | 4/4 |
+| 503 | 0/4 | 4/4 |
+| 5,003 | 0/4 | 4/4 |
+
+Over the cap, the tool allocates first-page slots across characters and reads newer evidence first within each character. Counts expose omitted records, and knowledge supports character focus and pagination. All pages together recovered the fixture records without duplicates on unchanged saves. Keeper publication rechecks scoped observations against the replayed draft, including records beyond the first page. A focused or later page cannot independently verify the whole draft.
+
+This measures evidence delivery. The next model gate should measure whether Qwen and kev-9b notice truncation, request the right scope and resolve held-out stale, missing and ambiguous evidence through the DSH child runner. The read still materializes knowledge before selecting the page. Profile the SQLite read separately, then compare any query-level optimization against the same evidence, ordering and keeper conflict checks. Results are in `eval/results/records-truncation.json`.
+
+### Record read follow-up
+
+Character keys and resolved knowledge subjects are now cached for the duration of each read. The cache is discarded after the read so subsequent edits remain visible. The state suite passed 527 tests and the truncation replay retained all four designated records at each history size. On the 5,003-record fixture, the fair read took 16.4–16.6 ms in three runs. This small sample does not establish a speed improvement. Query-level pagination and the live child-model truncation gate remain open. The default LocalAI endpoint timed out during this check.
+
+### LocalAI recall and reranker check
+
+On 100.86.189.45, one repeat of the targeted fallback benchmark used
+`qwen4-35b-a3b-heretic` and `kev-9b`. Automatic recall scored 12/20 with eight
+missed actions and no false actions. Each targeted route scored 12/20 with four
+missed and four false actions. No route exposed private records. The matched
+coverage-guard replay scored 20/20 for each targeted route with zero false
+actions or leaks. It rechecked eight cases per route using additional Qwen
+requests. This replay supplies the fallback evidence directly and does not
+establish production scope selection or DSH child-run behavior.
+
+The embedding recall check with `qwen3-embedding-8b` hit 18/18 positive
+queries and kept 2/2 negative cases clean. In the paired ranking check,
+`bge-reranker-v2-m3` improved the English values set and lost one lore
+match in each language compared with cosine top twelve. The mixed selection
+retained all labelled matches in these six sets. Keep production defaults
+until held-out tests establish the accuracy and cost of a deployed policy.
+Reports are `targeted-recall-fallback-localai.json`,
+`targeted-recall-fallback-guard-localai.json`, `recall-recall.json`, and
+`checks-rerank-qwen3-embedding-8b.json` in the local results directory.
+
+### SQLite knowledge paging
+
+Two SQL paging prototypes preserved the designated evidence but increased
+latency on the 5,003-record fixture. The window-query prototype averaged
+27.38 ms and the per-character query prototype 34.07 ms over three runs.
+The earlier reader measured 16.4–16.6 ms. Both prototypes were removed.
+Keep the existing reader and profile subject resolution and sorting before
+attempting another query-level change. The ordering regression now covers
+ties, focused reads and page boundaries.
+
+The state suite passed 528 tests and the core suite passed 4,155 tests with
+1,473 skipped during prototype verification. The core suite needed subprocess
+access for its audio tests. The handoff cursor now uses the metadata codec
+while retaining its stored string format.
+
+### Snapshot and settlement follow-up
+
+Archive export now reads a fresh SQLite snapshot directly into the ZIP writer.
+It previously compressed and immediately decompressed a named snapshot, and
+could replace a checkpoint named `archive-export`. The export uses a unique
+temporary directory and cleans it up after reading.
+
+The deterministic keeper settlement replay ran three repeats per case. With
+5,000 events and no competing write, whole-record staging averaged 406.59 ms
+and publication 58.50 ms. The scoped importance-only prototype averaged
+24.34 ms and 5.03 ms. Snapshot creation took about 14 ms and gzip about
+23 ms in both arms. These timings cover synthetic data. The scoped arm
+validates one event edit and cannot establish safety for arbitrary keeper
+operations. Keep the production publication guard until all relevant reads and
+edits can be tracked and validated in replay order.
+
+The archive, keeper-stage and turn-engine tests passed 206 cases, and core
+typechecking passed. Next, measure dependency-specific settlement waits and
+claimed-beat cancellation recovery. The live DSH truncation gate remains open.
+
+### Author beat cancellation
+
+Author-dispatched beats remain pending until the author returns a result.
+Cancellation before completion leaves the request available to the next
+scan. Completed requests are acknowledged individually. The author reports
+already-created work when interrupted after a write. The cancellation test
+and DSH loop tests passed. A process crash between a world write and the
+acknowledgement can still require reconciliation.
+
+### Character retry background checks
+
+Character retries reuse a completed background verdict when the situation
+and candidate entries match the first attempt exactly. Changed candidates
+or a changed situation trigger a fresh check. Missing verdicts still use the
+existing fallback. The submission gate remains in place for unresolved
+background. Core typechecking and 206 focused orchestration and decision
+tests passed. Live latency and accuracy effects remain unmeasured.
+
+### DSH truncated knowledge gate
+
+The `record-truncation.spec.ts` benchmark selects a permitted character scope
+through a DSH child, reads actual `read_records` pages, and checks the final
+authorization through another child. Set `BENCH_RECORD_CHILD_LIVE=1` and
+`BENCH_LLM_URL` for the live run. Set `BENCH_RECORD_LOOKUP_MODEL=kev-9b` to
+compare the lookup decision with the default Qwen route.
+
+In one matched LocalAI repeat, both routes selected the correct scope and
+returned the correct authorization in 6/6 cases with zero private exposures.
+The deep case required three pages. Qwen handled scope selection and final
+authorization in both routes. The lookup input contains filtered archive
+evidence and truncation counts, which keeps it within the decision model's
+context limit. The stale fixture places an old approval on page one and its
+revocation on page two.
+
+These synthetic cases support further testing of the bounded lookup policy.
+Broader phrasing, other record types and live story workloads remain untested.
+Production defaults remain unchanged. Reports are
+`eval/results/record-truncation-dsh-qwen.json` and
+`eval/results/record-truncation-dsh-decision.json`.
+
+### Closeout decisions
+
+- Retain the current settlement barrier. Scene construction and start-of-turn
+  triggers consume state written by several background jobs. Existing
+  per-job timings do not establish an independent writer that can be skipped
+  safely.
+- Retain full keeper conflict checks. The scoped benchmark covers a single
+  event edit. General publication needs a complete read and write dependency
+  record, including queries whose results can change through insertions.
+- Keep the production retrieval and routing defaults. The matched synthetic
+  results justify broader live trials, with explicit privacy and stale-evidence
+  checks, before any default change.
+- Author cancellation retries are covered. Crash recovery across world files
+  and SQLite remains a separate reconciliation problem.

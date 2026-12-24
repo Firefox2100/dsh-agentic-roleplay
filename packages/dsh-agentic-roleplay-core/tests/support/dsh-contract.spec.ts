@@ -80,6 +80,11 @@ describe('the DSH this bundle is built against', () => {
     const client = readFileSync(join(dirname(require.resolve('@deepseek-ai/dsh-client-ui-conversation/package.json')), 'lib', 'client.js'), 'utf8')
     expect(client).toMatch(new RegExp(`\\.[A-Za-z0-9]+${SCROLL_BODY}\\{`))
   })
+
+  it('still renders the conversation input dock used by the short-screen layout', () => {
+    const client = readFileSync(join(dirname(require.resolve('@deepseek-ai/dsh-client-ui-conversation/package.json')), 'lib', 'client.js'), 'utf8')
+    expect(client).toContain('conversation.input.dock')
+  })
 })
 /**
  * The version-sensitive uses listed in docs/docs/specifications/dsh-api-contract.md. Each one is read

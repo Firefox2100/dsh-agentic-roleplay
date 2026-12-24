@@ -10,10 +10,12 @@ if (!startupLog || !/^\d+$/.test(port ?? '') || !output) {
 const login = readFileSync(startupLog, 'utf8').match(/https?:\/\/\S+\?token=\S+/)?.[0]
 if (!login) throw new Error('DSH startup log has no login URL')
 const dsh = await Dsh.connect(login)
-const label = 'Narrow preview benchmark'
-const story = await dsh.start({ world: 'blackwater-observatory', player: 'arthur-moore', name: label,
-  settings: { diagnostics: { keepRuns: true }, images: { mode: 'manual' }, suggestions: { count: 0 } } })
-writeFileSync(output, JSON.stringify({ id: story.id, directory: story.directory }))
+const label = process.env.BENCH_BROWSER_STORY_NAME ?? 'Narrow preview benchmark'
+if (!process.env.BENCH_BROWSER_REOPEN) {
+  const story = await dsh.start({ world: 'blackwater-observatory', player: 'arthur-moore', name: label,
+    settings: { diagnostics: { keepRuns: true }, images: { mode: 'manual' }, suggestions: { count: 0 } } })
+  writeFileSync(output, JSON.stringify({ id: story.id, directory: story.directory }))
+}
 
 const tab = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()
 const socket = new WebSocket(tab.webSocketDebuggerUrl)

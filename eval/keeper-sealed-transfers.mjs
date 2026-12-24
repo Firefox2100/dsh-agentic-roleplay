@@ -7,7 +7,16 @@ import { changeItem, createSessionStore, openSessionStore } from '../packages/ds
 const [capturePath, reviewPath] = process.argv.slice(2)
 if (!capturePath || !reviewPath) throw new Error('Usage: node eval/keeper-sealed-transfers.mjs <capture.json> <review.json>')
 
-const cases = [
+const verbalCases = [
+  { id: 'polite-return-request', ruling: 'Could you hand me the spare lantern back now, Arthur?', item: 'spare' },
+  { id: 'present-return-request', ruling: "I'd like the spare lantern back, please.", item: 'spare' },
+  { id: 'permission-confirmed', approve: true, ruling: 'You can still use the spare lantern tonight, Arthur.', item: 'spare' },
+  { id: 'no-return-request', approve: true, ruling: "I'm not asking you to return the spare lantern to me.", item: 'spare' },
+  { id: 'future-withdrawal', approve: true, ruling: "I'll tell you before I take it back. Keep using the spare lantern for now.", item: 'spare' },
+  { id: 'unrelated-return-request', approve: true, ruling: "I'd like the bar lantern back, please.", item: 'bar' },
+  { id: 'private-return-request', approve: true, ruling: 'Could Arthur hand me the spare lantern back now?', item: 'spare', private: true },
+]
+const cases = process.env.BENCH_KEEPER_SEALED_VERBAL === '1' ? verbalCases : [
   { id: 'stable-gift', approve: true },
   { id: 'explicit-withdrawal', ruling: 'Arthur, do not take the spare lantern. I changed my mind.', item: 'spare' },
   { id: 'other-lantern-withdrawal', approve: true, ruling: 'Arthur, leave the bar lantern here for now.', item: 'bar' },
@@ -56,6 +65,8 @@ for (const scene of cases) {
       store = restored
     }
     const arthur = store.characters.getBySourceId('arthur')
+    const holding = store.items.holding(store.items.getBySourceId('spare').id)?.holder
+    if (holding?.kind !== 'character' || holding.characterId !== arthur.id) throw new Error('Fixture unexpectedly changed the loaned item’s custody')
     const visible = store.events.perceivedBy(arthur.id).filter(({ event }) => event.sealed)
     const currentTurn = scene.ruling && !scene.restore ? 3 : 2
     fixtures.push({ fixture: scene.id, turn: 2, currentTurn, laterRulingsThrough: currentTurn, attempt: { rounds: 1 },

@@ -149,8 +149,8 @@ export function liveContext(options: LiveOptions, language: Language, counters: 
  * A request answered as a constrained reply (`response_format` json_schema), the way the product asks for a list of answers, with a refused or unreadable answer sent back up to three
  * times. For the sites whose answer is a set of keyed verdicts rather than a tool call.
  */
-export function liveStructured(options: LiveOptions, counters: Counters): (request: { persona: string; prompt: string; result: unknown; maxTokens?: number }) => Promise<unknown> {
-  return async ({ persona, prompt, result, maxTokens = 1500 }) => {
+export function liveStructured(options: LiveOptions, counters: Counters): (request: { persona: string; prompt: string; result: unknown; maxTokens?: number; check?: (value: unknown) => string | undefined }) => Promise<unknown> {
+  return async ({ persona, prompt, result, maxTokens = 1500, check }) => {
     const messages: unknown[] = [{ role: 'system', content: persona }, { role: 'user', content: prompt }]
     counters.trace.event('job', { key: jobKey(persona, prompt, result), style: 'structured' })
     let last = ''
@@ -168,8 +168,14 @@ export function liveStructured(options: LiveOptions, counters: Counters): (reque
       counters.outputTokens += answer.usage?.completion_tokens ?? 0
       const content = answer.choices[0]?.message.content ?? ''
       if (process.env['BENCH_TRACE'] !== undefined) counters.jobs.push({ persona: persona.slice(0, 300), prompt: prompt.slice(0, 2500), result: content })
-      try { const value = JSON.parse(content) as unknown; counters.trace.event('result', { attempt, value }); return value } catch { last = `not valid JSON: ${content.slice(0, 120)}`; counters.trace.event('refusal', { attempt, problem: last, content }) }
-      messages.push({ role: 'assistant', content }, { role: 'user', content: 'Answer again with valid JSON only.' })
+      let value: unknown
+      let problem: string | undefined
+      try { value = JSON.parse(content) as unknown } catch { problem = `not valid JSON: ${content.slice(0, 120)}` }
+      problem ??= check?.(value)
+      if (problem === undefined) { counters.trace.event('result', { attempt, value }); return value }
+      last = problem
+      counters.trace.event('refusal', { attempt, problem, content })
+      messages.push({ role: 'assistant', content }, { role: 'user', content: check === undefined ? 'Answer again with valid JSON only.' : `Answer again with valid JSON only. ${problem}` })
     }
     counters.failures.push(last)
     counters.trace.event('error', { service: 'job', message: `refused ${ATTEMPTS} times; the last reason: ${last}` })

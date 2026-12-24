@@ -32,9 +32,39 @@ beforeEach(() => {
 })
 afterEach(() => { session.close() })
 
-const cast = (): void => { (afterTurn as unknown as { cast: (owner: { chat: string; turn: number }, cancel: AbortSignal) => void }).cast({ chat: 'c', turn: 3 }, new AbortController().signal) }
+const cast = (signal = new AbortController().signal): void => { (afterTurn as unknown as { cast: (owner: { chat: string; turn: number }, cancel: AbortSignal) => void }).cast({ chat: 'c', turn: 3 }, signal) }
 
 describe('a beat that has the world author make something', () => {
+  it('keeps an interrupted beat pending and retries it without repeating completed beats', async () => {
+    let started!: () => void
+    const began = new Promise<void>(resolve => { started = resolve })
+    let attempts = 0
+    const author = { create: (_job: CreateJob, signal: AbortSignal) => {
+      attempts += 1
+      if (attempts > 1) return Promise.resolve({ created: [] })
+      started()
+      return new Promise<never>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    } }
+    afterTurn = new AfterTurnJobs({ boundaries: () => ({ author }) as unknown as Boundaries, stores: () => store, track: (_chat, job) => { jobs.push(job) }, problem: message => { problems.push(message) }, written: () => undefined })
+    session.variables.set('go', 'world', 0, { value: true }, 1)
+    fireTriggers(session, { settings: DEFAULT_SETTINGS, turn: 1, round: 1, now: 0, zone: 'UTC', problem: () => undefined })
+    const cancel = new AbortController()
+    cast(cancel.signal)
+    await began
+    cancel.abort()
+    await Promise.all(jobs)
+    expect(store.claimAuthorBeats?.()).toHaveLength(1)
+    cast()
+    await Promise.all(jobs)
+    cast()
+    await Promise.all(jobs)
+    expect(attempts).toBe(2)
+    expect(store.claimAuthorBeats?.()).toEqual([])
+    expect(problems).toEqual([])
+  })
+
   it('is never told to the game master, and is made once after the turn with the drawn option in its words', async () => {
     session.variables.set('go', 'world', 0, { value: true }, 1)
     const fired = fireTriggers(session, { settings: DEFAULT_SETTINGS, turn: 1, round: 1, now: 0, zone: 'UTC', problem: (message) => { problems.push(message) } })

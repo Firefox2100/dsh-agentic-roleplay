@@ -4,6 +4,7 @@ import { characterKey, locationKey, type RecordsTarget } from './edit-types.ts'
 import { itemKey } from './items.ts'
 import { localIso } from './time.ts'
 import { describeValue } from './variables.ts'
+import type { LoreRepository } from '../repositories.ts'
 
 /** Which part of the story's records to read; all of it when left out. */
 export interface RecordsScope {
@@ -11,13 +12,21 @@ export interface RecordsScope {
   /** The time zone times are shown in; UTC when not given. */
   timeZone?: string
   /** Only these parts of the records; the others come back empty. Everything when left out. */
-  only?: readonly (keyof RecordsView)[]
+  only?: readonly RecordsSection[]
   /** Of the relationships, only those that changed in this turn or later. */
   relationshipsSince?: number
+  /** Include omitted counts and distribute the knowledge budget across characters. */
+  reportTruncation?: boolean
+  knowledgeCharacter?: string
+  knowledgeOffset?: number
 }
+
+export type RecordsSection = Exclude<keyof RecordsView, 'truncated'>
 
 /** The records as models read them (snake_case, characters by key), the counterpart of the edit's wire format. */
 export interface RecordsView {
+  /** Counts within the requested scope before the current section cap. */
+  truncated?: Partial<Record<RecordsSection, { shown: number; total: number; omitted: number; next_offset?: number }>>
   factions: { faction: string; name: string; public_state: string; inner_state: string; values: string[]; structure: string; goals: { id: number; name: string; status: string; horizon: string; priority: number; urgency: number; plan: string[] }[]; members: { character: string; role: string; rank: string; status: string; public: boolean; commitment: number }[] }[]
   faction_relationships: { from_kind: string; from: string; to_kind: string; to: string; label: string; summary: string; familiarity: number; trust: number; affinity: number; tension: number; updated_turn: number }[]
   characters: {
@@ -91,12 +100,22 @@ export function describeHolder(target: Pick<RecordsTarget, 'items' | 'locations'
 /** At most this many of what characters used to believe are shown at once, the latest. */
 const MAX_PAST_BELIEFS_SHOWN = 20
 
-export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: RecordsScope = {}): RecordsView {
+export function readRecords(target: Omit<RecordsTarget, 'transaction'> & { lore?: Pick<LoreRepository, 'get'> }, scope: RecordsScope = {}): RecordsView {
+  const truncated: NonNullable<RecordsView['truncated']> = {}
+  const cap = <T>(key: RecordsSection, rows: readonly T[], limit: number, options: { tail?: boolean; offset?: number } = {}): T[] => {
+    const offset = options.offset ?? 0
+    const shown = options.tail ? rows.slice(-limit) : rows.slice(offset, offset + limit)
+    if (scope.reportTruncation && shown.length < rows.length) truncated[key] = {
+      shown: shown.length, total: rows.length, omitted: rows.length - shown.length,
+      ...(key === 'knowledge' && offset + shown.length < rows.length ? { next_offset: offset + shown.length } : {}),
+    }
+    return shown
+  }
   const characters = target.characters.list()
+  const characterKeys = new Map(characters.map(character => [character.id, characterKey(character)]))
   const factions = target.factions.list()
   const keyOf = (id: CharacterId): string => {
-    const found = characters.find(character => character.id === id)
-    return found === undefined ? String(id) : characterKey(found)
+    return characterKeys.get(id) ?? String(id)
   }
   const factionKey = (id: number): string => { const faction = factions.find(entry => entry.id === id); return faction?.sourceId ?? String(id) }
   const socialKey = (kind: 'character' | 'faction', id: number): string => kind === 'character' ? keyOf(id) : factionKey(id)
@@ -112,7 +131,7 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
   const eventsInScope = () => scope.rounds === undefined ? target.events.list()
     : [...new Set(scope.rounds.map(entry => entry.turn))].sort((a, b) => a - b)
         .flatMap(turn => target.events.list({ turn }).filter(event => inScope(event.turn, event.round)))
-  const sections: { [K in keyof RecordsView]: () => RecordsView[K] } = {
+  const sections: { [K in RecordsSection]: () => RecordsView[K] } = {
     factions: () => factions.map((faction) => {
       const state = target.factionStates.get(faction.id)
       return { faction: factionKey(faction.id), name: faction.name, public_state: state?.publicState ?? '', inner_state: state?.innerState ?? '', values: faction.values, structure: faction.structure, goals: target.factionIntents.list(faction.id).filter(goal => goal.status === 'active' || goal.status === 'paused').map(goal => ({ id: goal.id, name: goal.name, status: goal.status, horizon: goal.horizon, priority: goal.priority, urgency: goal.urgency, plan: goal.plan })), members: target.factionMemberships.ofFaction(faction.id).map(member => ({ character: keyOf(member.characterId), role: member.role, rank: member.rank, status: member.status, public: member.public, commitment: member.commitment })) }
@@ -139,7 +158,7 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
     beliefs: () => characters.flatMap(character => target.memories.list(character.id)
       .filter(belief => inScope(belief.turn))
       .map(belief => { const evidence = target.memories.evidenceOf(belief.id); return { id: belief.id, character: characterKey(character), kind: belief.kind, text: belief.text, about: belief.about.map(keyOf), importance: belief.importance, confidence: belief.confidence, evidence_for: evidence.filter(entry => entry.relation === 'supports').map(entry => entry.perceptionId), evidence_against: evidence.filter(entry => entry.relation === 'contradicts').map(entry => entry.perceptionId), turn: belief.turn } })),
-    past_beliefs: () => characters.flatMap(character => target.memories.past(character.id).map(past => ({ character: characterKey(character), text: past.text, how: past.how, formed_turn: past.formedTurn, ended_turn: past.endedTurn ?? null, ...(past.memoryId === undefined ? {} : { belief: past.memoryId }) }))).slice(-MAX_PAST_BELIEFS_SHOWN),
+    past_beliefs: () => cap('past_beliefs', characters.flatMap(character => target.memories.past(character.id).map(past => ({ character: characterKey(character), text: past.text, how: past.how, formed_turn: past.formedTurn, ended_turn: past.endedTurn ?? null, ...(past.memoryId === undefined ? {} : { belief: past.memoryId }) }))), MAX_PAST_BELIEFS_SHOWN, { tail: true }),
     claims: () => readClaims(target).map(({ claim, verdict }) => ({
       id: claim.id, text: claim.text, by: claim.byCharacterId !== undefined ? keyOf(claim.byCharacterId) : claim.byLabel === '' ? null : claim.byLabel, asserted_in: claim.assertedEventId ?? null,
       status: claim.status, verdict, parts: claim.parts, links: claim.links.map(link => ({ event: link.eventId, as: link.bearing, part: link.part })), turn: claim.createdTurn,
@@ -148,46 +167,78 @@ export function readRecords(target: Omit<RecordsTarget, 'transaction'>, scope: R
     concealments: () => target.events.list().flatMap(event => target.concealment.hiddenFrom(event.id).map(characterId => ({ event: event.id, from: keyOf(characterId) }))),
     groups: () => characters.flatMap(character => { const members = target.groups.members(character.id); return members.length === 0 ? [] : [{ group: characterKey(character), members: members.map(keyOf) }] }),
     open_threads: () => target.threads.list('open').map(thread => ({ id: thread.id, text: thread.text, opened_turn: thread.openedTurn, ...(thread.openedEventId === undefined ? {} : { opened_event: thread.openedEventId }), player_knows: thread.playerKnows })),
-    items: () => [...target.items.list()].sort((a, b) => Number(b.notable) - Number(a.notable) || a.id - b.id).slice(0, MAX_ITEMS_SHOWN).map(item => ({
+    items: () => cap('items', [...target.items.list()].sort((a, b) => Number(b.notable) - Number(a.notable) || a.id - b.id), MAX_ITEMS_SHOWN).map(item => ({
       key: itemKey(item), name: item.name, quantity: item.quantity, quality: item.quality, state: item.container?.state ?? null, hidden: item.hidden, notable: item.notable,
       owner: item.ownerId === undefined ? null : keyOf(item.ownerId), holder: describeHolder(target, item.id, keyOf),
     })),
     variable_defs: () => target.variables.defs().map(def => ({
       key: def.key, name: def.name, description: def.description, update: def.update, kind: def.kind, subject: def.subject, only: def.only, min: def.min ?? null, max: def.max ?? null, options: def.options, default: def.default, visibility: def.visibility, baseline: def.baseline,
     })),
-    variables: () => target.variables.all().flatMap((entry) => {
+    variables: () => cap('variables', target.variables.all().flatMap((entry) => {
       const def = target.variables.def(entry.variable)
       if (def === undefined || entry.value === def.default) return []
       const key = entry.subject === 'world' ? 'world' : entry.subject === 'character' ? keyOf(entry.subjectId) : entry.subject === 'item' ? (target.items.get(entry.subjectId) === undefined ? String(entry.subjectId) : itemKey(target.items.get(entry.subjectId)!)) : placeKey(entry.subjectId)
       const about = entry.subject === 'world' ? 'the world' : entry.subject === 'character' ? characters.find(character => character.id === entry.subjectId)?.name ?? key : entry.subject === 'item' ? target.items.get(entry.subjectId)?.name ?? key : target.locations.get(entry.subjectId)?.name ?? key
       return [{ variable: def.key, subject: key, about, value: entry.value, described: describeValue(def, entry.value), baseline: entry.baseline ?? null, visibility: def.visibility }]
-    }).slice(0, MAX_VARIABLES_SHOWN),
-    engagements: () => target.engagements.list({ status: 'pending' }).slice(0, MAX_ENGAGEMENTS_SHOWN).map(engagement => ({
+    }), MAX_VARIABLES_SHOWN),
+    engagements: () => cap('engagements', target.engagements.list({ status: 'pending' }), MAX_ENGAGEMENTS_SHOWN).map(engagement => ({
       id: engagement.id, title: engagement.title, at: localIso(engagement.at, zone), until: engagement.until === undefined ? null : localIso(engagement.until, zone),
       location: engagement.locationId === undefined ? null : placeKey(engagement.locationId), participants: engagement.participants.map(keyOf), note: engagement.note,
     })),
-    relationships: () => [...target.relationships.list()].filter(relation => scope.relationshipsSince === undefined || relation.updatedTurn >= scope.relationshipsSince).sort((a, b) => b.updatedTurn - a.updatedTurn || b.id - a.id).slice(0, MAX_RELATIONSHIPS_SHOWN).map(relation => ({
+    relationships: () => cap('relationships', [...target.relationships.list()].filter(relation => scope.relationshipsSince === undefined || relation.updatedTurn >= scope.relationshipsSince).sort((a, b) => b.updatedTurn - a.updatedTurn || b.id - a.id), MAX_RELATIONSHIPS_SHOWN).map(relation => ({
       from: keyOf(relation.fromId), to: keyOf(relation.toId), label: relation.label, summary: relation.summary,
       familiarity: relation.familiarity, trust: relation.trust, affinity: relation.affinity, tension: relation.tension, updated_turn: relation.updatedTurn,
       ...earlierStates(target, relation.fromId, relation.toId),
     })),
-    knowledge: () => characters.flatMap(character => target.knowledge.list(character.id).flatMap(entry => {
-      let subject: string | undefined
-      if (entry.subjectKind === 'location') {
-        const place = target.locations.get(entry.subjectId)
-        subject = place === undefined ? undefined : locationKey(place)
-      } else if (entry.subjectKind === 'item') {
-        const item = target.items.get(entry.subjectId)
-        subject = item === undefined ? undefined : itemKey(item)
-      } else {
-        const exit = target.locations.allExits().find(candidate => candidate.id === entry.subjectId)
-        subject = exit === undefined ? undefined : `${placeKey(exit.fromId)} -> ${placeKey(exit.toId)}`
+    knowledge: () => {
+      let exits: Map<number, ReturnType<typeof target.locations.allExits>[number]> | undefined
+      const subjects = new Map<string, string | undefined>()
+      const resolveSubject = (kind: string, id: number): string | undefined => {
+        const key = `${kind}:${id}`
+        if (subjects.has(key)) return subjects.get(key)
+        let subject: string | undefined
+        if (kind === 'location') {
+          subject = places.get(id)
+        } else if (kind === 'item') {
+          const item = target.items.get(id)
+          subject = item === undefined ? undefined : itemKey(item)
+        } else if (kind === 'exit') {
+          exits ??= new Map(target.locations.allExits().map(exit => [exit.id, exit]))
+          const exit = exits.get(id)
+          subject = exit === undefined ? undefined : `${placeKey(exit.fromId)} -> ${placeKey(exit.toId)}`
+        } else {
+          const lore = target.lore?.get(id)
+          subject = lore === undefined ? undefined : lore.sourceId ?? String(lore.id)
+        }
+        subjects.set(key, subject)
+        return subject
       }
-      return subject === undefined ? [] : [{ character: characterKey(character), kind: entry.subjectKind, subject, learned_turn: entry.learnedTurn, last_observed_turn: entry.lastObservedTurn ?? null }]
-    })).slice(0, MAX_KNOWLEDGE_SHOWN),
+      const offset = scope.knowledgeOffset ?? 0
+      const groups = characters.filter(character => scope.knowledgeCharacter === undefined || characterKey(character) === scope.knowledgeCharacter)
+        .map(character => target.knowledge.list(character.id).flatMap(entry => {
+          const subject = resolveSubject(entry.subjectKind, entry.subjectId)
+          return subject === undefined ? [] : [{ character: characterKey(character), kind: entry.subjectKind, subject, learned_turn: entry.learnedTurn, last_observed_turn: entry.lastObservedTurn ?? null }]
+        }))
+      const legacy = !scope.reportTruncation || groups.reduce((sum, rows) => sum + rows.length, 0) <= MAX_KNOWLEDGE_SHOWN
+      const rows = legacy ? groups.flat() : interleaveKnowledge(groups)
+      return cap('knowledge', rows, MAX_KNOWLEDGE_SHOWN, { offset })
+    },
   }
   const included = scope.only === undefined ? undefined : new Set<string>(scope.only)
-  return Object.fromEntries(Object.entries(sections).map(([key, read]) => [key, included === undefined || included.has(key) ? read() : []])) as unknown as RecordsView
+  const view = Object.fromEntries(Object.entries(sections).map(([key, read]) => [key, included === undefined || included.has(key) ? read() : []])) as unknown as RecordsView
+  if (Object.keys(truncated).length > 0) view.truncated = truncated
+  return view
+}
+
+function interleaveKnowledge(groups: RecordsView['knowledge'][]): RecordsView['knowledge'] {
+  const rows: RecordsView['knowledge'] = []
+  const recency = (entry: RecordsView['knowledge'][number]): number => Math.max(entry.learned_turn, entry.last_observed_turn ?? 0)
+  for (const group of groups) group.sort((a, b) => recency(b) - recency(a))
+  for (let index = 0, active = groups; active.length > 0; index += 1) {
+    active = active.filter(group => index < group.length)
+    for (const group of active) rows.push(group[index]!)
+  }
+  return rows
 }
 
 /** The states a profile was in before the present one (the last three), so that "used to trust" can be told apart from "trusts". */

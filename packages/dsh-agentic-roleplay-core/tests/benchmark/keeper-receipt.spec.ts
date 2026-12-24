@@ -77,6 +77,21 @@ it('invalidates a previously issued receipt as soon as a later edit succeeds', a
   } finally { session.close() }
 })
 
+it('does not accept narrowed knowledge as the full keeper verification read', async () => {
+  const { job, session } = jobOf(CLAIMS_CASES.find(entry => entry.id === 'plain-fact')!, 'en', 'pass')
+  try {
+    const progress: KeeperProgress = { edits: 1, unchecked: true, needsFullRead: true }
+    const read = keeperTools(job, job.store.settings().memory, progress).find(tool => tool.name === 'read_records')!
+    const exec = { agent: { session: { id: job.chat } } } as never
+    await read.execute({ knowledge_character: 'mara' } as never, exec)
+    expect(progress.needsFullRead).toBe(true)
+    await read.execute({ knowledge_offset: 200 } as never, exec)
+    expect(progress.needsFullRead).toBe(true)
+    await read.execute({} as never, exec)
+    expect(keeperVerificationProblem(progress, undefined)).toBeUndefined()
+  } finally { session.close() }
+})
+
 const rows: Record<string, number | string | boolean>[] = []
 const repeat = Number(process.env['BENCH_REPEAT'] ?? '3')
 const label = process.env['BENCH_LABEL'] ?? 'keeper-receipt'

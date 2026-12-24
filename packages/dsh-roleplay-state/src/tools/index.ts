@@ -7,6 +7,7 @@ import { knowsEvent } from '../records/claims.ts'
 import { lintWorld } from '../records/lint.ts'
 import { danglingReferences } from '../records/references.ts'
 import { describeHolder } from '../records/read.ts'
+import type { RecordsSection } from '../records/read.ts'
 import { agendaAt } from '../records/agenda.ts'
 import { describeValue, shownVariables } from '../records/variables.ts'
 import { describeInstant, localIso, minuteText } from '../records/time.ts'
@@ -29,6 +30,8 @@ export interface AgentLink {
   queryVector?: (text: string, signal?: AbortSignal) => Promise<readonly number[] | undefined>
   /** The keys of variables the engine itself raises and lowers (a world's command flags): they are not listed to an agent, which would try to change them. */
   engineVariables?: () => readonly string[]
+  /** Recheck an item lookup during staged publication when the session uses a private draft. */
+  observeItem?: <T>(read: (session: Pick<Session, 'items' | 'characters' | 'locations'>) => T) => T
 }
 
 /** The vector of a text for a search, or nothing when the agent has no way to make one. */
@@ -41,7 +44,7 @@ export async function vectorOf(agent: AgentLink, text: string, signal?: AbortSig
 export type AgentResolver = (agentSessionId: string) => AgentLink | undefined
 
 /** The parts of the records `read_records` can be limited to. */
-const READ_SECTIONS = ['characters', 'factions', 'faction_relationships', 'events', 'beliefs', 'open_threads', 'items', 'relationships', 'knowledge', 'variable_defs', 'variables', 'engagements']
+const READ_SECTIONS = ['characters', 'factions', 'faction_relationships', 'events', 'beliefs', 'past_beliefs', 'open_threads', 'items', 'relationships', 'knowledge', 'variable_defs', 'variables', 'engagements'] satisfies RecordsSection[]
 
 const MAX_EVENTS = 20
 const MAX_LISTED_PLACES = 100
@@ -214,19 +217,25 @@ export function createTools(resolve: AgentResolver, options: {
       output: { schema: { type: 'json' }, render: pretty },
       isConcurrencySafe: () => true,
       async execute(args, exec) {
-        const { session } = link(resolve, exec.agent)
-        const found = session.items.list().find(candidate => itemKey(candidate) === args.item)
-        if (found === undefined) throw new NotFoundError(`there is no item "${args.item}"; list_items shows the keys`)
-        const characters = session.characters.list()
-        const keyOf = (id: number): string => { const who = characters.find(character => character.id === id); return who === undefined ? String(id) : characterKey(who) }
-        const keys = (ids: readonly number[]): string[] => ids.map(id => { const other = session.items.get(id); return other === undefined ? String(id) : itemKey(other) })
-        return JSON.parse(JSON.stringify({
-          item: itemKey(found), name: found.name, description: found.description, quantity: found.quantity, unique: found.unique, quality: found.quality, notable: found.notable, hidden: found.hidden,
-          wearable: found.wearableSlot ?? null, state: found.container?.state ?? null, owner: found.ownerId === undefined ? null : keyOf(found.ownerId),
-          where: describeHolder({ items: session.items, locations: session.locations, characters: session.characters }, found.id, keyOf),
-          inside: found.container === undefined ? null : session.items.contents({ kind: 'item', id: found.id }).map(entry => ({ key: itemKey(entry.item), name: entry.item.name, quantity: entry.item.quantity })),
-          opened_by: keys(session.items.openers({ kind: 'item', id: found.id })),
-        })) as never
+        const { session, observeItem } = link(resolve, exec.agent)
+        const key = args.item
+        const read = (session: Pick<Session, 'items' | 'characters' | 'locations'>) => {
+          const found = session.items.list().find(candidate => itemKey(candidate) === key)
+          if (found === undefined) return undefined
+          const characters = session.characters.list()
+          const keyOf = (id: number): string => { const who = characters.find(character => character.id === id); return who === undefined ? String(id) : characterKey(who) }
+          const keys = (ids: readonly number[]): string[] => ids.map(id => { const other = session.items.get(id); return other === undefined ? String(id) : itemKey(other) })
+          return {
+            item: itemKey(found), name: found.name, description: found.description, quantity: found.quantity, unique: found.unique, quality: found.quality, notable: found.notable, hidden: found.hidden,
+            wearable: found.wearableSlot ?? null, state: found.container?.state ?? null, owner: found.ownerId === undefined ? null : keyOf(found.ownerId),
+            where: describeHolder(session, found.id, keyOf),
+            inside: found.container === undefined ? null : session.items.contents({ kind: 'item', id: found.id }).map(entry => ({ key: itemKey(entry.item), name: entry.item.name, quantity: entry.item.quantity })),
+            opened_by: keys(session.items.openers({ kind: 'item', id: found.id })),
+          }
+        }
+        const result = observeItem === undefined ? read(session) : observeItem(read)
+        if (result === undefined) throw new NotFoundError(`there is no item "${key}"; list_items shows the keys`)
+        return JSON.parse(JSON.stringify(result)) as never
       },
     }),
     defineTool({
@@ -366,17 +375,31 @@ export function createTools(resolve: AgentResolver, options: {
     }),
     defineTool({
       name: 'read_records',
-      description: 'Read the records as stored: the state of every character, the events of the given rounds (or all) with who took each in and how, the beliefs formed in those turns, and the open threads.',
+      description: 'Read the records as stored. When truncated lists a section, it counts records omitted from this response. For knowledge, use knowledge_character to narrow to one character, or repeat the same scope with the reported next_offset as knowledge_offset.',
       parameters: {
         rounds: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { turn: { type: 'integer', required: true }, round: { type: 'integer', required: true } } }, description: 'Only the events and beliefs of these rounds. Leave out for everything.' },
         sections: { type: 'array', items: { type: 'string', enum: READ_SECTIONS }, description: 'Only these parts of the records (the others come back empty); leave out for all. Asking for what you need keeps the answer short.' },
         relationships_since: { type: 'integer', description: 'Of the relationships, only those that changed in this turn or later.' },
+        knowledge_character: { type: 'string', description: 'Only knowledge held by this character key. Other sections are unaffected.' },
+        knowledge_offset: { type: 'integer', description: 'Continue the knowledge section at this nonnegative next_offset from the same scope while records have not changed.' },
       },
       output: { schema: { type: 'json' }, render: pretty },
       isConcurrencySafe: () => true,
       async execute(args, exec) {
         const { session, timeZone } = link(resolve, exec.agent)
-        const view = session.records({ ...(args.rounds === undefined ? {} : { rounds: args.rounds }), ...(timeZone === undefined ? {} : { timeZone }), ...(args.sections === undefined ? {} : { only: args.sections as (keyof ReturnType<typeof session.records>)[] }), ...(args.relationships_since === undefined ? {} : { relationshipsSince: args.relationships_since }) })
+        if (args.knowledge_offset !== undefined && (!Number.isSafeInteger(args.knowledge_offset) || args.knowledge_offset < 0)) throw new TypeError('knowledge_offset must be a nonnegative safe integer')
+        if (args.knowledge_character !== undefined && !session.characters.list().some(character => characterKey(character) === args.knowledge_character)) {
+          throw new NotFoundError(`there is no character "${args.knowledge_character}"`)
+        }
+        const view = session.records({
+          reportTruncation: true,
+          ...(args.rounds === undefined ? {} : { rounds: args.rounds }),
+          ...(timeZone === undefined ? {} : { timeZone }),
+          ...(args.sections === undefined ? {} : { only: args.sections as RecordsSection[] }),
+          ...(args.relationships_since === undefined ? {} : { relationshipsSince: args.relationships_since }),
+          ...(args.knowledge_character === undefined ? {} : { knowledgeCharacter: args.knowledge_character }),
+          ...(args.knowledge_offset === undefined ? {} : { knowledgeOffset: args.knowledge_offset }),
+        })
         return JSON.parse(JSON.stringify(view)) as never
       },
     }),

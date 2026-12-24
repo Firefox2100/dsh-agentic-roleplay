@@ -4,7 +4,7 @@ import { runClaimsPass } from './claims-pass.ts'
 import { promptFor } from '../prompts/access.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ObjectJsonSchema, ToolDefinition } from '@deepseek-ai/dsh-tools'
-import { InvalidEditError, characterKey, createTools, dayPart, describeDuration, describeInstant, localTime, parseRecordsEdit } from '@dsh-agentic-roleplay/state'
+import { InvalidEditError, characterKey, createTools, dayPart, describeDuration, describeInstant, localTime, parseRecordsEdit, type AgentLink } from '@dsh-agentic-roleplay/state'
 import { zoneOf } from '../clock/story-clock.ts'
 import { FIELD_TOKENS, tokensOf } from '../agents/budget.ts'
 import { KEEPER_MINUTES } from '../agents/limits.ts'
@@ -56,13 +56,18 @@ export const keeperClaimsPrompt = (claims: 'pass' | 'keeper' | 'off'): string =>
 export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify: boolean; claims?: 'pass' | 'keeper' | 'off' }): string {
   const rounds = job.rounds.map(({ turn, round }) => ({ turn, round }))
   const first = job.rounds[0]!
-  const records = job.store.story.records({ timeZone: zoneOf(job.store.settings().clock) })
+  const records = job.store.story.records({
+    timeZone: zoneOf(job.store.settings().clock),
+    only: ['characters', 'engagements', 'variables', 'open_threads',
+      ...(memory.claims === undefined || memory.claims === 'keeper' ? ['claims' as const] : [])],
+  })
+  const events = job.store.story.events.list()
   const roundKeys = new Set(rounds.map(({ turn, round }) => `${turn}.${round}`))
-  const own = records.events.filter(event => roundKeys.has(`${event.turn}.${event.round}`))
+  const own = events.filter(event => roundKeys.has(`${event.turn}.${event.round}`))
   const known = new Map(job.store.cast().map(member => [member.key, referent(member.character)]))
-  const tags = [...tagUsage(job.store.story.events.list())].slice(0, TAGS_LISTED)
+  const tags = [...tagUsage(events)].slice(0, TAGS_LISTED)
   const labels = [...labelUsage(job.store.story.relationships.list().map(bond => bond.label))].slice(0, LABELS_LISTED)
-  const before = records.events.filter(event => event.turn < first.turn || (event.turn === first.turn && event.round < first.round)).slice(-6)
+  const before = events.filter(event => event.turn < first.turn || (event.turn === first.turn && event.round < first.round)).slice(-6)
   return [
     memory.flaky
       ? 'Perception in this chat: characters do not perceive perfectly. Mark a perception partial only when the character could take in just part of it (overheard, glimpsed), and mistaken only when the material shows it taking in something false; in both cases put the character\'s own version in content. Otherwise it is accurate and content is left out.'
@@ -152,7 +157,7 @@ function updateKeeperReceipt(job: CommitJob, progress: KeeperProgress, edit: Ret
 }
 
 /** The tools of the keeper, and what they do to the check it has to make. */
-export function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; verify: boolean; claims?: 'pass' | 'keeper' | 'off' }, progress: KeeperProgress): ToolDefinition[] {
+export function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: number; verify: boolean; claims?: 'pass' | 'keeper' | 'off' }, progress: KeeperProgress, observeItem?: AgentLink['observeItem']): ToolDefinition[] {
   const turn = Math.max(...job.rounds.map(round => round.turn))
   const since = Math.min(...job.rounds.map(round => round.turn))
   const rounds = job.rounds.map(({ turn, round }) => ({ turn, round }))
@@ -160,7 +165,7 @@ export function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: nu
   const keys = job.store.story.characters.list().map(characterKey)
   const { tools } = job.store.settings()
   const wanted = new Set(['read_records', 'edit_records', 'list_locations', 'get_location', 'list_factions', 'get_faction', 'get_item', 'get_agenda', 'list_variables', ...['search_events', 'list_threads', 'list_relationships', 'list_items'].filter(name => toolEnabled(tools, 'records', name))])
-  return createTools(() => ({ session: job.store.story, turn, policy: memory, queryVector: job.store.queryVector, timeZone: zoneOf(job.store.settings().clock) }), { write: true, characters: keys, ...(memory.claims === undefined || memory.claims === 'keeper' ? {} : { claimsElsewhere: true }) })
+  return createTools(() => ({ session: job.store.story, turn, policy: memory, queryVector: job.store.queryVector, timeZone: zoneOf(job.store.settings().clock), ...(observeItem === undefined ? {} : { observeItem }) }), { write: true, characters: keys, ...(memory.claims === undefined || memory.claims === 'keeper' ? {} : { claimsElsewhere: true }) })
     .filter(tool => wanted.has(tool.name))
     .map((tool): ToolDefinition => {
       if (tool.name === 'edit_records') {
@@ -216,7 +221,7 @@ export function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: nu
           parameters: { ...tool.parameters, properties: { ...(tool.parameters.properties ?? {}), history: { type: 'boolean', description: 'Read all rounds when no explicit rounds were supplied. Use only when you need the full history.' } } },
           ...tool.output === undefined ? {} : { output: { ...tool.output, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] } },
           execute: async (args, exec) => {
-            const { history, ...requested } = args as { history?: boolean; rounds?: typeof rounds; sections?: string[]; relationships_since?: number }
+            const { history, ...requested } = args as { history?: boolean; rounds?: typeof rounds; sections?: string[]; relationships_since?: number; knowledge_character?: string; knowledge_offset?: number }
             const result = await tool.execute({
               sections: [...VERIFY_SECTIONS], relationships_since: since,
               ...(history === true ? {} : { rounds }),
@@ -224,7 +229,8 @@ export function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: nu
             } as never, exec)
             const readsDue = requested.rounds === undefined || rounds.every(round => requested.rounds!.some(entry => entry.turn === round.turn && entry.round === round.round))
             const readsSections = requested.sections === undefined || VERIFY_SECTIONS.every(section => requested.sections!.includes(section))
-            if (readsDue && readsSections && (requested.relationships_since ?? since) <= since) {
+            const readsKnowledge = requested.knowledge_character === undefined && (requested.knowledge_offset ?? 0) === 0
+            if (readsDue && readsSections && readsKnowledge && (requested.relationships_since ?? since) <= since) {
               progress.unchecked = false
               progress.needsFullRead = false
             }
@@ -296,7 +302,7 @@ export function recordKeeper(deps: { agentOf: (chat: string) => Agent | undefine
           parent, signal, reasoningEffort: settings.reasoning.children, sampling, ...childModel(settings, 'records'), trace: childTrace(job.store, 'records', 'record keeper'),
           persona: promptFor(parent, 'roleplay/record-keeper', job.store.settings().prompts.language, { claims: promptFor(parent, keeperClaimsPrompt(memory.claims), job.store.settings().prompts.language) }),
           prompt: describePrompt(job, memory),
-          tools: keeperTools(job, memory, progress),
+          tools: keeperTools(job, memory, progress, stage.observeItem),
           external: externalGiven(parent.ctx.tools, job.store.settings().tools, 'records', presetScopeOf(parent)),
           result: memory.verify ? { ...RESULT, properties: { ...RESULT.properties, checked_revision: { type: 'string', description: 'Copy only the exact revision string returned by edit_records after comparing its receipt with the due rounds. Omit this field after read_records({}).' } } } : RESULT,
           beforeSubmit: (answer) => {

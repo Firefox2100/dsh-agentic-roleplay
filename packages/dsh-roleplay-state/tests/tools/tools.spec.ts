@@ -36,6 +36,62 @@ const run = async (name: string, args: object, write = true, id?: string) => {
 }
 
 describe('the reading tools', () => {
+  it('keeps knowledge page ordering consistent for ties, focused reads and legacy reads', () => {
+    const arthur = store.characters.getBySourceId('arthur')!
+    const alice = store.characters.getBySourceId('alice')!
+    const places = Array.from({ length: 205 }, (_, index) =>
+      store.locations.add({ sourceId: `tie-${index}`, name: `Place ${index}`, description: '', features: [] }))
+    for (const place of places) store.knowledge.learn(arthur.id, 'location', place.id, 3, true)
+    store.knowledge.learn(alice.id, 'location', places[1]!.id, 4, true)
+    const legacy = store.records({ only: ['knowledge'] }).knowledge
+    expect(legacy.map(row => row.subject)).toEqual(places.slice(0, 200).map(place => place.sourceId))
+    const first = store.records({ only: ['knowledge'], reportTruncation: true }).knowledge
+    expect(first.slice(0, 3).map(row => row.subject)).toEqual(['tie-0', 'tie-1', 'tie-1'])
+    const next = store.records({ only: ['knowledge'], reportTruncation: true, knowledgeOffset: 200 }).knowledge
+    expect([...first, ...next]).toHaveLength(206)
+    expect(new Set([...first, ...next].map(row => `${row.character}/${row.subject}`)).size).toBe(206)
+    const focused = store.records({ only: ['knowledge'], reportTruncation: true, knowledgeCharacter: 'alice' })
+    expect(focused.knowledge.map(row => row.subject)).toEqual(['tie-1'])
+    expect(focused.truncated).toBeUndefined()
+  })
+
+  it('reports capped knowledge, preserves evidence for a second character and pages without overlap', async () => {
+    const arthur = store.characters.getBySourceId('arthur')!
+    const alice = store.characters.getBySourceId('alice')!
+    store.transaction(() => {
+      for (let index = 0; index < 201; index += 1) {
+        const place = store.locations.add({ sourceId: `place-${index}`, name: `Place ${index}`, description: '', features: [] })
+        store.knowledge.learn(arthur.id, 'location', place.id, index, true)
+        if (index === 0) store.knowledge.learn(alice.id, 'location', place.id, 1, true)
+      }
+    })
+    expect(store.records({ only: ['knowledge'] }).knowledge.every(entry => entry.character === 'arthur')).toBe(true)
+    const first = (await run('read_records', { sections: ['knowledge'] })).value as ReturnType<SessionStore['records']>
+    expect(first.truncated?.knowledge).toEqual({ shown: 200, total: 202, omitted: 2, next_offset: 200 })
+    expect(first.knowledge.slice(0, 2).map(({ character, subject }) => [character, subject]))
+      .toEqual([['arthur', 'place-200'], ['alice', 'place-0']])
+    const next = (await run('read_records', { sections: ['knowledge'], knowledge_offset: 200 })).value as typeof first
+    expect(next.knowledge.map(entry => entry.subject)).toEqual(['place-1', 'place-0'])
+    expect(next.truncated?.knowledge?.next_offset).toBeUndefined()
+    const focused = (await run('read_records', { sections: ['knowledge'], knowledge_character: 'alice' })).value as typeof first
+    expect(focused.knowledge).toHaveLength(1)
+    expect(focused.truncated).toBeUndefined()
+    expect((await run('read_records', { sections: ['events'] })).value).not.toHaveProperty('truncated')
+  })
+
+  it('counts omitted items only in the requested section and resolves lore knowledge to its own key', async () => {
+    const arthur = store.characters.getBySourceId('arthur')!
+    const lore = store.lore.add({ sourceId: 'tides', title: 'Tides', kind: 'custom', summary: '', body: 'A tide.', subjects: [], related: [], sources: [] })
+    store.knowledge.learn(arthur.id, 'lore', lore.id, 1, true)
+    store.edit({ turn: 1, items: Array.from({ length: 101 }, (_, index) => ({
+      key: `object-${index}`, name: `Object ${index}`, heldBy: 'arthur',
+    })) })
+    const items = (await run('read_records', { sections: ['items'] })).value
+    expect(items).toMatchObject({ truncated: { items: { shown: 100, total: 101, omitted: 1 } }, knowledge: [] })
+    const knowledge = (await run('read_records', { sections: ['knowledge'] })).value
+    expect(knowledge).toMatchObject({ items: [], knowledge: [{ character: 'arthur', kind: 'lore', subject: 'tides' }] })
+    expect(knowledge).not.toHaveProperty('truncated')
+  })
   it('lists factions and reads their state, members, goals and relationships', async () => {
     const alice = store.characters.getBySourceId('alice')!
     const faction = store.factions.add({ sourceId: 'watch', name: 'Harbour Watch', aliases: [], summary: 'Guards the harbour.', description: '', values: ['order'], structure: '' })

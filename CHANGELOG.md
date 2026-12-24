@@ -11,9 +11,23 @@ was published from a tree whose version was never committed, so it has no tag.
 
 ### Changed
 
+- Character retries reuse the background decision when the situation and all candidate entries remain identical.
+
+- Story archives copy the live database directly before ZIP compression, avoiding intermediate snapshot compression and decompression.
+
+- Record reads cache character keys and resolve each distinct knowledge subject once per read, reducing repeated repository lookups across characters.
 - Event and character perception reads now load ordered character and item links in one SQLite statement, reducing query overhead for long recall histories.
+- `read_records` reports omitted records in capped sections and distributes capped knowledge across characters. It can narrow knowledge to a character or continue the same scope on another page.
+- The claims pass reads the due rounds' event range once and reuses it to match spoken lines and assemble evidence.
 
 ### Fixed
+
+- Author-dispatched beats are acknowledged after the author finishes, so interrupted requests remain pending for a later scan.
+
+- Handoff balance cursors use the story metadata codec, retaining the existing stored format and rejecting invalid cursors.
+
+- Lore knowledge in the records view resolves to lore keys.
+- Keeper publication rechecks the scoped records pages the keeper read, including pages outside the general settlement view.
 
 - After-turn jobs retain queued work when a prior turn is still running. Rewind, deletion, and shutdown cancel queued work and wait for active work to settle.
 - World editor and author entity writes share a per-world queue. An approved entity edit, replacement, or deletion is refused if its source changed during approval.
@@ -23,8 +37,15 @@ was published from a tree whose version was never committed, so it has no tag.
 - Preset prompt edits and world info edits accept documents that a long prompt or opening makes larger than the default request limit.
 - World plot and trigger edits share the world file queue, so concurrent changes are kept; branching a story again reads the timeline after a pending turn has settled.
 - World narration voice edits share the world metadata write queue. Character asides honor the configured child reasoning effort.
+- Calibration trims trailing slashes from endpoint URLs in linear time.
+- A historical or partial record read no longer satisfies the keeper's verification requirement. The claims pass
+  reports spoken entries that lack a matching stored event.
+- If the keeper reaches its estimated output limit before using any tool, it retries once at the configured ceiling
+  within the original deadline. Keeper traces report budget retries and receipt verification.
 
 ### Added
+
+- Added a live DSH truncation benchmark covering character scope selection, multi-page reads and approved, revoked, ambiguous, private and superseded archive access rulings. It compares Qwen and kev-9b lookup decisions.
 
 - A targeted recall benchmark compares character-scoped history with automatic recall on four operations, scoring
   false actions, missed actions, evidence delivery, and private-record exposure for Qwen and kev-9b.
@@ -44,18 +65,33 @@ was published from a tree whose version was never committed, so it has no tag.
 - Added a keeper benchmark for selecting verified speech and action pairs by ID, with an audit of item references on sealed DSH events.
 - Added a zero-call comparison for verified evidence pairs and diagnostic capture of stable whole-item gifts in pending DSH rounds.
 - Scoped record reads skip unrequested sections and fetch event rows for the requested turns directly.
+- Keeper briefs read only the record sections they use and reuse one event list for history and tag counts.
+- Keeper publication rechecks direct item lookups in draft order, including changes to fields and items outside the records view.
+- The keeper settlement benchmark measures whether a scoped event edit can publish across unrelated changes while rejecting edits to evidence from the same round. It also probes item changes outside the current settlement view.
+- The browser delivery benchmark identifies output by DSH node key and accounts for the sticky composer when measuring visible delivery on short screens.
+- The Roleplay dock scrolls within the composer on short screens, leaving room for the transcript while keeping the message field and Send available.
+- The tracked-value benchmark can compare schema replies with tool calls at the same token limit and score both through the same schema validator.
+- The value-assignment benchmark compares both reply formats through DSH's child runner with fixed change verdicts and held-out recipient cases.
+- The value-assignment benchmark can compare prose, resolved deeds, and a canonical movement ledger for payments and refunds.
+- Pending rounds retain the checked participants, quantity, and item keys when an item changes hands, including stack splits and merges.
+- Taking an item from another character checks the holder's identity even when two characters share a name.
+- Worlds can opt into deterministic after-turn balances by mapping exact item names to units in a variable's handoff rule.
 - Benchmarks now measure keeper publication conflicts, snapshot costs, and preview placement in the browser.
 - The evidence-pair benchmark checks later withdrawals and ambiguous action-to-speech adjacency before admitting candidates.
 - Sealing a DSH round preserves adjudicated whole-item transfers in a participant-scoped evidence ledger.
 - Added a sealed transfer benchmark for same-name objects, later restrictions, private records, and snapshot restoration.
+- Added multi-turn DSH benchmark captures for live notebook handoffs and follow-up permission, with later speech matched against sealed actor-visible records.
+- The live ruling benchmark checks completed loan purposes against the original limit and a sealed participant-attributed action.
+- Added live coat and letter loan scenarios that ask the lender to reconsider an earlier grant.
+- Pair-ID benchmarks skip model requests when every operation has an empty verified shortlist.
+- The live-loan benchmark checks observed returns to the lender against the exact item’s custody change before reusing an older loan.
+- Added spoken return-request controls for unchanged custody, including continued permission, future intent and private rulings.
+- The benchmark distinguishes immediate return requests from negated requests and future warnings without another model call.
+- Added a disposable, seeded coat-loan fixture for validating a live follow-up when the original loan cannot be replayed.
+- The live loan replay can include consecutive sealed follow-ups before scoring the latest ruling.
 - A live DSH replay checks mixed-operation recall against the delivered transcript using held-out synthetic histories.
 - A DSH orchestration benchmark checks that unsupported operation verdicts are refused and accepted verdicts reach the player through the out-of-character answer path.
 - A live keeper-tag benchmark compares Qwen and kev-9b scope selection on sealed DSH records, including missing and overlapping tag replays.
-
-## 0.18.2 — Pending release
-
-### Added
-
 - An evidence-sufficiency benchmark compares automatic recall, targeted reads, on-demand lookup, and authorized
   oracle evidence. It reports proposal accuracy and resulting state separately, including hidden, stale and
   uncaptured evidence.
@@ -64,18 +100,6 @@ was published from a tree whose version was never committed, so it has no tag.
 - Added a challenge set for ambiguous handover evidence and per-job settlement timing for work that blocks the next turn.
 - The keeper can request a compact read-back receipt for edits limited to due-round events and acknowledge its
   revision after comparing the stored events and perceptions with the source round.
-
-### Fixed
-
-- Calibration trims trailing slashes from endpoint URLs in linear time.
-- A historical or partial record read no longer satisfies the keeper's verification requirement. The claims pass
-  reports spoken entries that lack a matching stored event.
-- If the keeper reaches its estimated output limit before using any tool, it retries once at the configured ceiling
-  within the original deadline. Keeper traces report budget retries and receipt verification.
-
-### Changed
-
-- The claims pass reads the due rounds' event range once and reuses it to match spoken lines and assemble evidence.
 
 ## 0.18.1
 

@@ -1,4 +1,5 @@
 import type { VariableDefinition, VariableSubject, VariableValue } from 'dsh-roleplay-model'
+import { HANDOFF_RULE_PREFIX } from 'dsh-roleplay-model'
 import { InvalidEditError } from '../errors.ts'
 import type { CharacterRepository, ItemRepository, LocationRepository, VariableRepository } from '../repositories.ts'
 import { valueIssue } from '../sqlite/variable-repository.ts'
@@ -90,6 +91,7 @@ function namedVariable(variables: Pick<VariableRepository, 'defs'>, written: str
 export function planVariableChange(context: VariableContext, spec: VariableChangeSpec): VariablePlan {
   const def = context.variables.def(spec.variable) ?? namedVariable(context.variables, spec.variable)
   if (def === undefined) return { ok: false, problems: [`there is no variable "${spec.variable}" (list_variables shows them)`] }
+  if (def.update.trimStart().startsWith(HANDOFF_RULE_PREFIX)) return { ok: false, problems: [`${def.key} is maintained from committed item handoffs`] }
   const given = [spec.to, spec.by, spec.baseline].filter(value => value !== undefined).length
   if (given !== 1) return { ok: false, problems: [`${def.key}: give exactly one of to, by and baseline`] }
   const subject = subjectOf(context, def.subject, spec.subject)

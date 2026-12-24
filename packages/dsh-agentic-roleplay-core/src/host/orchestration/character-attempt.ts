@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { accessOf } from '../diagnostics/access.ts'
 import { MAX_TRACE_ACCESS } from '../../shared/trace.ts'
 import { toolEnabled } from '../../shared/tools.ts'
@@ -57,7 +58,15 @@ export async function askCharacters(deps: AskDeps, owner: TurnOwner, number: 1 |
     const carrying = store === undefined ? [] : store.carried(member.character.id)
     const knowledge = store?.knowledge(member.character.id, owner.turn, (place === undefined ? cast : place.here).map(entry => entry.character.id))
     const candidates = store === undefined ? [] : knownLore(store.story, member.character.id)
-    const verdict = store === undefined || candidates.length === 0 ? undefined : await boundaries.backgroundCheck.check({ chat: owner.chat, turn: owner.turn, store, character: member.character.name, moment: state.situation, candidates }, signal)
+    const previousBackground = number === 2 ? state.backgroundVerdicts.get(key) : undefined
+    const reusable = previousBackground !== undefined && previousBackground.moment === state.situation && isDeepStrictEqual(previousBackground.candidates, candidates)
+    const verdict = reusable ? previousBackground.verdict
+      : store === undefined || candidates.length === 0 ? undefined
+      : await boundaries.backgroundCheck.check({ chat: owner.chat, turn: owner.turn, store, character: member.character.name, moment: state.situation, candidates }, signal)
+    if (number === 1) {
+      if (verdict === undefined) state.backgroundVerdicts.delete(key)
+      else state.backgroundVerdicts.set(key, { moment: state.situation, candidates, verdict })
+    }
     const background = verdict?.give ?? []
     const affiliations = store?.affiliations(member.character.id) ?? []
     const agenda = store?.agenda(owner.turn, member.character.id)

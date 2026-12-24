@@ -838,7 +838,7 @@ export class TurnEngine {
   }
 
   private blankState(chat: string, turn: number): TurnState {
-    return { turn, phase: 'idle', cast: [], rounds: 0, situations: [], asked: [], situation: '', history: [], reports: [], outcomes: [], utterances: [], cited: new Set(), reported: new Set(), refused: 0, previewed: false, previewRefusals: 0, previewWanted: this.stores(chat)?.settings().preview.enabled ?? false, focus: [], requested: false, offstage: 0, cancel: new AbortController(), recalled: new Map(), cues: new Map(), addressed: [] }
+    return { turn, phase: 'idle', cast: [], rounds: 0, situations: [], asked: [], situation: '', history: [], reports: [], outcomes: [], utterances: [], cited: new Set(), reported: new Set(), refused: 0, previewed: false, previewRefusals: 0, previewWanted: this.stores(chat)?.settings().preview.enabled ?? false, focus: [], requested: false, offstage: 0, cancel: new AbortController(), recalled: new Map(), backgroundVerdicts: new Map(), cues: new Map(), addressed: [] }
   }
 
   /** Whether what is left for a sleeper can be answered: the story goes on by itself, on the real clock, and its characters write to the player. */
@@ -1098,6 +1098,7 @@ export class TurnEngine {
       input: state.input ?? '',
       deeds: state.history.flatMap(entry => [`${entry.name}: ${entry.summary}`, ...(entry.utterance === undefined ? [] : [`${entry.name}: "${entry.utterance}"`])]),
       narration: wordsOf(output.segments, segment => `${segment.name}: ${segment.text}`).join('\n'),
+      ...(state.handoffs === undefined ? {} : { handoffs: [...state.handoffs] }),
     }
     const startWriters = (): void => {
       if (state.cancel.signal.aborted) return

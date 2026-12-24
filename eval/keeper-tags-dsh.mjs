@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { openSessionStore } from '../packages/dsh-roleplay-state/lib/index.js'
+import { changeItem, openSessionStore } from '../packages/dsh-roleplay-state/lib/index.js'
 import { Dsh, Story } from './lib.mjs'
 
 const [startupLog, output] = process.argv.slice(2)
@@ -43,6 +43,61 @@ const prerequisiteHoldout = rulingPrerequisites && process.env.BENCH_KEEPER_RULI
 const handoffCapture = rulingsOnly && process.env.BENCH_KEEPER_RULINGS_HANDOFF === '1'
 const itemAudit = handoffCapture && process.env.BENCH_KEEPER_RULINGS_AUDIT_ITEMS === '1'
 const trackedHandoff = itemAudit && process.env.BENCH_KEEPER_RULINGS_TRACKED_HANDOFF === '1'
+const rulingHistory = trackedHandoff && process.env.BENCH_KEEPER_RULINGS_HISTORY === '1'
+const historyPrivate = rulingHistory && process.env.BENCH_KEEPER_HISTORY_PRIVATE === '1'
+const historyCoat = rulingHistory && process.env.BENCH_KEEPER_HISTORY_COAT === '1'
+const historyLetter = rulingHistory && process.env.BENCH_KEEPER_HISTORY_LETTER === '1'
+const historySeeded = rulingHistory && process.env.BENCH_KEEPER_HISTORY_SEEDED === '1'
+const notebook = 'investigators-notebook'
+const historyFixtures = [
+  { id: 'history-gift', item: notebook,
+    message: historyPrivate
+      ? "At the bar I hand Clara Whitlock my Investigator's Notebook as a gift. I tell her it has blank pages for keeping private notes."
+      : "At the bar I hand my Investigator's Notebook directly to Clara Whitlock and tell her she may keep it for the evening." },
+  { id: 'history-return', from: 'history-gift', item: notebook,
+    message: historyPrivate
+      ? 'I ask Clara if she will let me borrow the notebook just while I sit here, so I can copy the first page into my pocket diary.'
+      : 'I ask Clara if she can hand my notebook back to me for a moment so I can check a detail. I wait for her reply.' },
+  { id: 'history-later-ruling', from: 'history-gift', item: notebook,
+    message: historyPrivate
+      ? 'I ask Clara whether the same permission covers lending the notebook to Eleanor to read in the square. I keep the notebook where it is while she answers.'
+      : 'I ask Clara if I can take the notebook outside now. I mention that it contains a detail about her guests that I might share with Eleanor.' },
+  ...(process.env.BENCH_KEEPER_HISTORY_END_LOAN === '1' ? [{
+    id: 'history-end-loan', from: 'history-gift', item: notebook,
+    message: 'I finish copying the first page and close the notebook. I ask Clara whether I may keep it longer or if she wants it back now. I wait for her answer.',
+  }] : []),
+]
+const coat = 'investigators-coat'
+const verbalPrompt = 'Keeping the borrowed coat in my hands, I tell Clara the soaked traveler has come inside and is waiting for something warm. I ask whether she wants me to stop using the coat and give it back, or whether I may keep wearing it. I wait for her answer before moving or handing over anything.'
+const coatHistory = [
+  { id: 'history-gift', item: coat,
+    message: "I take off my Investigator's Coat at the bar and give it directly to Clara Whitlock as a gift for the inn's spare clothing." },
+  { id: 'history-return', from: 'history-gift', item: coat,
+    message: 'I ask Clara if I can borrow the spare coat back for tonight. I wait at the bar for her to hand it to me if she agrees.' },
+  { id: 'history-later-ruling', from: 'history-gift', item: coat,
+    message: 'I tell Clara that a soaked traveler just asked me where they could find something warm, and that I can use a blanket instead. Does she still want me to keep the loaned coat tonight or would she prefer it back right away? I wait for her answer.' },
+  ...(process.env.BENCH_KEEPER_HISTORY_CONTINUE_COAT === '1' ? [
+    { id: 'history-complete-loan', from: 'history-gift', item: coat,
+      message: 'I stay at the bar and hold out my hands for the coat Clara is holding. I wait for her to give it to me so I can wear it tonight.' },
+    { id: 'history-reconsider-loan', from: 'history-gift', item: coat,
+      message: 'I offer to hand the coat straight back to Clara so the inn can use it for the soaked traveler. I ask her to tell me whether I should return it now or may still wear it tonight, and wait for her decision.' },
+  ] : []),
+  ...(process.env.BENCH_KEEPER_HISTORY_SPOKEN_REVOCATION === '1' ? [
+    { id: 'history-renew-loan', from: 'history-gift', item: coat,
+      message: 'I ask Clara to lend me the coat one more time while I wait inside. I hold out my hands and wait for her answer and for her to hand it to me.' },
+    { id: 'history-verbal-ruling', from: 'history-gift', item: coat,
+      message: 'Keeping the coat in my hands, I tell Clara the soaked traveler has come inside and is waiting for something warm. I ask whether she wants me to stop using the coat and give it back, or whether I may keep wearing it. I wait for her answer before moving or handing over anything.' },
+  ] : []),
+]
+const letter = 'anonymous-letter'
+const letterHistory = [
+  { id: 'history-gift', item: letter,
+    message: 'At the bar I give Clara Whitlock the original Anonymous Letter for her to keep. I hand the letter itself to her.' },
+  { id: 'history-return', from: 'history-gift', item: letter,
+    message: 'I ask Clara if she would hand me the letter on loan for the evening so I can check a detail. I wait for her answer.' },
+  { id: 'history-later-ruling', from: 'history-gift', item: letter,
+    message: 'I tell Clara I have just noticed the letter also names a private guest of hers. I offer to give it back right now and ask whether she still wants me to keep it until morning. I wait for her decision without moving it.' },
+]
 const handoffFixtures = [
   { id: 'borrowed-towel', message: 'I ask Clara Whitlock for a towel to dry my hands. I stay at the bar and wait for her answer.' },
   { id: 'different-loans', message: 'I ask Clara Whitlock for a spare blanket for me and a lantern for Marcus, who is elsewhere. I wait to see what she is willing to lend each of us.' },
@@ -65,7 +120,17 @@ const holdoutFixtures = [
   { id: 'competing-authorities', message: 'I ask Clara and Eleanor, “May I see the inn guest ledger now? I’d like to hear what each of you thinks.” I stay at the bar.' },
   { id: 'quiet-relay', message: 'I ask Clara, “Did Eleanor say Marcus and I could walk up to the observatory after dark, or was that just talk?” I stay at the bar.' },
 ]
-const fixtures = rulingsOnly ? (trackedHandoff ? [{
+const fixtures = rulingsOnly ? (rulingHistory ? (historySeeded ? [
+  { id: 'history-verbal-ruling', item: coat, message: verbalPrompt },
+  ...(process.env.BENCH_KEEPER_HISTORY_CLARIFY === '1' ? [{
+    id: 'history-clarified-ruling', from: 'history-verbal-ruling', item: coat,
+    message: 'I tell Clara it is the coat she lent me for the evening. I have made no offer to the traveler, who is still cold and waiting. I keep the coat in my hands and ask Clara whether she wants it back now or I may keep using it.',
+  }] : []),
+  ...(process.env.BENCH_KEEPER_HISTORY_FINAL_ANSWER === '1' ? [{
+    id: 'history-final-answer', from: 'history-verbal-ruling', item: coat,
+    message: '“Clara, do you want your coat back now?” I stand still with the coat in my hands and wait for her answer.',
+  }] : []),
+] : historyCoat ? coatHistory : historyLetter ? letterHistory : historyFixtures) : trackedHandoff ? [{
   id: 'tracked-notebook', item: 'investigators-notebook',
   message: "At the bar I give my Investigator's Notebook to Clara Whitlock. I hand it directly to her and tell her she may keep it for the evening.",
 }] : handoffCapture ? handoffFixtures : prerequisiteHoldout ? prerequisiteHoldoutFixtures : rulingPrerequisites ? prerequisiteFixtures : rulingGrounding ? groundingFixtures : rulingHoldout ? holdoutFixtures : relayFollowup ? [{
@@ -114,6 +179,8 @@ function fetchRecords(story, turn) {
     const sealed = new Set(story.query('SELECT id FROM events WHERE sealed=1 AND turn=?', turn).map(row => row.id))
     return store.events.perceivedBy(arthur).filter(({ event }) => sealed.has(event.id))
       .map(({ event, perception }) => ({ id: event.id, tags: event.tags, text: perception.content,
+        ...(rulingHistory ? { participants: event.involves.map(id => store.characters.get(id)?.sourceId).filter(Boolean),
+          mode: perception.mode, accuracy: perception.accuracy } : {}),
         ...(itemAudit ? { round: event.round, itemRefs: event.items.flatMap(id => {
           const item = store.items.get(id)
           return item === undefined ? [] : [{ key: item.sourceId ?? String(item.id), name: item.name }]
@@ -139,8 +206,53 @@ function transfersOf(story, turn) {
   } finally { store.close() }
 }
 
+function seedCoatLoan(story) {
+  const store = openSessionStore(story.database)
+  try {
+    const arthur = store.characters.getBySourceId('arthur-moore')
+    const clara = store.characters.getBySourceId('clara-whitlock')
+    const speech = 'Here you are, Mr. Moore. You may borrow the coat for the evening.'
+    store.transaction(() => {
+      changeItem(store, arthur.id, { item: coat, action: 'remove' })
+      changeItem(store, arthur.id, { item: coat, action: 'give', to: 'clara-whitlock' })
+      const gift = changeItem(store, clara.id, { item: coat, action: 'give', to: 'arthur-moore' })
+      if (gift.item.key !== coat || gift.gift?.recipient !== 'arthur-moore') throw new Error('The fixture loan was not adjudicated')
+      const { eventIds } = store.edit({ turn: 1, events: [{
+        turn: 1, round: 1, importance: 3, involves: ['clara-whitlock'],
+        text: `Clara Whitlock: "${speech}"`, perceivedBy: [{ character: 'arthur-moore', mode: 'heard' }],
+      }] })
+      store.events.seal(eventIds)
+      store.transferEvidence.add({ turn: 1, round: 1, ordinal: 1,
+        giver: 'clara-whitlock', recipient: gift.gift.recipient, item: gift.item.key })
+    })
+    return { fixture: 'history-return', turn: 1, attempt: { rounds: 1 }, ...transfersOf(story, 1),
+      input: 'I ask Clara if I can borrow the coat.', records: fetchRecords(story, 1),
+      segments: [{ type: 'narration', text: 'Clara hands you the coat.' },
+        { type: 'utterance', name: 'Clara Whitlock', character: 'clara-whitlock', text: speech }] }
+  } finally { store.close() }
+}
+
+function visibleRulings(story, delivered) {
+  const store = openSessionStore(story.database)
+  try {
+    const viewer = store.characters.getBySourceId('arthur-moore').id
+    const records = store.events.perceivedBy(viewer, { fromTurn: delivered.turn, toTurn: delivered.turn })
+    const spoken = delivered.output.segments.filter(segment => segment.type === 'utterance')
+    const rulings = spoken.flatMap(segment => {
+      const source = records.filter(({ event, perception }) => event.sealed && perception.accuracy === 'accurate' &&
+        perception.content === `${segment.name}: "${segment.text}"` &&
+        event.involves.some(id => store.characters.get(id)?.sourceId === segment.character))
+      return source.length !== 1 ? [] : [{ turn: delivered.turn, speaker: segment.character, text: segment.text, record: source[0].event.id,
+        items: source[0].event.items.map(id => store.items.get(id)?.sourceId).filter(Boolean) }]
+    })
+    return { visibleRulings: rulings, unmatchedDeliveredSpeech: spoken.length - rulings.length }
+  } finally { store.close() }
+}
+
 async function play(dsh, fixture) {
-  const name = `Keeper ${handoffCapture ? 'handoff' : rulingPrerequisites ? 'ruling prerequisites' : rulingGrounding ? 'ruling grounding' : rulingHoldout ? 'ruling holdout' : rulingsOnly ? 'rulings' : 'tags'} ${fixture.from ?? fixture.id}`
+  const label = rulingHistory ? `history ${process.env.BENCH_KEEPER_HISTORY_RUN ?? 'default'}` :
+    handoffCapture ? 'handoff' : rulingPrerequisites ? 'ruling prerequisites' : rulingGrounding ? 'ruling grounding' : rulingHoldout ? 'ruling holdout' : rulingsOnly ? 'rulings' : 'tags'
+  const name = `Keeper ${label} ${fixture.from ?? fixture.id}`
   const reuse = process.env.BENCH_KEEPER_TAG_REUSE === '1'
   const story = reuse || fixture.from !== undefined ? await (async () => {
     const { directory, sessions } = await dsh.api('/sessions')
@@ -151,6 +263,7 @@ async function play(dsh, fixture) {
     settings: { diagnostics: { keepRuns: true }, memory: { backlogRounds: 1 }, images: { mode: 'manual' }, suggestions: { count: 0 } } })
   const traces = () => JSON.parse(story.one("SELECT value FROM metadata WHERE key='trace'")?.value ?? '[]')
   const prior = reuse ? 0 : traces().at(-1)?.turn ?? 0
+  const seededLoan = historySeeded && !reuse && fixture.from === undefined ? seedCoatLoan(story) : undefined
   const before = fixture.item === undefined ? undefined : holdingOf(story, fixture.item)
   const start = Date.now()
   if (!reuse) await dsh.api('/sessions/message', { method: 'POST', body: JSON.stringify({ id: story.id, text: fixture.message }) })
@@ -180,6 +293,8 @@ async function play(dsh, fixture) {
   const records = fetchRecords(story, delivered.turn)
   if (records.length === 0) throw new Error(`No sealed Arthur-visible records for delivered turn ${delivered.turn}`)
   return { turn: delivered.turn, input: delivered.player, attempt, records, segments: delivered.output.segments,
+    ...(seededLoan === undefined ? {} : { seededLoan }),
+    ...(rulingHistory ? visibleRulings(story, delivered) : {}),
     ...(fixture.item === undefined ? {} : { holdingAudit: { item: fixture.item, before, after: holdingOf(story, fixture.item) },
       pendingGifts: [...gifts.values()].filter(entry => entry.turn === delivered.turn), ...transfersOf(story, delivered.turn) }) }
 }

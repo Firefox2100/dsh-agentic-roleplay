@@ -42,7 +42,7 @@ export interface ItemContext {
 
 /** What changes if the action is done. */
 export type ItemPlan =
-  | { action: 'move'; spec: ItemChangeSpec; item: Item; quantity: number; holder: Holder; summary: string }
+  | { action: 'move'; spec: ItemChangeSpec; item: Item; quantity: number; holder: Holder; summary: string; handoff?: { giver: string; recipient: string } }
   | { action: 'container'; spec: ItemChangeSpec; item: Item; state: 'open' | 'closed' | 'locked'; summary: string }
   | { action: 'exit'; spec: ItemChangeSpec; from: LocationId; to: LocationId; state: ExitState; summary: string }
   | { action: 'reveal'; spec: ItemChangeSpec; item: Item; summary: string }
@@ -53,11 +53,13 @@ export interface ItemEffect {
   action: ItemAction
   /** The checked destination of a whole-item gift that kept its identity. */
   gift?: { recipient: string }
+  /** A committed handoff, including splits and merges. The item keys may differ. */
+  handoff?: { sourceItem: string; receivedItem: string; giver: string; recipient: string; quantity: number }
   /** In words: "now carried by Bob", "now in the chest". */
   summary: string
 }
 
-type Reach = { kind: 'held' } | { kind: 'here' } | { kind: 'other'; by: string } | { kind: 'blocked'; why: string } | { kind: 'elsewhere' }
+type Reach = { kind: 'held' } | { kind: 'here' } | { kind: 'other'; by: string; id: CharacterId } | { kind: 'blocked'; why: string } | { kind: 'elsewhere' }
 
 /** How a character can get at an item: carrying it, with it in the place it is in, or not at all and why. */
 function reach(ctx: ItemContext, actor: CharacterId, item: Item, options: { allowHidden?: boolean; selfClosed?: boolean } = {}): Reach {
@@ -78,7 +80,7 @@ function reach(ctx: ItemContext, actor: CharacterId, item: Item, options: { allo
     }
     if (holder.kind === 'character') {
       if (holder.characterId === actor) return { kind: 'held' }
-      return { kind: 'other', by: ctx.characters.get(holder.characterId)?.name ?? String(holder.characterId) }
+      return { kind: 'other', by: ctx.characters.get(holder.characterId)?.name ?? String(holder.characterId), id: holder.characterId }
     }
     return holder.locationId === place ? { kind: 'here' } : { kind: 'elsewhere' }
   }
@@ -132,23 +134,26 @@ export function planItemChange(ctx: ItemContext, actorId: CharacterId, spec: Ite
     if (reachable.kind === 'elsewhere') return [`${item.name} is not here, and ${actor.name} does not have it`]
     return []
   }
-  const moving = (holder: Holder, summary: string): { ok: true; plan: ItemPlan } => ({ ok: true, plan: { action: 'move', spec, item, quantity, holder, summary } })
+  const moving = (holder: Holder, summary: string, handoff?: { giver: string; recipient: string }): { ok: true; plan: ItemPlan } =>
+    ({ ok: true, plan: { action: 'move', spec, item, quantity, holder, summary, ...(handoff === undefined ? {} : { handoff }) } })
 
   switch (spec.action) {
     case 'take': {
       const problems = [...blocked(), ...countProblems()]
       const direct = ctx.items.holding(item.id)?.holder
       if (reachable.kind === 'held' && direct?.kind === 'character') problems.push(`${actor.name} already has ${item.name}`)
-      let taken: string | undefined
+      let taken: ReturnType<typeof resolveCharacter>
       if (reachable.kind === 'other') {
         const from = spec.from === undefined ? undefined : resolveCharacter(ctx, spec.from)
         if (spec.from !== undefined && from === undefined) problems.push(`there is no character "${spec.from}" to take it from`)
         else if (from === undefined) problems.push(`${item.name} is held by ${reachable.by}, who has to give it (when the story has it taken from them, name them in from)`)
-        else if (from.name !== reachable.by) problems.push(`${item.name} is held by ${reachable.by}, not ${from.name}`)
+        else if (from.id !== reachable.id) problems.push(`${item.name} is held by ${reachable.by}, not ${from.name}`)
         else if (ctx.placements.get('character', from.id)?.locationId !== place) problems.push(`${from.name} is not here`)
-        else taken = from.name
+        else taken = from
       } else if (spec.from !== undefined) problems.push(`${item.name} is not held by anyone else: take it without from`)
-      return problems.length > 0 ? fail(...problems) : moving({ kind: 'character', characterId: actorId, mode: 'held' }, `now carried by ${actor.name}${taken === undefined ? '' : `, taken from ${taken}`}`)
+      return problems.length > 0 ? fail(...problems) : moving({ kind: 'character', characterId: actorId, mode: 'held' },
+        `now carried by ${actor.name}${taken === undefined ? '' : `, taken from ${taken.name}`}`,
+        taken === undefined ? undefined : { giver: characterKey(taken), recipient: characterKey(actor) })
     }
     case 'drop': {
       const problems = [...blocked(), ...countProblems()]
@@ -171,7 +176,8 @@ export function planItemChange(ctx: ItemContext, actorId: CharacterId, spec: Ite
       if (reachable.kind !== 'held' && problems.length === 0) problems.push(`${actor.name} is not carrying ${item.name}`)
       const holding = ctx.items.holding(item.id)
       if (holding?.holder.kind === 'character' && holding.holder.mode === 'worn') problems.push(`${item.name} is worn: remove it first`)
-      return problems.length > 0 || to === undefined ? fail(...problems) : moving({ kind: 'character', characterId: to.id, mode: 'held' }, `now carried by ${to.name}`)
+      return problems.length > 0 || to === undefined ? fail(...problems) : moving({ kind: 'character', characterId: to.id, mode: 'held' },
+        `now carried by ${to.name}`, { giver: characterKey(actor), recipient: characterKey(to) })
     }
     case 'put': {
       const problems = [...blocked(), ...countProblems()]
@@ -279,26 +285,32 @@ export function applyItemPlan(ctx: ItemContext, plan: ItemPlan): ItemEffect {
     }
     case 'move': {
       const { item, quantity, holder } = plan
+      const effectOf = (received: Item): ItemEffect => {
+        const effect = describe(received, plan.spec.action, plan.summary)
+        return plan.handoff !== undefined
+          ? { ...effect, handoff: { sourceItem: itemKey(item), receivedItem: itemKey(received), ...plan.handoff, quantity } }
+          : effect
+      }
       const joins = holder.kind !== 'character' || holder.mode === 'held'
       const twin = joins ? ctx.items.contents(holderKey(holder)).find(({ item: other }) => other.id !== item.id && sameKind(item, other))?.item : undefined
       if (quantity >= item.quantity) {
         if (twin === undefined) {
           ctx.items.place(item.id, holder)
-          const effect = describe(item, plan.spec.action, plan.summary)
+          const effect = effectOf(item)
           return plan.spec.action === 'give' && plan.spec.to !== undefined && holder.kind === 'character'
             ? { ...effect, gift: { recipient: plan.spec.to } } : effect
         }
         ctx.items.update(twin.id, { quantity: twin.quantity + item.quantity })
         ctx.items.remove(item.id)
-        return describe(twin, plan.spec.action, plan.summary)
+        return effectOf(twin)
       }
       ctx.items.update(item.id, { quantity: item.quantity - quantity })
       if (twin !== undefined) {
         ctx.items.update(twin.id, { quantity: twin.quantity + quantity })
-        return describe(twin, plan.spec.action, plan.summary)
+        return effectOf(twin)
       }
       const { id: _id, sourceId: _sourceId, createdAt: _createdAt, ...rest } = item
-      return describe(ctx.items.add({ ...rest, quantity }, holder), plan.spec.action, plan.summary)
+      return effectOf(ctx.items.add({ ...rest, quantity }, holder))
     }
   }
 }

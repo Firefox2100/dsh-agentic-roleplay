@@ -1,4 +1,4 @@
-import { EMOTION_VARIABLES, VARIABLE_KEY, VARIABLE_KINDS, VARIABLE_SUBJECTS, VARIABLE_VISIBILITIES, type StoredVariable, type VariableBand, type VariableLook, type VariableDefinition, type VariableDefinitionInput, type VariableSubject, type VariableValue } from 'dsh-roleplay-model'
+import { EMOTION_VARIABLES, HANDOFF_RULE_PREFIX, handoffRates, VARIABLE_KEY, VARIABLE_KINDS, VARIABLE_SUBJECTS, VARIABLE_VISIBILITIES, type StoredVariable, type VariableBand, type VariableLook, type VariableDefinition, type VariableDefinitionInput, type VariableSubject, type VariableValue } from 'dsh-roleplay-model'
 import type { SqlDatabase } from '../driver/types.ts'
 import { ConflictError, CorruptDataError, InvalidValueError, NotFoundError } from '../errors.ts'
 import type { VariableRepository } from '../repositories.ts'
@@ -194,6 +194,12 @@ export class SqliteVariableRepository implements VariableRepository {
     if (def.name.trim() === '' || def.name.length > 80) bad('give it a name of at most 80 characters')
     if (def.description.length > 400) bad('the description is at most 400 characters')
     if (def.update.length > 600) bad('the rule for when and how it changes is at most 600 characters')
+    if (def.update.trimStart().startsWith(HANDOFF_RULE_PREFIX)) {
+      if (def.builtin || def.kind !== 'number' || def.subject !== 'character' || !def.integer || def.baseline || def.only.length > 0) {
+        bad('a handoff rule requires a whole-number balance for all characters')
+      }
+      try { handoffRates(def.update) } catch (error) { bad(String(error)) }
+    }
     if (!VARIABLE_KINDS.includes(def.kind)) bad(`unknown kind "${String(def.kind)}"`)
     if (!VARIABLE_SUBJECTS.includes(def.subject)) bad(`unknown subject "${String(def.subject)}"`)
     if (!VARIABLE_VISIBILITIES.includes(def.visibility)) bad(`unknown visibility "${String(def.visibility)}"`)

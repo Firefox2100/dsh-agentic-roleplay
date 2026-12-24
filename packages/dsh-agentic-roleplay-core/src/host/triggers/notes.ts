@@ -68,7 +68,6 @@ export function noteStore(session: TriggerSession, settings: () => ChatSettings,
       for (const note of session.triggers.notes({ status: 'pending', kind: 'beat' })) {
         const effect = authorEffect(session, note)
         if (effect === undefined) continue
-        session.triggers.resolveNote(note.id, 'done')
         claimed.push({ id: note.id, need: effect.need, text: note.text })
       }
       return claimed

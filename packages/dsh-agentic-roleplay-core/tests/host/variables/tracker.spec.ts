@@ -1,9 +1,10 @@
 import { createSessionStore, type SessionStore } from '@dsh-agentic-roleplay/state'
+import { readFileSync } from 'node:fs'
 import type { DecisionService } from '@dsh-ai-providers/core'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { DecisionSite, GateMode, SiteReport } from '../../../src/shared/decisions.ts'
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
-import type { TrackJob, TurnStore } from '../../../src/host/orchestration/boundaries.ts'
+import type { TrackJob, TurnHandoff, TurnStore } from '../../../src/host/orchestration/boundaries.ts'
 import { trackedItems, variableTracker } from '../../../src/host/variables/tracker.ts'
 
 let session: SessionStore
@@ -51,6 +52,28 @@ const tracker = (answers: { verdicts?: Record<string, boolean>; values?: Record<
 
 const value = (key: string, subject: string): unknown => session.variables.value(key, subject === 'world' ? 'world' : 'character', subject === 'world' ? 0 : session.characters.getBySourceId(subject)!.id)
 
+const liveHandoffs = process.env['BENCH_MOVEMENT_REPLAY']
+it.skipIf(liveHandoffs === undefined)('matches live DSH balances when every captured receipt and its turn are replayed twice', async () => {
+  const report = JSON.parse(readFileSync(liveHandoffs!, 'utf8')) as {
+    player: string; recipient: string; rows: { movements: TurnHandoff[]; valuesAfter: Record<string, number> }[]
+  }
+  expect(report.rows).toHaveLength(5)
+  session.variables.define({ key: 'wallet', name: 'Wallet', kind: 'number', subject: 'character', integer: true, default: 100,
+    update: 'handoff:{"audit copper coin":1,"audit silver coin":2}' })
+  const actors = new Map([[report.player, 'arthur'], [report.recipient, 'clara']])
+  for (const [index, row] of report.rows.entries()) {
+    const receipts = row.movements.map(move => ({
+      ...move, giver: actors.get(move.giver)!, recipient: actors.get(move.recipient)!,
+    }))
+    const input = { ...job('llm'), turn: index + 2, handoffs: [...receipts, ...receipts] }
+    await tracker({}).track(input, signal)
+    expect(await tracker({}).track(input, signal)).toBe(0)
+    expect([value('wallet', 'arthur'), value('wallet', 'clara')])
+      .toEqual([row.valuesAfter[report.player], row.valuesAfter[report.recipient]])
+  }
+  expect(problems).toEqual([])
+})
+
 describe('the values to look at', () => {
   it('are each declared value for the world and for each character of the scene it applies to, never the built-in feelings', () => {
     expect(trackedItems(store('llm'), 'Clara nods.').map(item => item.key)).toEqual(['fatigue:arthur', 'fatigue:clara', 'unrest:world'])
@@ -59,6 +82,38 @@ describe('the values to look at', () => {
 })
 
 describe('looking at the tracked values after a turn', () => {
+  it('applies equal payments and refunds once, ignores unmapped items, and omits mapped balances from model requests', async () => {
+    session.variables.define({ key: 'wallet', name: 'Wallet', kind: 'number', subject: 'character', integer: true,
+      default: 100, min: 0, update: 'handoff:{"Copper coin":1,"Silver coin":2}' })
+    const paid = { id: '1.0.0', name: 'Copper coin', sourceItem: 'copper', receivedItem: '9',
+      giver: 'arthur', recipient: 'clara', quantity: 6 }
+    const input = { ...job('llm'), handoffs: [
+      paid, { ...paid }, { ...paid, id: '1.0.1' },
+      { ...paid, id: '1.1.0', name: 'Silver coin', quantity: 2, giver: 'clara', recipient: 'arthur' },
+      { ...paid, id: '1.2.0', name: 'Tin token', quantity: 20 },
+    ] }
+    expect(await tracker({}).track(input, signal)).toBe(2)
+    expect([value('wallet', 'arthur'), value('wallet', 'clara')]).toEqual([92, 108])
+    expect(await tracker({}).track(input, signal)).toBe(0)
+    expect([value('wallet', 'arthur'), value('wallet', 'clara')]).toEqual([92, 108])
+    expect(asked.every(request => !JSON.stringify(request.result).includes('wallet'))).toBe(true)
+    expect(() => session.edit({ turn: 4, variableChanges: [{ variable: 'wallet', subject: 'arthur', to: 1 }] }))
+      .toThrow(/maintained from committed item handoffs/)
+  })
+
+  it('rolls back both balances and leaves the turn retryable on an out-of-bounds movement', async () => {
+    session.variables.define({ key: 'wallet', name: 'Wallet', kind: 'number', subject: 'character', integer: true,
+      default: 10, min: 0, update: 'handoff:{"Copper coin":1}' })
+    const receipt = { id: '1.0.0', name: 'Copper coin', sourceItem: 'copper', receivedItem: '9',
+      giver: 'clara', recipient: 'arthur', quantity: 11 }
+    const input = { ...job('llm'), handoffs: [receipt] }
+    expect(await tracker({}).track(input, signal)).toBe(0)
+    expect([value('wallet', 'arthur'), value('wallet', 'clara')]).toEqual([10, 10])
+    expect(problems).toHaveLength(1)
+    expect(await tracker({}).track({ ...input, handoffs: [{ ...receipt, quantity: 1 }] }, signal)).toBe(2)
+    expect([value('wallet', 'arthur'), value('wallet', 'clara')]).toEqual([11, 9])
+  })
+
   it('does nothing while it is off', async () => {
     expect(await tracker({}).track(job('off'), signal)).toBe(0)
     expect(asked).toEqual([])

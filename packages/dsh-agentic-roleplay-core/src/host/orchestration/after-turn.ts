@@ -1,6 +1,6 @@
 import { dueReflection, recordFailure } from '../memory/reflection.ts'
 import { planDue, type PlanReason } from '../plan/plan.ts'
-import { AUTHORING_NEEDS, type Boundaries, type TurnStore } from './boundaries.ts'
+import { AUTHORING_NEEDS, type Boundaries, type TrackJob, type TurnStore } from './boundaries.ts'
 import type { ReflectionReason } from '../../shared/reflection.ts'
 import { ReflectionRefusedError } from '../sessions/errors.ts'
 import { SerialQueue } from '../serial.ts'
@@ -78,7 +78,7 @@ export class AfterTurnJobs {
     this.deps.track(chat, job, kind)
   }
 
-  start(owner: { chat: string; turn: number }, cancel: AbortSignal, facts?: { input: string; deeds: string[]; narration: string }): void {
+  start(owner: { chat: string; turn: number }, cancel: AbortSignal, facts?: Pick<TrackJob, 'input' | 'deeds' | 'narration' | 'handoffs'>): void {
     if (facts !== undefined) this.trackVariables(owner, cancel, facts)
     if (facts !== undefined) this.keepErrands(owner, cancel, facts)
     this.consolidate(owner, cancel)
@@ -91,7 +91,7 @@ export class AfterTurnJobs {
   }
 
   /** The values the story tracks are looked at once the turn is over, and set when what happened changed them. */
-  private trackVariables(owner: { chat: string; turn: number }, cancel: AbortSignal, facts: { input: string; deeds: string[]; narration: string }): void {
+  private trackVariables(owner: { chat: string; turn: number }, cancel: AbortSignal, facts: Pick<TrackJob, 'input' | 'deeds' | 'narration' | 'handoffs'>): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined || store.settings().decisions.variables === 'off') return
     this.enqueue(owner.chat, 'variables', cancel, 'the tracked values were not looked at', async signal => {
@@ -196,9 +196,17 @@ export class AfterTurnJobs {
       const requests = store.claimAuthorBeats?.() ?? []
       for (const request of requests) {
         const need = AUTHORING_NEEDS.find(candidate => candidate === request.need)
-        if (need === undefined) { this.deps.problem(`a trigger asked the world author for "${request.need}", which is not a reason to make something up`, owner.chat); continue }
+        if (signal.aborted) return
+        if (need === undefined) {
+          store.resolveBeats([request.id])
+          this.deps.problem(`a trigger asked the world author for "${request.need}", which is not a reason to make something up`, owner.chat)
+          continue
+        }
         try {
           await this.deps.boundaries().author.create({ chat: owner.chat, turn: owner.turn, need, what: request.text, store, priority: 'background' }, signal)
+          // Acknowledge only after the author finishes. Interrupted requests remain pending.
+          if (this.deps.stores(owner.chat)?.story !== store.story) return
+          store.resolveBeats([request.id])
           this.deps.written(owner.chat)
         } catch (error) {
           if (!signal.aborted) this.deps.problem(`the world author could not make what a trigger asked for: ${messageOf(error)}`, owner.chat)

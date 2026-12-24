@@ -225,13 +225,27 @@ describe('what a character can do with a thing', () => {
     expect([handful.quantity, item('coins').quantity]).toEqual([15, 25])
     act('alice', { item: 'coins', action: 'take', quantity: 5 })
     expect(store.items.get(handful.id)?.quantity).toBe(20)
-    expect(act('alice', { item: itemKey(handful), action: 'give', to: 'bob', quantity: 8 }).gift).toBeUndefined()
-    expect(act('alice', { item: itemKey(handful), action: 'give', to: 'bob', quantity: 12 }).gift).toBeUndefined()
+    const halves = [10, 10].map(quantity => act('alice', { item: itemKey(handful), action: 'give', to: 'bob', quantity }))
+    expect(halves.map(effect => effect.gift)).toEqual([undefined, undefined])
+    const received = store.items.contents({ kind: 'character', id: idOf('bob') }).find(entry => entry.item.name === 'Silver coin')!.item
+    expect(halves.map(effect => effect.handoff)).toEqual(Array.from({ length: 2 }, () => ({
+      sourceItem: itemKey(handful), receivedItem: itemKey(received), giver: 'alice', recipient: 'bob', quantity: 10,
+    })))
     expect(store.items.contents({ kind: 'character', id: idOf('bob') }).filter(entry => entry.item.name === 'Silver coin').map(entry => entry.item.quantity)).toEqual([20])
     expect(store.items.get(handful.id)).toBeUndefined()
     expect(planProblems('alice', { item: 'coins', action: 'take', quantity: 99 })).toEqual(['there are only 20 Silver coin, not 99'])
     expect(planProblems('alice', { item: 'coins', action: 'take', quantity: 0 })).toEqual(['the quantity must be a whole number from 1'])
     expect(planProblems('bob', { item: 'ring', action: 'take', quantity: 1 })).toEqual(['Signet ring is not here, and Bob does not have it'])
+  })
+
+  it('binds a take from another character to the actual source and records the split', () => {
+    store.characters.update(idOf('alice'), { name: 'Bob' })
+    expect(planProblems('alice', { item: 'brass-key', action: 'take', from: 'alice' })).toHaveLength(1)
+    const taken = act('alice', { item: 'brass-key', action: 'take', from: 'bob' })
+    expect(taken.handoff).toEqual({
+      sourceItem: 'brass-key', receivedItem: 'brass-key', giver: 'bob', recipient: 'alice', quantity: 1,
+    })
+    expect(taken.gift).toBeUndefined()
   })
 
   it('reports every reason at once, and changes nothing when it cannot', () => {

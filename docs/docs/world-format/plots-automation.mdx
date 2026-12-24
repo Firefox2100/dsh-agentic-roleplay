@@ -19,6 +19,22 @@ The pacing system selects a small nudge when play lacks direction, respects cool
 
 `variables.json` declares typed values used by conditions and tools. Initial values may be supplied by the world or relevant entity. Use variables for facts that need deterministic tests, such as whether an alarm is active or how many seals remain.
 
+For a balance backed by inventory, declare a whole-number character variable and set its `update` to `handoff:` followed by a JSON object whose keys are exact item names and whose values are positive whole units per item.
+
+```json
+{
+  "key": "wallet",
+  "name": "Wallet",
+  "kind": "number",
+  "subject": "character",
+  "integer": true,
+  "default": 0,
+  "update": "handoff:{\"Copper coin\":1,\"Silver coin\":10}"
+}
+```
+
+Seed starting balances to match the world's intended inventories. The after-turn tracker debits the checked source and credits the checked recipient for each committed handoff. Unmapped names have no effect. The rule treats identical names as the same denomination, including stacks created by splitting. Record tools cannot assign these balances directly. The whole turn's balance changes are rejected if any result violates its bounds. Turning variable tracking off also turns off these rules.
+
 Each variable has a `description` (what it measures) and an optional `update` (when and how it changes: "rises by 1 for each hour of hard work, falls with sleep; talking or reading changes nothing"). The `update` is what the game master and the check after each turn read to decide whether and by how much a value moves, so a value with a clear rule does not move for nothing. A card that carries update rules for its values has them imported into `update`. The editor's Tracked values section edits it as "When and how it changes".
 
 Do not turn prose state into variables merely because it can be counted. Relationships, knowledge, placement and item state already have dedicated models.

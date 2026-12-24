@@ -143,7 +143,7 @@ interface Script {
   trigger?: 'set' | 'bad' | 'cancel'
   expand?: { author: 'creates' | 'incomplete' | 'declines' | 'pointless' | 'greedy' | 'object' | 'loops' | 'repeats' | 'unfitting' | 'refused'; need?: string }
   /** What Alice and Bob do with things as a result of the round: Alice takes the lantern; both try to take it and the second is refused; Bob unlocks the chest with his key and opens it. */
-  things?: 'take' | 'conflict' | 'unlock'
+  things?: 'take' | 'conflict' | 'unlock' | 'split'
   /** How the game master deals with time: says a round took ten minutes; or skips to seven in the morning before it delivers. */
   time?: 'stated' | 'skip'
   /** How the game master judges the player's action: allows it (the default), refuses it, or does not judge at all. */
@@ -405,6 +405,10 @@ function answerWithoutSuggestions(script: Script) {
       if (script.things === 'conflict' && (outcome.character === 'alice' || outcome.character === 'bob') && !refusedThing) return { ...outcome, item_changes: [{ item: 'lantern', action: 'take' }] }
       if (script.things === 'conflict' && outcome.character === 'alice') return { ...outcome, item_changes: [{ item: 'lantern', action: 'take' }] }
       if (script.things === 'unlock' && outcome.character === 'bob') return { ...outcome, item_changes: [{ item: 'chest', action: 'unlock', with: 'brass-key' }, { item: 'chest', action: 'open' }] }
+      if (script.things === 'split' && outcome.character === 'bob') return { ...outcome, item_changes: [
+        { item: 'test-coins', action: 'give', to: 'alice', quantity: 6 },
+        { item: 'test-coins', action: 'give', to: 'alice', quantity: 6 },
+      ] }
       return outcome
     })
     const refusedMove = lastTool(request)?.isError === true && lastToolText(request).includes('cannot go to')
@@ -560,6 +564,28 @@ afterEach(async () => {
 })
 
 describe('a turn with the real agent loop', () => {
+  it('records two equal stack handoffs separately in a resolved DSH round', async () => {
+    const { session, id } = await addSession('Vault', true)
+    session.edit({ turn: 1, items: [{ key: 'test-coins', name: 'Test coin', quantity: 20, heldBy: 'bob' }] })
+    writeSettings(sessionFolder(join(root, 'sessions'), id), { memory: { backlogRounds: 100 } })
+    const adapter = new ScriptedAdapter(answerFor({ things: 'split', skipRecord: true }))
+    const agent = await chat(`session-${id}`, adapter)
+    agent.followup(say('I watch Bob pay Alice twice.'))
+    await (agent as unknown as { raw: Agent }).raw.whenIdle()
+    const entries = storesOf(state, () => join(root, 'sessions'))(`session-${id}`)!.pendingCommits()
+      .flatMap(round => round.entries)
+    const effects = entries.flatMap(entry => entry.character === 'bob' ? entry.items ?? [] : [])
+    expect(effects).toHaveLength(2)
+    const alice = session.characters.getBySourceId('alice')!
+    const received = session.items.contents({ kind: 'character', id: alice.id }).find(row => row.item.name === 'Test coin')!.item
+    expect(received.quantity).toBe(12)
+    expect(effects.map(effect => effect.handoff)).toEqual(Array.from({ length: 2 }, () => ({
+      sourceItem: 'test-coins', receivedItem: String(received.id), giver: 'bob', recipient: 'alice', quantity: 6,
+    })))
+    expect(effects.every(effect => effect.gift === undefined)).toBe(true)
+    expect(session.items.getBySourceId('test-coins')?.quantity).toBe(8)
+  })
+
   it('seals the adjudicated item key for both gift participants atomically', async () => {
     const { session, id } = await addSession('Vault', true)
     const store = storesOf(state, () => join(root, 'sessions'))(`session-${id}`)!
@@ -568,6 +594,7 @@ describe('a turn with the real agent loop', () => {
       { item: 'brass-key', action: 'give', to: 'alice' },
     ] }])[0]?.[0]
     expect(effect?.gift?.recipient).toBe('alice')
+    expect(effect?.handoff).toEqual({ sourceItem: 'brass-key', receivedItem: 'brass-key', giver: 'bob', recipient: 'alice', quantity: 1 })
     store.queueCommit({ turn: 2, round: 1, situation: 'Bob hands Alice the key', entries: [{
       character: 'bob', name: 'Bob', intent: 'give the key', commitment: 'low', result: 'succeeded',
       summary: 'Bob gives Alice the brass key.', spoken: false,

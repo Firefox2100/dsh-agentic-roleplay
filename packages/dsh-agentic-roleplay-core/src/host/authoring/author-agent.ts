@@ -266,7 +266,7 @@ export function worldAuthor(deps: { agentOf: (chat: string) => Agent | undefined
         },
         maxCalls: 30 + (given(parent).length > 0 ? EXTERNAL_CALLS : 0),
       }).catch((error: unknown): { outcome: 'created'; summary: string } => {
-        if (work.created.length === 0 || signal.aborted) throw error
+        if (work.created.length === 0) throw error
         return { outcome: 'created', summary: `the author made it but did not finish its report (${error instanceof Error ? error.message : String(error)})` }
       })
       const label = names(job.store)

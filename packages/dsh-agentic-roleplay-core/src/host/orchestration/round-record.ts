@@ -60,6 +60,11 @@ export function recordRound(store: TurnStore, owner: TurnOwner, state: TurnState
   const effects = new Map<string, ItemEffect[]>()
   const done = store.commit(updates.map(entry => entry.update))
   updates.forEach(({ key }, index) => { effects.set(key, done[index] ?? []) })
+  done.forEach((list, entry) => list.forEach((effect, index) => {
+    if (effect.handoff !== undefined) (state.handoffs ??= []).push({
+      id: `${round}.${entry}.${index}`, name: effect.item.name, ...effect.handoff,
+    })
+  }))
   for (const [key, check] of checked) {
     const member = state.cast.find(candidate => candidate.key === key)
     if (check.ok && check.plan.from !== check.move.to && member !== undefined) observeSurroundings(store.story, member.character.id, owner.turn)
@@ -93,6 +98,7 @@ export function recordRound(store: TurnStore, owner: TurnOwner, state: TurnState
         ...(report.forced === true ? { forced: true as const } : {}),
         ...((effects.get(report.character) ?? []).length === 0 ? {} : { items: (effects.get(report.character) ?? []).map(effect => ({
           name: effect.item.name, action: effect.action, summary: effect.summary,
+          ...(effect.handoff === undefined ? {} : { handoff: effect.handoff }),
           ...(effect.gift === undefined ? {} :
             { gift: { item: effect.item.key, recipient: effect.gift.recipient } }),
         })) }),

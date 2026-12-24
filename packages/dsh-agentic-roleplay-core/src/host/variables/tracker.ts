@@ -1,7 +1,8 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { JsonSchemaNode, ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { DecisionService } from '@dsh-ai-providers/core'
-import { languageOf, translator, type VariableDefinition, type VariableValue } from 'dsh-roleplay-model'
+import { HANDOFF_RULE_PREFIX, languageOf, translator, type VariableDefinition, type VariableValue } from 'dsh-roleplay-model'
+import { applyHandoffBalances } from './handoff-balances.ts'
 import { estimateAnswer } from '../agents/budget.ts'
 import { childModel, childSampling, childTrace, runChild } from '../agents/child.ts'
 import type { TrackJob, TurnStore, VariableTracker } from '../orchestration/boundaries.ts'
@@ -53,7 +54,7 @@ const shown = (value: VariableValue): string => (typeof value === 'boolean' ? (v
 export function trackedItems(store: TurnStore, scene = ''): TrackedItem[] {
   const { variables } = store.story
   const cast = store.cast().filter(member => member.character.control === 'player' || scene.toLowerCase().includes(member.character.name.toLowerCase())).map(member => ({ key: member.key, name: member.character.name, id: member.character.id as number }))
-  return variables.defs().filter(def => !def.builtin).flatMap((def): TrackedItem[] => {
+  return variables.defs().filter(def => !def.builtin && !def.update.trimStart().startsWith(HANDOFF_RULE_PREFIX)).flatMap((def): TrackedItem[] => {
     const subjects = def.subject === 'world' ? [{ key: 'world', name: '', id: 0 }] : def.subject === 'character' ? cast : []
     return subjects.filter(subject => variables.applies(def, def.subject, subject.id)).map(subject => ({
       key: `${def.key}:${subject.key}`, variable: def, subject: { key: subject.key, name: subject.name }, value: variables.value(def.key, def.subject, subject.id),
@@ -99,8 +100,13 @@ export function variableTracker(deps: {
       const settings = job.store.settings()
       const mode = settings.decisions.variables
       if (mode === 'off') return 0
+      let handoffs = 0
+      signal.throwIfAborted()
+      try { handoffs = applyHandoffBalances(job) } catch (error) {
+        deps.problem?.(`the handoff balances of turn ${job.turn} were not applied: ${error instanceof Error ? error.message : String(error)}`)
+      }
       const items = trackedItems(job.store, `${job.input}\n${job.deeds.join('\n')}\n${job.narration}`)
-      if (items.length === 0) return 0
+      if (items.length === 0) return handoffs
       const parent = deps.agentOf(job.chat)
       const tr = translator(languageOf(settings.prompts.language))
       const byKey = new Map(items.map(item => [item.key, item]))
@@ -160,11 +166,11 @@ export function variableTracker(deps: {
           }
         }
         if (made.length > 0) try { job.store.recordTrace?.(job.turn, { tracked: made }) } catch { /* the trace only describes the turn */ }
-        return set
+        return set + handoffs
       } catch (error) {
         if (signal.aborted) throw error
         deps.problem?.(`the tracked values of turn ${job.turn} could not be looked at: ${error instanceof Error ? error.message : String(error)}`)
-        return 0
+        return handoffs
       }
     },
   }

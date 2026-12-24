@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkedVerdict, handoffPairs } from './keeper-rulings.mjs'
+import { checkedVerdict, decidePairs, handoffPairs } from './keeper-rulings.mjs'
+
+test('empty pair batches hold without calling either model endpoint', async () => {
+  const probes = [{ id: 'coat' }, { id: 'letter' }]
+  const candidates = { coat: [], letter: [] }
+  for (const decisionModel of [false, true]) {
+    assert.deepEqual(await decidePairs('invalid origin', 'unused', probes, candidates, decisionModel), {
+      proposals: { coat: 'none', letter: 'none' }, elapsedMs: 0, calls: 0,
+    })
+  }
+})
 
 const direct = 'Take the lantern with you tonight.'
 const probe = { authorities: ['Clara Whitlock', 'Clara'], recipients: ['Arthur', 'Arthur Moore'], objects: ['lantern'], directAddress: true }
@@ -208,10 +218,40 @@ test('sealed item identity binds a unique handoff but cannot override later visi
   const pair = (changes = {}, target = spare) => handoffPairs({ ...fixture, ...changes }, target, peers)
   const withdrawal = { turn: 3, speaker: 'clara', text: 'I take that back. Return it now.' }
   assert.equal(pair().length, 1)
+  assert.equal(pair({ laterRulings: [{ turn: 3, speaker: 'clara', text: 'Whose lantern is it?' }] }).length, 1)
   assert.deepEqual(pair({}, bar), [])
   assert.deepEqual(pair({ laterRulingsThrough: undefined }), [])
   assert.deepEqual(pair({ laterRulings: [withdrawal] }), [])
+  assert.deepEqual(pair({ laterRulings: [{ ...withdrawal, text: 'Could you give me the spare lantern back now?' }] }), [])
+  assert.deepEqual(pair({ laterRulings: [{ ...withdrawal, text: "I'd like the spare lantern back, please." }] }), [])
+  assert.equal(pair({ laterRulings: [{ ...withdrawal, text: "I'm not asking you to return the spare lantern to me." }] }).length, 1)
+  assert.equal(pair({ laterRulings: [{ ...withdrawal, text: "I'll tell you before I take it back. Keep using it for now." }] }).length, 1)
+  assert.deepEqual(pair({ laterRulings: [{ ...withdrawal, text: "I'm not asking you to return it tomorrow, but give it back now." }] }), [])
   assert.deepEqual(pair({ sealedTransfers: [{ ...fixture.sealedTransfers[0], recipient: 'marcus' }] }), [])
   assert.equal(pair({ laterRulings: [{ ...withdrawal, items: ['bar'] }] }).length, 1)
   assert.equal(pair({ currentTurn: 2, laterRulings: [withdrawal] }).length, 1)
+  const naturalAction = { type: 'narration', text: 'Clara reaches behind the bar, retrieves your spare lantern, and hands it across the counter with a bright smile. Music drifts in.' }
+  const natural = { naturalHandoffs: true, segments: [naturalAction, fixture.segments[1]] }
+  assert.equal(pair(natural).length, 1)
+  assert.deepEqual(pair({ ...natural, segments: [{ ...naturalAction, text: naturalAction.text.replace('spare lantern', 'bar lantern') }, fixture.segments[1]] }), [])
+  assert.deepEqual(pair({ ...natural, laterRulings: [withdrawal] }), [])
+  const limited = { turn: 3, speaker: 'clara', text: "The spare lantern is yours to copy from while you sit here — that's all I offered." }
+  const finished = { text: 'Arthur finishes copying from the spare lantern.', participants: ['arthur'],
+    mode: 'witnessed', accuracy: 'accurate' }
+  const end = { ...natural, currentTurn: 4, laterRulingsThrough: 4, laterRulings: [limited] }
+  assert.equal(pair(end).length, 1)
+  assert.deepEqual(pair({ ...end, followup: { records: [finished] } }), [])
+  assert.equal(pair({ ...end, followup: { records: [{ ...finished, participants: ['marcus'] }] } }).length, 1)
+
+  const across = { type: 'narration', text: 'Clara passes the spare lantern across the bar. You take it.' }
+  const unrelated = { type: 'narration', text: 'Marcus walks to the door.' }
+  assert.equal(pair({ ...natural, segments: [across, fixture.segments[1], unrelated] }).length, 1)
+  assert.deepEqual(pair({ ...natural, segments: [across, fixture.segments[1], across] }), [])
+  const returned = {
+    holdingAudit: { item: 'spare', before: { kind: 'character', character: 'arthur' }, after: { kind: 'character', character: 'clara' } },
+    records: [{ text: 'Clara accepts the spare lantern back.', participants: ['clara'], mode: 'witnessed', accuracy: 'accurate' }],
+  }
+  assert.deepEqual(pair({ ...natural, followup: returned }), [])
+  assert.equal(pair({ ...natural, followup: { ...returned, records: [] } }).length, 1)
+  assert.equal(pair({ ...natural, followup: { ...returned, holdingAudit: { ...returned.holdingAudit, item: 'bar' } } }).length, 1)
 })

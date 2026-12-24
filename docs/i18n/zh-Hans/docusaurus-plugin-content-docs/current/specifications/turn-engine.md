@@ -48,6 +48,7 @@ description: 游戏主持人协议、工具、阶段、时间线、分支和后�
 - 事件在验证期间可通过 `event_edits` 和 `event_retractions` 修正，完成后封存。感知和信念仍可修改，`perceptions_added` 可记录角色后来获知旧事件。
 - 每次请求前缀是固定 persona，变化内容仅包括设置、待处理轮次、角色状态、近期事件、已写事件和开放线索。工具包括 `edit_records`、`read_records`、`search_events`、`list_threads` 与 `submit_result {complete, notes}`。`edit_records` 原子写入或返回全部问题，也会拒绝未提供轮次的引用。
 - 默认的 `memory.verify` 是提交门槛。最后一次修改后，记录员必须用 `read_records` 读回，并检查无依据事件、遗漏、重复、错误感知者、缺少感知、状态泄露思想、无依据信念和失衡重要度。关闭后可在写入后直接提交。`complete: false` 表示仍有问题并使运行失败，最多允许 60 次调用。
+- **有上限的读取。** `read_records` 在请求的部分省略了行时附带 `truncated` 映射。每一项给出本次回答在所请求范围内的 `shown`、`total` 与 `omitted`。被截断的知识会在角色之间交错排列，同一角色内先显示近期观察到或学到的内容。可以用 `knowledge_character` 查看指定角色，或在记录未变时用同一范围的 `next_offset` 作为 `knowledge_offset` 继续读。聚焦或续读的知识页不能代替记录员的验证读回。
 
 可通过 `Committer` 边界替换记录员。未安装记录员时默认 `writesOutcomes`。主持人决定的活动与公开状态由引擎在记录轮次时应用，不交给记录员。
 

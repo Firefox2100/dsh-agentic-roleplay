@@ -1,7 +1,7 @@
 import { resembles } from './resemble.ts'
 import {
   ACCURACIES, CHARACTER_KINDS, CHARACTER_TIERS, CONTAINER_STATES, EXIT_STATES, IMPORTANCE_MAX, IMPORTANCE_MIN, INTENT_HORIZONS, INTENT_TYPES, KNOWLEDGE_KINDS, MAX_LOCATION_FEATURES, MEMBERSHIP_STATUSES, MEMORY_CONFIDENCES, MEMORY_KINDS, PERCEPTION_MODES, SLOT_ID,
-  type CharacterId, type CharacterStatePatch, type Holder, type Location, type LocationFeature, type NewPerception, type RelationshipPatch,
+  HANDOFF_RULE_PREFIX, type CharacterId, type CharacterStatePatch, type Holder, type Location, type LocationFeature, type NewPerception, type RelationshipPatch,
 } from 'dsh-roleplay-model'
 import { InvalidEditError, InvalidMoveError } from '../errors.ts'
 import { lookupKey } from '../sqlite/support.ts'
@@ -595,6 +595,10 @@ function applyChanges(target: RecordsTarget, edit: RecordsEdit): EditResult {
     }
     result.variableKeys = []
     for (const [index, spec] of list(edit.variables).entries()) {
+      if (spec.update?.trimStart().startsWith(HANDOFF_RULE_PREFIX) ||
+        target.variables.def(spec.key)?.update.trimStart().startsWith(HANDOFF_RULE_PREFIX)) {
+        throw new InvalidEditError([`variables[${index}]: handoff balance rules are defined in the world`])
+      }
       try {
         target.variables.define(spec)
         result.variableKeys.push(spec.key)

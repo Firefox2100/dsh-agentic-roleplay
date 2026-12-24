@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { isSessionId, openSessionStore, SESSION_DATABASE_FILE, sessionDatabase, sessionFolder, type RoleplayState } from '@dsh-agentic-roleplay/state'
 import { readZip } from '../catalogue/zip.ts'
@@ -11,7 +12,6 @@ export const ARCHIVE_VERSION = 1
 const MANIFEST = 'manifest.json'
 const SESSION_PREFIX = 'session/'
 const WORLD_PREFIX = 'world/'
-const TEMPORARY_SNAPSHOT = 'archive-export'
 
 /** What an archive does not carry: the database is taken fresh, and the rest is working state of this device or of an earlier archive. */
 const LEFT_OUT = new Set([SESSION_DATABASE_FILE, 'status.json', '.trash', '.sync'])
@@ -28,7 +28,7 @@ export interface ArchiveManifest {
 }
 
 export interface ArchiveDeps {
-  state: Pick<RoleplayState, 'snapshot' | 'snapshotBytes' | 'removeSnapshot' | 'openSession'>
+  state: Pick<RoleplayState, 'openSession'>
   sessionsDir: () => string
   worldsDir: () => string
   /** Finds the folder of a world the person already has, so an archive does not add it twice. */
@@ -60,10 +60,19 @@ export function exportSession(deps: ArchiveDeps, id: string): { file: string; by
   const directory = deps.sessionsDir()
   if (!isSessionId(id) || !existsSync(sessionDatabase(directory, id))) throw new SessionNotFoundError(`no session "${id}"`)
   const folder = sessionFolder(directory, id)
-  const metadata = deps.state.openSession(directory, id).metadata.get()
+  const session = deps.state.openSession(directory, id)
+  const metadata = session.metadata.get()
   const files = new Map<string, Buffer>()
-  deps.state.snapshot(directory, id, TEMPORARY_SNAPSHOT)
-  try { files.set(`${SESSION_PREFIX}${SESSION_DATABASE_FILE}`, deps.state.snapshotBytes(directory, id, TEMPORARY_SNAPSHOT)) } finally { deps.state.removeSnapshot(directory, id, TEMPORARY_SNAPSHOT) }
+  // The archive already compresses its entries. Copy the database directly to avoid
+  // compressing and decompressing an intermediate named snapshot.
+  const temporary = mkdtempSync(join(tmpdir(), 'roleplay-export-'))
+  try {
+    const database = join(temporary, SESSION_DATABASE_FILE)
+    session.snapshotTo(database)
+    files.set(`${SESSION_PREFIX}${SESSION_DATABASE_FILE}`, readFileSync(database))
+  } finally {
+    rmSync(temporary, { recursive: true, force: true })
+  }
   collect(folder, SESSION_PREFIX, files, path => LEFT_OUT.has(path.split('/')[0]!) || LEFT_OUT_SUFFIX.some(suffix => path.endsWith(suffix)))
   const source = metadata.world.source
   const worldFolder = source !== undefined && source.startsWith('worlds/') ? join(deps.worldsDir(), source.slice('worlds/'.length)) : undefined

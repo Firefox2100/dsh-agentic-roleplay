@@ -36,7 +36,7 @@ export async function runOffScene(deps: OffStageDeps, owner: TurnOwner, state: T
     // The people of one commitment decide one after another, each told who has already meant to come, so that they meet instead of each guessing; the number of asks is the same.
     for (const group of joint ? keys.map(key => [key]) : [keys]) {
       const attending = reports.filter(report => report.commitment !== 'low').map(report => `${report.name} has decided: ${report.intent}${report.utterance === undefined ? '' : `, saying "${report.utterance}"`}.`)
-      const asked: TurnState = { ...state, situation: attending.length === 0 ? item.text : `${item.text}\n${attending.join('\n')}`, history: [], recalled: new Map() }
+      const asked: TurnState = { ...state, situation: attending.length === 0 ? item.text : `${item.text}\n${attending.join('\n')}`, history: [], recalled: new Map(), backgroundVerdicts: new Map() }
       delete asked.first
       delete asked.second
       reports.push(...(await deps.ask(group, cast, asked, summary)).reports)

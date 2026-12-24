@@ -96,6 +96,14 @@ paints its own background and offers no slot behind it, so a backdrop cannot be 
 the scrolling element's class is read and checked by `tests/support/dsh-contract.spec.ts`. The lift rule and a pack's
 own skin are `<style>` elements the dock component renders, not nodes appended to the document by hand.
 
+On short viewports `client/transcript/TurnsDock.module.css` gives the DSH
+`[data-slot="conversation.input.dock"]` wrapper a scrollable box when it contains
+Roleplay controls or an interface-pack surface. The slot wrapper normally uses
+inline `display: contents`. The layout rule targets that wrapper so the
+transcript retains usable space without moving or resizing the message field.
+The browser delivery probe exercises this against DSH's own tail-follow and
+reader-position handling.
+
 ## Helper agents
 
 Characters, the record keeper, the world author, the faction strategist and the other one-shot helpers are *children with tools of their own*: a tool built around

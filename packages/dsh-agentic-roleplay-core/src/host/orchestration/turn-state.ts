@@ -1,6 +1,6 @@
 import type { Recalled } from '@dsh-agentic-roleplay/state'
 import type { OocRuling } from '../../shared/ooc.ts'
-import type { CastMember, Reaction } from './boundaries.ts'
+import type { BackgroundCandidate, BackgroundVerdict, CastMember, Reaction, TurnHandoff } from './boundaries.ts'
 import type { CharacterFailure, CharacterReport, Outcome, Utterance } from './protocol.ts'
 
 /** One part of the output as the game master delivers it, before it is checked. */
@@ -39,6 +39,7 @@ export interface TurnState {
   second?: Attempt
   /** What happened in the rounds recorded so far, for the characters of the next one. */
   history: Reaction[]
+  handoffs?: TurnHandoff[]
   /** The final report and outcome of every character in every recorded round. */
   reports: CharacterReport[]
   outcomes: Outcome[]
@@ -70,6 +71,8 @@ export interface TurnState {
   cancel: AbortController
   /** What each character was reminded of in the first attempt of the round, so a retry is reminded of the same. */
   recalled: Map<string, readonly Recalled[]>
+  /** Background decisions for the first attempt, reused only for identical retry inputs. */
+  backgroundVerdicts: Map<string, { moment: string; candidates: readonly BackgroundCandidate[]; verdict: BackgroundVerdict }>
   /** What the world made each character notice in the first attempt of the round, so a retry is told the same. */
   cues: Map<string, readonly string[]>
   /** The sleeping characters the game master said the player's action woke, in this turn. */

@@ -12,6 +12,26 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* Leave room for the transcript above DSH's sticky composer on short screens.
+ * The dock scrolls independently, keeping the message field and Send in place. */
+@media (max-height: 520px) {
+  :global([data-slot="conversation.input.dock"]):has(
+    .dock,
+    [data-rp="opening"],
+    [data-rp="hud"],
+    [data-rp="dock"],
+    [data-rp="suggestions"],
+    [data-testid="roleplay-default-status"]
+  ) {
+    /* DSH sets display: contents inline on this slot wrapper. */
+    display: block !important;
+    max-block-size: clamp(40px, 12dvh, 64px);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-gutter: stable;
+  }
+}
+
 .group {
   display: flex;
   align-items: center;

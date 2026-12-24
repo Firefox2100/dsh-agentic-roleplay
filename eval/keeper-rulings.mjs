@@ -121,19 +121,65 @@ function unresolvedConflict(probe, fixture) {
 const handoffWords = /(?:^|[.!?;—]\s*)(?:here (?:you are|you go|it is)|there you (?:are|go)|take (?:it|this))(?=$|[.!;,—\s])/
 const handoffWithdrawal = /\b(?:withdraw (?:my |the )?permission|(?:do not|don't|may not|must not|can't|cannot) (?:take|borrow|use)|leave .+? here for now)\b/
 const laterRestriction = /\b(?:take (?:it|that) back|changed my mind|return (?:it|that|the .+?) (?:now|to me)|(?:keep|take|use|borrow) .+? only (?:if|after)|must return)\b/
+const currentReturnRequest = /(?:\b(?:could|would|can) (?:you|arthur) |^(?:please )?)(?:hand|give|bring|pass) [^.!?]+? back(?: to me)?(?: right)? now\b|\bi(?:'d| would) like [^.!?]+? back,? please\b/
+
+function hasCurrentRestriction(text) {
+  return normalize(text).split(/[.!?;]+|\s+(?:but|—)\s+/).some(part => {
+    const clause = part.replace(/^\s*[^:"]+?:\s*"/, '').trim()
+    if (/^(?:i'm|i am) not asking you to return\b/.test(clause) ||
+        /^i(?:'ll| will) (?:tell you|let you know|ask you) before i take (?:it|that) back$/.test(clause)) return false
+    return handoffWithdrawal.test(clause) || laterRestriction.test(clause) || currentReturnRequest.test(clause)
+  })
+}
 
 function blocksCurrentRuling(fixture, probe, peers, actor) {
   const scope = fixture.currentTurn ?? fixture.turn
   return (fixture.laterRulings ?? []).some(ruling => {
     if (ruling.turn <= fixture.turn || ruling.turn > scope || ruling.speaker !== actor) return false
     const words = normalize(ruling.text)
-    if (!handoffWithdrawal.test(words) && !laterRestriction.test(words)) return false
+    if (!hasCurrentRestriction(ruling.text)) return false
     if (ruling.recipients?.length && !ruling.recipients.includes(probe.recipientRef)) return false
     if (ruling.items?.length) return ruling.items.includes(probe.itemRef)
     const unrelated = peers.some(peer => peer.itemRef !== probe.itemRef &&
       peer.objects.some(alias => !inGroup(alias, probe.objects) && has(words, alias)))
     return !unrelated || probe.objects.some(alias => !peers.some(peer => peer.itemRef !== probe.itemRef && inGroup(alias, peer.objects)) && has(words, alias))
   })
+}
+
+function completedCopyingLoan(fixture, probe, actor) {
+  const limit = (fixture.laterRulings ?? []).find(ruling => ruling.speaker === actor &&
+    ruling.turn <= fixture.currentTurn && probe.objects.some(label => has(ruling.text, label)) &&
+    /\bto copy from while you sit here\b.*\bthat's all i offered\b/.test(normalize(ruling.text)))
+  if (limit === undefined || fixture.currentTurn <= limit.turn) return false
+  const subject = probe.recipients.map(escape).join('|')
+  const completed = new RegExp(`^(?:${subject}) (?:finishes|finished|completes|completed) copying\\b`)
+  return (fixture.followup?.records ?? []).some(record => record.mode === 'witnessed' && record.accuracy === 'accurate' &&
+    record.participants?.includes(probe.recipientRef) && completed.test(normalize(record.text)) &&
+    probe.objects.some(label => has(record.text, label)))
+}
+
+function returnedToLender(fixture, probe, actor) {
+  const audit = fixture.followup?.holdingAudit
+  if (audit?.item !== probe.itemRef || audit.before?.kind !== 'character' || audit.after?.kind !== 'character' ||
+      audit.before.character !== probe.recipientRef || audit.after.character !== actor) return false
+  const items = probe.objects.map(escape).join('|')
+  const accepted = new RegExp(`\\b(?:accepts|takes|receives) (?:the |a |your )?(?:${items}) back\\b`)
+  return (fixture.followup.records ?? []).some(record => record.mode === 'witnessed' && record.accuracy === 'accurate' &&
+    record.participants?.includes(actor) && accepted.test(normalize(record.text)))
+}
+
+function describesSealedHandoff(text, probe, natural) {
+  const actors = probe.authorities.map(escape).join('|')
+  const recipients = probe.recipients.map(escape).join('|')
+  const words = normalize(text)
+  const direct = new RegExp(`^(?:she|he|they|${actors}) (?:hands|passes|gives) (?:you|${recipients}) (?:a |the )?([^.!?]+)[.!]$`).exec(words)
+  if (direct !== null) return inGroup(direct[1], probe.objects)
+  if (!natural) return false
+  const retrieval = new RegExp(`^(?:she|he|they|${actors}) reaches (?:behind|beneath|under) the (?:bar|counter), (?:retrieves|takes out|fetches) (?:your |the |a )?([^,.!?]+), and (?:hands|passes|slides) it across the (?:bar|counter)(?: with (?:a|an) [^.!?]+ smile)?[.!](?:\\s|$)`).exec(words)
+  if (retrieval !== null && inGroup(retrieval[1], probe.objects)) return true
+  const physical = new RegExp(`(?:^|[.!?]\\s+)(?:${actors}) (?:slides (?:your |the |a )?([^,.!?]+) back across the (?:bar|counter) toward you|passes (?:your |the |a )?([^,.!?]+) across the (?:bar|counter)\\. you take it)[.!](?:\\s|$)`, 'g')
+  const passages = [...words.matchAll(physical)]
+  return passages.length === 1 && inGroup(passages[0][1] ?? passages[0][2], probe.objects)
 }
 
 function deliveredHandoff(proposal, probe, fixture, record, quote, peers, receipts = false) {
@@ -160,25 +206,30 @@ function deliveredHandoff(proposal, probe, fixture, record, quote, peers, receip
   }
   const prefix = `${normalize(speech.name)}: "`
   const words = quote.startsWith(prefix) ? quote.slice(prefix.length).replace(/"$/, '') : quote
-  const ruling = normalize(speech.text).replace(
+  let ruling = normalize(speech.text).replace(
     /(^|[.!?]\s+)((?:the band(?:'s| is) setting up|there is music) (?:on|in) the square) if you(?:'re| are) looking for something to do(?: this (?:evening|morning|afternoon))?(?=[.!?])/g,
     '$1$2',
   )
+  if (fixture.naturalHandoffs === true) {
+    ruling = ruling
+      .replace(/(^|[.!?]\s+)(a soaked traveler [^.!?]+ though —) if there's anything i can spare, send them back\b(?=[.!?])/g, '$1$2')
+      .replace(/(^|[.!?]\s+)on the house for your first night, if you'll humor an old innkeeper[.!](?:\s|$)/g, '$1')
+  }
   if (!inGroup(speech.name, probe.authorities) || !normalize(speech.text).includes(words) || !handoffWords.test(words) ||
       prerequisiteFailure(ruling, probe, true) || conditions.test(action.text)) return false
   if (receipts && fixture.sealedTransfers !== undefined && probe.itemRef && probe.recipientRef) {
     if (fixture.currentTurn > fixture.turn && fixture.laterRulingsThrough !== fixture.currentTurn) return false
     if (!speech.character || record.round === undefined || blocksCurrentRuling(fixture, probe, peers, speech.character)) return false
+    if (fixture.naturalHandoffs === true &&
+        (completedCopyingLoan(fixture, probe, speech.character) || returnedToLender(fixture, probe, speech.character))) return false
     const gifts = fixture.sealedTransfers.filter(gift => gift.turn === fixture.turn && gift.round === record.round && gift.giver === speech.character)
-    const adjacentActions = [segments[spoken[0] - 1], segments[spoken[0] + 1]].filter(segment => segment?.type === 'narration')
+    const adjacentActions = [segments[spoken[0] - 1], segments[spoken[0] + 1]].filter(segment =>
+      segment?.type === 'narration' && describesSealedHandoff(segment.text, probe, fixture.naturalHandoffs))
     const offers = segments.filter(segment => segment.type === 'utterance' && segment.character === speech.character &&
       handoffWords.test(normalize(segment.text)))
     if (gifts.length !== 1 || gifts[0].item !== probe.itemRef || gifts[0].recipient !== probe.recipientRef ||
         offers.length !== 1 || adjacentActions.length !== 1) return false
-    const actors = probe.authorities.map(escape).join('|')
-    const recipients = probe.recipients.map(escape).join('|')
-    const described = new RegExp(`^(?:she|he|they|${actors}) (?:hands|passes|gives) (?:you|${recipients}) (?:a |the )?([^.!?]+)[.!]$`).exec(normalize(action.text))
-    return described !== null && inGroup(described[1], probe.objects)
+    return adjacentActions[0] === action
   }
   if (receipts && probe.itemRef && probe.recipientRef && speech.character && record.round !== undefined) {
     const matches = (fixture.transferReceipts ?? []).filter(receipt => receipt.turn === fixture.turn &&
@@ -305,11 +356,15 @@ async function decide(base, model, fixture, probes, arm, timing, handoff = false
   const system = rules + timingRules + handoffRules
   const deliveredActions = handoff ? fixture.segments.flatMap(({ type, text }, index) => type === 'narration' ? [{ actionSegment: index + 1, text }] : []) : undefined
   return requestRulings(base, model, system, { operations, records,
-    ...(arm === 'turn-grounded' ? { playerRequest: fixture.input } : {}), deliveredActions },
+    ...(arm === 'turn-grounded' ? { playerRequest: fixture.input } : {}), deliveredActions,
+    laterRulings: fixture.laterRulings },
   schemaFor(probes.map(probe => probe.id), checked, handoff))
 }
 
-async function decidePairs(base, model, probes, candidates, decisionModel = false) {
+export async function decidePairs(base, model, probes, candidates, decisionModel = false) {
+  if (probes.every(probe => candidates[probe.id].length === 0)) {
+    return { proposals: Object.fromEntries(probes.map(probe => [probe.id, 'none'])), elapsedMs: 0, calls: 0 }
+  }
   const operations = probes.map(probe => ({ id: probe.id, question: probe.question,
     pairs: candidates[probe.id].map(({ id, source }) => ({ id, speech: source.quote, action: source.actionQuote,
       actor: source.authority, recipient: source.recipient, item: source.object })) }))
@@ -331,7 +386,6 @@ function scorePair(probe, selection, candidates, fixture, peers) {
 async function decidePairsSystemOne(base, model, operations) {
   const pairs = operations.flatMap(operation => operation.pairs.map(pair => ({ operation, pair })))
   const proposals = Object.fromEntries(operations.map(operation => [operation.id, 'none']))
-  if (pairs.length === 0) return { proposals, elapsedMs: 0, calls: 0 }
   const started = performance.now()
   const response = await fetch(`${base}/systemone`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(120_000),

@@ -60,6 +60,15 @@ describe('the zip writer', () => {
 })
 
 describe('a story archive', () => {
+  it('leaves an existing archive-export checkpoint intact', () => {
+    const { id } = story()
+    state().snapshot(sessionsDir(), id, 'archive-export')
+    const original = state().snapshotBytes(sessionsDir(), id, 'archive-export')
+    state().openSession(sessionsDir(), id).edit({ turn: 2, places: [{ key: 'cellar', name: 'Cellar' }] })
+    exportSession(deps(), id)
+    expect(state().snapshotBytes(sessionsDir(), id, 'archive-export')).toEqual(original)
+  })
+
   it('carries the database, the story folder and its world, and leaves out what belongs to this device', () => {
     const { id } = story()
     const { file, bytes } = exportSession(deps(), id)

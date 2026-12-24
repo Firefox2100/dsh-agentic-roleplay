@@ -270,7 +270,7 @@ export interface CommitEntry {
   /** What the game master changed of what is tracked because of it, and what came of each. */
   variables?: { subject: string; name: string; from: string; to: string }[]
   /** What it did with things, and what came of each. */
-  items?: { name: string; action: string; summary: string; gift?: { item: string; recipient: string } }[]
+  items?: ({ name: string; action: string; summary: string; gift?: { item: string; recipient: string } } & Pick<ItemEffect, 'handoff'>)[]
   /** The dice that decided it, in words: what was rolled and what it came to. */
   rolled?: string
   /** The player's character: it was not asked to act, so `intent` is what the game master decided it did. */
@@ -598,6 +598,8 @@ export interface HookCheck {
 }
 
 /** What a turn came to, for looking at the values the story tracks once it is over. */
+export type TurnHandoff = NonNullable<ItemEffect['handoff']> & { id: string; name: string }
+
 export interface TrackJob {
   chat: string
   turn: number
@@ -608,6 +610,7 @@ export interface TrackJob {
   deeds: string[]
   /** What the player read. */
   narration: string
+  handoffs?: readonly TurnHandoff[]
 }
 
 /** Looks at the values the story tracks after a turn and sets those that what happened changed. @returns how many it set. */
@@ -704,7 +707,7 @@ export interface TurnStore {
   upcomingFor(characterId: Character['id'], turn: number): { text: string; when?: string }[]
   /** What the game master was told to weave in and has not yet. */
   pendingBeats(): { id: number; text: string }[]
-  /** The pending beats that have the world author make something (their trigger says so) and are never told to the game master: each is taken, so that it is made once. */
+  /** Pending beats reserved for the world author. Acknowledge each with resolveBeats after the author finishes. */
   claimAuthorBeats?(): { id: number; need: string; text: string }[]
   /** The game master wove these in. @throws {Error} for an id that is not a pending beat. */
   resolveBeats(ids: readonly number[]): void

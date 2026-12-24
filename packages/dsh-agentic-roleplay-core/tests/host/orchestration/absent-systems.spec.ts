@@ -1,5 +1,5 @@
 import { createSessionStore, type SessionStore } from '@dsh-agentic-roleplay/state'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { castSummary, sharedContext } from '../../../src/host/orchestration/defaults.ts'
 import { describePrompt } from '../../../src/host/orchestration/committer.ts'
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
@@ -51,5 +51,23 @@ describe('what a story that uses nothing optional is told', () => {
     const { job, session } = jobOf(evidence, 'en', 'keeper')
     expect(describePrompt(job, { ...DEFAULT_SETTINGS.memory, claims: 'keeper' })).toContain('id 1, odile: Pavel took the ledger from the study. [unresolved, proposed; asserted in event 1; linked: none]')
     session.close()
+  })
+
+  it('keeps the same brief when it reads only the sections it uses', () => {
+    const evidence = CLAIMS_CASES.find(candidate => candidate.id === 'evidence-for')!
+    const { job, session } = jobOf(evidence, 'en', 'keeper')
+    const records = job.store.story.records.bind(job.store.story)
+    const read = vi.spyOn(job.store.story, 'records')
+    try {
+      const memory = { ...DEFAULT_SETTINGS.memory, claims: 'keeper' as const }
+      const scoped = describePrompt(job, memory)
+      expect(read).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        only: ['characters', 'engagements', 'variables', 'open_threads', 'claims'],
+      }))
+      read.mockImplementationOnce(options => records(options?.timeZone === undefined ? {} : { timeZone: options.timeZone }))
+      expect(scoped).toBe(describePrompt(job, memory))
+    } finally {
+      session.close()
+    }
   })
 })

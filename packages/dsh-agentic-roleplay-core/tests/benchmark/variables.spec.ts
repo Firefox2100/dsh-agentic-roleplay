@@ -1,10 +1,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { validateJsonSchemaValue, type ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { GateMode } from '../../src/shared/decisions.ts'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts'
 import { LANGUAGES, type Language } from './language.ts'
-import { liveDecisionService, liveStructured, newCounters, type LiveOptions } from './live.ts'
+import { liveContext, liveDecisionService, liveStructured, newCounters, type LiveOptions } from './live.ts'
 import { openTrace, traceFolder } from './trace.ts'
 import { VARIABLE_CASES } from './variable-cases.ts'
 import { ratio, runVariableCase, total, type VariableCaseResult } from './variables-harness.ts'
@@ -17,6 +18,8 @@ import { ratio, runVariableCase, total, type VariableCaseResult } from './variab
  *
  * Choices (environment) as for the check benchmark: BENCH_MODES=llm,hybrid,shadow for paired input, BENCH_MODE for a single mode, BENCH_LLM_MODEL, BENCH_LLM_URL, BENCH_DECISION_MODEL, BENCH_DECISION_URL, BENCH_ONLY and
  * BENCH_SKIP (case ids), BENCH_LANGS, BENCH_REPEAT, BENCH_GATE_THRESHOLD, BENCH_REVIEW_CANDIDATES=1 for the candidate-review prompt, BENCH_OUT.
+ * BENCH_VARIABLE_FORMAT=structured or tool enables the matched-schema comparison with BENCH_VARIABLE_MAX_TOKENS.
+ * BENCH_VARIABLE_VALUE_FORMAT can select a different format for value assignment.
  */
 const live = process.env['BENCH_LIVE'] !== undefined
 const env = (name: string, fallback: string): string => process.env[name] ?? fallback
@@ -31,6 +34,11 @@ const only = process.env['BENCH_ONLY']?.split(',')
 const skip = process.env['BENCH_SKIP']?.split(',') ?? []
 const languages = env('BENCH_LANGS', LANGUAGES.join(',')).split(',') as Language[]
 const repeat = Number(env('BENCH_REPEAT', '1'))
+const format = process.env['BENCH_VARIABLE_FORMAT']
+const valueFormat = process.env['BENCH_VARIABLE_VALUE_FORMAT']
+const maxTokens = Number(env('BENCH_VARIABLE_MAX_TOKENS', '1500'))
+if (live && [format, valueFormat].some(value => value !== undefined && value !== 'structured' && value !== 'tool')) throw new Error('Variable formats must be structured or tool')
+if (live && (!Number.isSafeInteger(maxTokens) || maxTokens < 300)) throw new Error('BENCH_VARIABLE_MAX_TOKENS must be an integer of at least 300')
 const out = env('BENCH_OUT', join(import.meta.dirname, '..', '..', '..', '..', 'eval', 'results'))
 
 const options: LiveOptions = {
@@ -48,7 +56,7 @@ function summarise(mode: GateMode): Record<string, unknown> {
   const kinds = ['number', 'flag', 'choice'] as const
   const sum = (pick: (result: (typeof allResults)[number]) => number): number => results.reduce((count, result) => count + pick(result), 0)
   return {
-    label, mode, options: { llm: options.llm.model, temperature: options.llm.temperature, decision: options.decision, reviewCandidates, gateThreshold },
+    label, mode, options: { llm: options.llm.model, temperature: options.llm.temperature, decision: options.decision, reviewCandidates, gateThreshold, format: format ?? 'structured', valueFormat: valueFormat ?? format ?? 'structured', maxTokens },
     cases: results.length, passed: all.passed, precision: ratio(all.tp, all.tp + all.fp), recall: ratio(all.tp, all.tp + all.fn), tp: all.tp, fn: all.fn, fp: all.fp,
     tolerated: sum(result => result.tolerated), refusedEdits: sum(result => result.problems.length),
     valueAccuracy: ratio(all.tp - all.valueWrong, all.tp), valueWrong: all.valueWrong,
@@ -113,8 +121,19 @@ describe.skipIf(!live)(`the tracked-value benchmark, live (${label}, ${modes.joi
           it(`${mode} ${language} ${benchmark.id}${repeat > 1 ? ` #${run}` : ''}`, async () => {
             const trace = openTrace(traceFolder(out, label), `${mode}-${language}-${benchmark.id}-${run}`, { id: benchmark.id, label, language, run, options: { llm: options.llm.model, temperature: options.llm.temperature, reasoning: options.llm.reasoning, decision: options.decision, mode, reviewCandidates, gateThreshold } })
             const counters = newCounters(trace)
+            const calls = { tool: liveContext(options, language, counters).run, structured: liveStructured(options, counters) }
             const result = await runVariableCase(benchmark, language, {
-              mode, gateThreshold, reviewCandidates, trace, ask: liveStructured(options, counters), ...options.decision === undefined ? {} : { decisions: liveDecisionService(options.decision, counters) as never },
+              mode, gateThreshold, reviewCandidates, trace,
+              ask: request => {
+                const schema = request.result as ObjectJsonSchema
+                const selected = request.label === 'new values' ? valueFormat ?? format : format
+                const call = selected === 'tool' ? calls.tool : calls.structured
+                return call({ ...request, result: schema, maxTokens, ...(format === undefined && valueFormat === undefined ? {} : { check: (value: unknown) => {
+                  const violations = validateJsonSchemaValue(schema, value)
+                  return violations.length === 0 ? undefined : violations.join('; ')
+                } }) })
+              },
+              ...options.decision === undefined ? {} : { decisions: liveDecisionService(options.decision, counters) as never },
             })
             allResults.push({ ...result, mode, run, counters, trace: trace.file })
             expect(result.case).toBe(benchmark.id)

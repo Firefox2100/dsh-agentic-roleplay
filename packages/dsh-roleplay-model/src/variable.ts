@@ -74,6 +74,21 @@ export interface StoredVariable {
 
 export const VARIABLE_KEY = /^[a-z][a-z0-9_]{0,39}$/
 
+/** An explicit world rule kept in the existing update field of a variable definition. */
+export const HANDOFF_RULE_PREFIX = 'handoff:'
+
+export function handoffRates(update: string): ReadonlyMap<string, number> | undefined {
+  if (!update.trimStart().startsWith(HANDOFF_RULE_PREFIX)) return undefined
+  const value: unknown = JSON.parse(update.trimStart().slice(HANDOFF_RULE_PREFIX.length))
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('handoff rule must map exact item names to units')
+  const entries = Object.entries(value)
+  if (entries.length === 0 || entries.some(([name, units]) =>
+    name.trim() === '' || typeof units !== 'number' || !Number.isSafeInteger(units) || units <= 0)) {
+    throw new Error('handoff rates must be positive whole units for nonempty item names')
+  }
+  return new Map(entries as [string, number][])
+}
+
 /** The feelings every character has: built in, from -1 to 1, with a temperament beside the current value. */
 export const EMOTION_VARIABLES: readonly VariableDefinition[] = [
   { key: 'valence', name: 'Valence', update: '', description: 'How pleasant its mood is: -1 very unpleasant, 0 neutral, 1 very pleasant.', labels: [{ upTo: -0.6, label: 'miserable' }, { upTo: -0.25, label: 'unhappy' }, { upTo: 0.25, label: 'even' }, { upTo: 0.6, label: 'pleased' }, { upTo: 1, label: 'delighted' }] },
