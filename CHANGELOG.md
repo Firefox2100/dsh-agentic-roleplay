@@ -7,7 +7,7 @@ Every version from 0.14.0 on was tagged when it was released. The tags of 0.1.0â
 publish history: each one points at the last commit that still carried the version when npm received it. 0.0.0-stage
 was published from a tree whose version was never committed, so it has no tag.
 
-## Unreleased
+## 0.18.3 â€” 2026-12-25
 
 ### Fixed
 
