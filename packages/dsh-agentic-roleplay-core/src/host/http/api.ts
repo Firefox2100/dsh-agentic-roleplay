@@ -149,6 +149,7 @@ export interface ApiDeps {
   }
   /** What a world carries beside its cast: its own fields, its prompts and its pictures. */
   worldFiles: {
+    cover(worldId: string, picture?: Uint8Array, clear?: boolean): Promise<{ version?: string }>
     info(worldId: string): Promise<WorldInfo>
     editInfo(worldId: string, edit: WorldInfoEdit): Promise<WorldInfo>
     routines(worldId: string): Promise<WorldRoutines>

@@ -23,6 +23,7 @@ const PRESET_TOOLS = ['import_preset']
 const WRITE_TOOLS = ['generate_world_music', 'tag_world_music', 'delete_world_music', 'set_world_music_direction', 'generate_world_image', 'create_world_element', 'replace_world_element', 'update_world_element', 'delete_world_element', 'edit_world_info', 'edit_world_relationship', 'replace_world_plots', 'update_world_plot', 'write_world_trigger', 'update_world_trigger', 'write_world_file', 'update_world_file', 'delete_world_trigger', 'choose_image_workflow']
 
 const GROUPS = new Map<string, ToolGroup>([
+  ...['generate_world_cover', 'set_world_cover', 'set_world_reference_image', 'set_world_routine', 'set_world_narration_voice'].map(name => [name, 'write'] as const),
   ...IMPORT_TOOLS.map(name => [name, 'import'] as const),
   ...CARD_TOOLS.map(name => [name, 'card'] as const),
   ...UPDATE_TOOLS.map(name => [name, 'update'] as const),

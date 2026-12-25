@@ -12,6 +12,7 @@ import { dictionaries as questionsDictionaries, type QuestionsLocaleKey } from '
 import { dictionaries as triggersDictionaries, type TriggersLocaleKey } from './triggers-locales.ts'
 import { dictionaries as claimsDictionaries, type ClaimsLocaleKey } from './claims-locales.ts'
 import { dictionaries as historyDictionaries, type HistoryLocaleKey } from './history-locales.ts'
+import { dictionaries as coverDictionaries, type CoverLocaleKey } from './cover-locales.ts'
 
 type OwnKey =
   | 'language' | 'sectionDice' | 'sectionCommands' | 'commandsHelp' | 'commandWord' | 'commandDescription' | 'commandDescriptionHelp' | 'commandsNone' | 'commandAdd' | 'commandRemove' | 'sectionTools' | 'sectionInfo' | 'sectionPrompts' | 'sectionImages' | 'infoTags' | 'infoTagsHelp' | 'infoRules' | 'infoRulesHelp' | 'infoOpening' | 'infoOpeningHelp' | 'infoStory' | 'sectionRoutines' | 'sectionVariables' | 'routinesNoCharacters' | 'routinesHelp' | 'routineFrom' | 'routineTo' | 'routineActivity' | 'routineDays' | 'routineOn' | 'routineOnHelp' | 'routineDaysHelp' | 'routinePlace' | 'routineNoPlace' | 'routineFeature' | 'routinePosition' | 'routineInterruptible' | 'routineSleep' | 'routineRemove' | 'routineAdd' | `day_${'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'}`
@@ -298,8 +299,8 @@ const own: Dictionaries<OwnKey> = {
   },
 }
 
-export type WorldLocaleKey = OwnKey | SamplingFieldsKey | ToolSwitchKey | WorkflowPickerKey | `dice_${DiceLocaleKey}` | `gallery_${GalleryLocaleKey}` | `trig_${TriggersLocaleKey}` | `cl_${ClaimsLocaleKey}` | `hi_${HistoryLocaleKey}` | `pk_${PacksLocaleKey}` | `mu_${MusicEditorKey}` | `cp_${CheckpointsLocaleKey}` | `sq_${QuestionsLocaleKey}` | `op_${OpeningLocaleKey}`
+export type WorldLocaleKey = OwnKey | SamplingFieldsKey | ToolSwitchKey | WorkflowPickerKey | `dice_${DiceLocaleKey}` | `gallery_${GalleryLocaleKey}` | `trig_${TriggersLocaleKey}` | `cl_${ClaimsLocaleKey}` | `hi_${HistoryLocaleKey}` | `pk_${PacksLocaleKey}` | `mu_${MusicEditorKey}` | `cp_${CheckpointsLocaleKey}` | `sq_${QuestionsLocaleKey}` | `op_${OpeningLocaleKey}` | `cover_${CoverLocaleKey}`
 
-const withOpening: Dictionaries<Exclude<WorldLocaleKey, `op_${OpeningLocaleKey}`>> = withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(own, prefixed(galleryDictionaries, 'gallery_')), prefixed(triggersDictionaries, 'trig_')), prefixed(claimsDictionaries, 'cl_')), prefixed(historyDictionaries, 'hi_')), withDictionaries(prefixed(packsDictionaries, 'pk_'), prefixed(musicDictionaries, 'mu_'))), prefixed(checkpointsDictionaries, 'cp_')), prefixed(questionsDictionaries, 'sq_')), toolSwitchDictionaries), prefixed(diceDictionaries, 'dice_')), withDictionaries(samplingDictionaries, workflowPickerDictionaries))
+const withOpening: Dictionaries<Exclude<WorldLocaleKey, `op_${OpeningLocaleKey}` | `cover_${CoverLocaleKey}`>> = withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(withDictionaries(own, prefixed(galleryDictionaries, 'gallery_')), prefixed(triggersDictionaries, 'trig_')), prefixed(claimsDictionaries, 'cl_')), prefixed(historyDictionaries, 'hi_')), withDictionaries(prefixed(packsDictionaries, 'pk_'), prefixed(musicDictionaries, 'mu_'))), prefixed(checkpointsDictionaries, 'cp_')), prefixed(questionsDictionaries, 'sq_')), toolSwitchDictionaries), prefixed(diceDictionaries, 'dice_')), withDictionaries(samplingDictionaries, workflowPickerDictionaries))
 
-export const dictionaries: Dictionaries<WorldLocaleKey> = withDictionaries(withOpening, prefixed(openingDictionaries, 'op_'))
+export const dictionaries: Dictionaries<WorldLocaleKey> = withDictionaries(withDictionaries(withOpening, prefixed(openingDictionaries, 'op_')), prefixed(coverDictionaries, 'cover_'))

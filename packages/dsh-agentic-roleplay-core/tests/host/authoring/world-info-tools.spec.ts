@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthoredWorldReader, authoredWorldReadTools } from '../../../src/host/authoring/read-tools.ts'
-import { authoredWorldWriteTools, WORLD_INFO_FIELDS } from '../../../src/host/authoring/write-tools.ts'
+import { authoredWorldWriteTools } from '../../../src/host/authoring/write-tools.ts'
 import { authoringChatSessionId } from '../../../src/shared/authoring-chat.ts'
 import type { WorldCatalog } from '../../../src/host/worlds/catalog.ts'
 
@@ -62,10 +62,14 @@ describe('edit_world_info', () => {
     expect(reworded).toMatchObject({ opening_words_changed: ['opening'], note: expect.stringContaining('reshape_opening') })
   })
 
-  it('refuses what is the person\'s to choose, with the fields it can change, and changes nothing', async () => {
-    for (const changes of [{ name: 'Elsewhere' }, { preset: 'cosy' }, { lorebooks: ['a'] }, { tools: {} }, { sampling: {} }]) {
-      await expect(call('edit_world_info', { changes })).rejects.toThrow(new RegExp(`cannot be changed here: ${WORLD_INFO_FIELDS.join(', ')}`))
-    }
+  it('edits the settings exposed by the editor and preserves unrelated fields', async () => {
+    await call('edit_world_info', { changes: { name: 'Elsewhere', preset: 'noir', lorebooks: ['history'], tools: {}, sampling: {}, artDirection: { style: 'watercolor' }, autonomy: true } })
+    expect(await world()).toMatchObject({ name: 'Elsewhere', preset: 'noir', lorebooks: ['history'], art_direction: { style: 'watercolor' }, autonomy: true, rules: ['No magic.'] })
+    expect(refreshed).toBe(1)
+  })
+
+  it('requires the workflow selection tool for workflow changes', async () => {
+    await expect(call('edit_world_info', { changes: { artDirection: { workflow: 'test' } } })).rejects.toThrow(/choose_image_workflow/)
     expect(await world()).toMatchObject({ name: 'Harbor', preset: 'grim' })
     expect(refreshed).toBe(0)
   })

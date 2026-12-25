@@ -29,7 +29,18 @@ export function worldsRoutes({ imageCopies, worlds, createWorld, starter, author
   return {
     '/worlds': {
       GET: async (_req, res) => { sendJson(res, 200, await worlds.list()) },
-      POST: async (req, res) => { try { const body = await readJsonBody(req) as { folder?: unknown; name?: unknown; preset?: unknown }; if (typeof body.folder !== 'string' || typeof body.name !== 'string') return sendError(res, 400, 'folder and name must be text'); if (body.preset !== undefined && typeof body.preset !== 'string') return sendError(res, 400, 'preset must be text'); sendJson(res, 201, await createWorld({ folder: body.folder, name: body.name, ...(body.preset === undefined ? {} : { preset: body.preset }) })) } catch (error) { if (error instanceof InvalidEditProblems) return sendJson(res, 422, { message: error.message, problems: error.problems }); if (error instanceof WorldFolderExistsError) return sendError(res, 409, error.message); throw error } },
+      POST: async (req, res) => {
+        try {
+          const body = await readJsonBody(req) as { folder?: unknown; name?: unknown; preset?: unknown }
+          if ((body.folder !== undefined && typeof body.folder !== 'string') || (body.name !== undefined && typeof body.name !== 'string')) return sendError(res, 400, 'folder and name must be text')
+          if (body.preset !== undefined && typeof body.preset !== 'string') return sendError(res, 400, 'preset must be text')
+          sendJson(res, 201, await createWorld({ folder: body.folder ?? '', name: body.name ?? '', ...(body.preset === undefined ? {} : { preset: body.preset }) }))
+        } catch (error) {
+          if (error instanceof InvalidEditProblems) return sendJson(res, 422, { message: error.message, problems: error.problems })
+          if (error instanceof WorldFolderExistsError) return sendError(res, 409, error.message)
+          throw error
+        }
+      },
     },
     '/worlds/starter': {
       GET: async (_req, res) => { sendJson(res, 200, await starter.list()) },

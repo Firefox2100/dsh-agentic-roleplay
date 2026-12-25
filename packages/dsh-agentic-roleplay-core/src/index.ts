@@ -1,5 +1,6 @@
 import { join, relative } from 'node:path'
 import { ImageWorkflows } from './host/images/workflow-service.ts'
+import { setWorldCover } from './host/worlds/world-cover.ts'
 import { roleplaySessionOf } from './shared/chat.ts'
 import { authoredWorldOf, authoringChatSessionId } from './shared/authoring-chat.ts'
 import { lorebookOfChat } from './shared/lorebook-chat.ts'
@@ -453,6 +454,12 @@ export function apply(ctx: Context, config: Config) {
       return presets === undefined ? externalTools(registry) : await presetExternalTools(registry, presets)
     },
     worldFiles: {
+      cover: async (worldId, picture, clear) => {
+        const world = await editableWorld(worlds, worldId, root.path)
+        if (picture !== undefined || clear === true) await setWorldCover(world.directory, picture)
+        const record = (await worlds.list({ refresh: picture !== undefined || clear === true })).worlds.find(entry => entry.id === worldId)
+        return record?.coverVersion === undefined ? {} : { version: record.coverVersion }
+      },
       info: async worldId => await readWorldInfo((await editableWorld(worlds, worldId, root.path)).directory),
       editInfo: async (worldId, edit) => { const info = await editWorldInfo((await editableWorld(worlds, worldId, root.path)).directory, edit); await worlds.list({ refresh: true }); return info },
       routines: async worldId => await readRoutines(await editableWorld(worlds, worldId, root.path)),

@@ -6,7 +6,7 @@ when_to_use: Before you call edit_world_info, or when you write or reshape an op
 
 # The world's own information (`edit_world_info`)
 
-`edit_world_info` changes only the fields it is given. Read `get_world_info` first: a list you send (tags, rules, alternate openings, start questions) replaces the whole list. The name, preset, lorebooks, sampling and tool switches are the person's and cannot be changed here.
+`edit_world_info` changes only the fields it is given. Read `get_world_info` first: lists and nested settings replace their previous values. Changes require approval unless automatic editing is enabled. During card import, the name and settings are left to the person.
 
 ## Fields
 
@@ -22,6 +22,14 @@ when_to_use: Before you call edit_world_info, or when you write or reshape an op
 | `startingTime` | text | The local story time a story starts at, as `1912-09-21T19:30`. |
 | `timeZone` | text | An IANA zone such as `Europe/London`; the story's clock is written in it. |
 | `version`, `authorName`, `authorUrl` | text | Attribution. |
+| `name`, `language`, `preset` | text | World title, default story language and suggested preset. An empty language or preset uses the default. |
+| `lorebooks` | list of text | Suggested lorebook names. |
+| `autonomy` | boolean | Whether stories can continue while the player is away. |
+| `tools` | object | Switches by agent kind and tool name, such as `{"game-master":{"tool_name":true}}`. |
+| `sampling` | object | Story model sampling settings. Read the current settings first and include the ones to retain. |
+| `artDirection` | object | Picture style, setting, negative, quality, portraitSize, wideSize, squareSize, steps, promptStyle and promptTokens. Include fields to retain. Use `choose_image_workflow` for workflow settings. |
+
+Use `set_world_music_direction` for music, `generate_world_cover` to draw a cover, and `set_world_cover` to select a gallery picture or clear the cover. Use `set_world_reference_image` to give an entity a gallery picture, and `set_world_narration_voice` to change the narrator's voice. Use `get_world_routines` and `set_world_routine` for character schedules.
 
 ## Openings
 

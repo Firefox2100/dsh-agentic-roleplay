@@ -257,6 +257,7 @@ beforeEach(async () => {
       uploadPreset: (worldId, file, name, language) => { importCalls.push(`preset ${worldId} ${file.length} ${name} ${language ?? '-'}`); if (importError !== undefined) return Promise.reject(importError); return Promise.resolve({ chatSessionId: `world-author-${worldId}`, preset: 'P', started: true }) },
     },
     worldFiles: {
+      cover: () => Promise.resolve({}),
       info: (worldId) => Promise.resolve({ name: worldId, description: '', tags: [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, musicDirection: {}, tools: {}, autonomy: false }),
       editInfo: (worldId, edit) => { if (edit.timeZone === 'bad') return Promise.reject(new InvalidEditProblems(['time_zone is not a time zone'])); return Promise.resolve({ name: edit.name ?? worldId, description: '', tags: edit.tags ?? [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, musicDirection: {}, tools: {}, autonomy: false }) },
       dice: () => Promise.resolve({ checks: [] }),

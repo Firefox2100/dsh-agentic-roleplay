@@ -3,9 +3,12 @@ import { checkOpeningSpeakers } from './opening-speakers.ts'
 import { defineTool, type PreToolDecision, type ToolDefinition, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { authoredWorldOf } from '../../shared/authoring-chat.ts'
 import { InvalidEditProblems, parseRelationEdit } from '../../shared/world-state.ts'
-import { editWorldPlots, editWorldRelation, readWorldEditor } from '../worlds/world-editor.ts'
+import { editWorldNarrationVoice, editWorldPlots, editWorldRelation, readWorldEditor } from '../worlds/world-editor.ts'
 import { serialized } from '../worlds/world-file-io.ts'
 import { editWorldInfo, readWorldInfo } from '../worlds/world-info.ts'
+import { editRoutine, readRoutines } from '../worlds/daily-life.ts'
+import { parseRoutineEdit } from '../../shared/world-daily.ts'
+import { isReviewing } from '../import/run-import.ts'
 import { parseWorldInfoEdit, type WorldInfo } from '../../shared/world-info.ts'
 import { parsePlotsFile } from '../plots/load.ts'
 import { deleteTriggerDocument, writeTriggerDocument } from '../triggers/files.ts'
@@ -30,9 +33,11 @@ const keyParameter = { type: 'string' as const, required: true as const, descrip
 const approvedDocuments = new WeakMap<ToolExecution, { document: unknown }>()
 
 /** The fields of `world.json` the assistant changes: what the world says about itself. The name, the preset, the lorebooks, the sampling and the tool switches are the person's choices and stay theirs. */
-export const WORLD_INFO_FIELDS = ['description', 'tags', 'rules', 'opening', 'openingParts', 'alternateOpenings', 'startQuestions', 'startingTime', 'timeZone', 'version', 'authorName', 'authorUrl'] as const
+export const WORLD_INFO_FIELDS = ['description', 'tags', 'rules', 'opening', 'openingParts', 'alternateOpenings', 'startQuestions', 'startingTime', 'timeZone', 'version', 'authorName', 'authorUrl', 'name', 'preset', 'lorebooks', 'language', 'sampling', 'artDirection', 'tools', 'autonomy'] as const
 
 export const AUTHORING_MUTATION_TOOLS = new Set(['import_preset', 'reshape_opening', 'edit_world_info', 'create_world_element', 'replace_world_element', 'update_world_element', 'delete_world_element', 'edit_world_relationship', 'replace_world_plots', 'update_world_plot', 'write_world_trigger', 'update_world_trigger', 'delete_world_trigger', 'write_world_file', 'update_world_file', ...PROMPT_MUTATION_TOOLS, ...PACK_MUTATION_TOOLS, ...IMAGE_MUTATION_TOOLS, ...WORKFLOW_MUTATION_TOOLS, ...MUSIC_MUTATION_TOOLS])
+AUTHORING_MUTATION_TOOLS.add('set_world_routine')
+AUTHORING_MUTATION_TOOLS.add('set_world_narration_voice')
 
 function result(action: string, kind: string, key: string, state: Awaited<ReturnType<typeof readWorldEditor>>, extra: Record<string, unknown> = {}): unknown {
   return { action, kind, key, counts: { characters: state.characters.length, locations: state.places.length, items: state.things.length, factions: state.factions.length, lore: state.lore?.length ?? 0, plots: state.plots.length, relationships: state.relations.length }, ...extra }
@@ -52,6 +57,11 @@ function plotDocument(value: unknown) {
 /** Checks a write the way its tool will, and writes nothing: a change the tool would refuse is not put to the person. @throws {InvalidEditProblems} */
 export async function validateMutation(reader: AuthoredWorldReader, exec: ToolExecution): Promise<void> {
   const args = exec.arguments as Record<string, unknown>
+  if (exec.name === 'set_world_routine') {
+    const { record } = await reader.read(exec)
+    await editRoutine({ id: record.summary.id, directory: record.directory }, String(args['key']), parseRoutineEdit({ windows: args['windows'] }), { dryRun: true })
+    return
+  }
   if (exec.name === 'edit_world_info') { const { record } = await reader.read(exec); await checkOpeningSpeakers(record.directory, parseWorldInfoEdit(args['changes'])); return }
   if (!['create_world_element', 'replace_world_element', 'update_world_element', 'write_world_trigger', 'update_world_trigger', 'write_world_file', 'update_world_file', 'update_world_plot'].includes(exec.name)) return
   const { record } = await reader.read(exec)
@@ -100,6 +110,38 @@ export function withWorldCheck(reader: AuthoredWorldReader, tool: ToolDefinition
 
 export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefinition[] {
   return [
+    defineTool({
+      name: 'set_world_narration_voice',
+      description: 'Set the voice ID used for narration in this world. An empty voice clears the setting and uses the default. Character voices are edited on their character documents.',
+      parameters: { voice: { type: 'string', required: true, description: 'The speech provider voice ID, or empty for the default.' } },
+      output: jsonOutput,
+      async execute(args, exec) {
+        const { record } = await reader.read(exec)
+        await editWorldNarrationVoice({ id: record.summary.id, directory: record.directory }, args.voice)
+        return { action: 'set', voice: args.voice.trim() } as never
+      },
+    }),
+    defineTool({
+      name: 'get_world_routines',
+      description: 'Read the daily routines of each character and the places and features they can name.',
+      parameters: {}, output: jsonOutput, isConcurrencySafe: () => true,
+      async execute(_args, exec) {
+        const { record } = await reader.read(exec)
+        return await readRoutines({ id: record.summary.id, directory: record.directory }) as never
+      },
+    }),
+    defineTool({
+      name: 'set_world_routine',
+      description: 'Replace one character’s daily routine with the complete list of windows. Each window has days, from, to, activity, interruptible, and optional on, location, feature, position and sleep. Use an empty list to clear it. Read get_world_routines for valid keys and examples.',
+      parameters: { key: { type: 'string', required: true }, windows: { type: 'json', required: true, description: 'The complete list of routine windows for this character.' } },
+      output: jsonOutput,
+      async execute(args, exec) {
+        const { record } = await reader.read(exec)
+        const world = { id: record.summary.id, directory: record.directory }
+        await serialized(record.directory, () => editRoutine(world, args.key, parseRoutineEdit({ windows: args.windows })))
+        return { action: 'set', character: args.key } as never
+      },
+    }),
     defineTool({
       name: 'create_world_element',
       description: 'Create a character, location, item, faction or lore entry from a complete authored JSON document. Load the skill for its kind first (world-characters, world-places, world-items, world-factions, world-lore): it lists the fields, their types and allowed values. The key becomes its stable id. A character that is somewhere in the story needs start.location, the key of an existing place (start: {"location": "<place key>"}); one without it is in no place. Requires user approval.',
@@ -152,7 +194,7 @@ export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefini
     }),
     defineTool({
       name: 'edit_world_info',
-      description: `Change what the world says about itself in world.json: ${WORLD_INFO_FIELDS.join(', ')}. Give only the fields to change: a list replaces the whole list, so read get_world_info first. Load the world-info skill for the form of each field (the openings as text or as parts, alternate openings, start questions and their effects). To only change the form of an opening use reshape_opening: it keeps every word. The name, preset, lorebooks, sampling and tool switches are the person's and cannot be changed here. Requires user approval.`,
+      description: `Change world.json fields: ${WORLD_INFO_FIELDS.join(', ')}. Read get_world_info first. Give only fields to change; lists and nested settings replace their previous values, so include everything to keep. Use choose_image_workflow for workflow and workflowParams, and set_world_music_direction for music. Load the world-info skill for opening formats. Use reshape_opening to change only an opening's form. Requires user approval.`,
       parameters: { changes: { type: 'json', required: true, description: 'The fields to change, with their new values.' } },
       output: jsonOutput,
       async execute(args, exec) {
@@ -160,6 +202,12 @@ export function authoredWorldWriteTools(reader: AuthoredWorldReader): ToolDefini
         const edit = parseWorldInfoEdit(args.changes)
         const refused = Object.keys(edit).filter(key => !(WORLD_INFO_FIELDS as readonly string[]).includes(key))
         if (refused.length > 0) throw new InvalidEditProblems([`${refused.join(', ')} cannot be changed here: ${WORLD_INFO_FIELDS.join(', ')} can`])
+        if (await isReviewing(record.directory)) {
+          const protectedFields = ['name', 'preset', 'lorebooks', 'language', 'sampling', 'artDirection', 'tools', 'autonomy']
+          const changed = Object.keys(edit).filter(key => protectedFields.includes(key))
+          if (changed.length > 0) throw new InvalidEditProblems([`${changed.join(', ')} are left to the person during card import`])
+        }
+        if (edit.artDirection?.workflow !== undefined || edit.artDirection?.workflowParams !== undefined) throw new InvalidEditProblems(['use choose_image_workflow to change the workflow'])
         await checkOpeningSpeakers(record.directory, edit)
         const before = await readWorldInfo(record.directory)
         const info = await editWorldInfo(record.directory, edit)
@@ -294,6 +342,12 @@ export async function authoringApproval(exec: ToolExecution, next: () => Promise
     if (error instanceof InvalidEditProblems) return { kind: 'deny', reason: error.message }
     throw error
   }
+  if (exec.name === 'set_world_routine') {
+    return { kind: 'ask', reason: 'change the authored character’s routine', displayReason: { en: `Replace the daily routine of “${String(args['key'])}”?`, zh: `替换“${String(args['key'])}”的日常安排？` } }
+  }
+  if (exec.name === 'set_world_narration_voice') {
+    return { kind: 'ask', reason: 'change the authored world’s narration voice', displayReason: { en: 'Change the world’s narration voice?', zh: '修改世界的旁白语音？' } }
+  }
   if (pack) {
     const target = `file “${String(args['path'])}” of interface pack “${String(args['pack'])}”`
     const remove = exec.name.startsWith('delete')
@@ -329,6 +383,9 @@ export async function authoringApproval(exec: ToolExecution, next: () => Promise
       delete_world_music: { en: `Delete the piece “${label}” and its file?`, zh: `删除曲子“${label}”及其文件？` },
       set_world_music_direction: { en: 'Change how the world\'s music is handled?', zh: '修改世界音乐的处理方式？' },
       generate_world_image: { en: `Make the picture of ${String(args['kind'])} “${label}”?`, zh: `为${String(args['kind'])}“${label}”生成图片？` },
+      generate_world_cover: { en: 'Generate and set a new world cover?', zh: '生成并设置新的世界封面？' },
+      set_world_cover: { en: args['remove'] === true ? 'Remove the world cover?' : `Set the world cover from “${String(args['path'])}”?`, zh: args['remove'] === true ? '移除世界封面？' : `使用“${String(args['path'])}”作为世界封面？` },
+      set_world_reference_image: { en: `Set the picture of “${String(args['key'])}” from the gallery?`, zh: `从图库设置“${String(args['key'])}”的图片？` },
     }
     return { kind: 'ask', reason: `${exec.name.replaceAll('_', ' ')} for the authored world`, displayReason: what[exec.name]! }
   }

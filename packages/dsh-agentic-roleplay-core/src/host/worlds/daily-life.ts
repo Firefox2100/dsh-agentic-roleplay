@@ -37,7 +37,7 @@ export async function readRoutines(world: EditableWorld): Promise<WorldRoutines>
  * Replaces the day of one character in its file, keeping everything else in it. The times, days and places are checked as the world is read at a start.
  * @throws {InvalidEditProblems} when the character does not exist or a window is not acceptable; nothing is written.
  */
-export async function editRoutine(world: EditableWorld, key: string, windows: readonly RoutineDefinition[]): Promise<WorldRoutines> {
+export async function editRoutine(world: EditableWorld, key: string, windows: readonly RoutineDefinition[], options: EditOptions = {}): Promise<WorldRoutines> {
   const folder = await entityFolder(world.directory, CHARACTERS_DIR, CHARACTER_FILE_NAME, key, parseCharacterFile as never)
   if (folder === undefined) throw new InvalidEditProblems([`there is no character "${key}"`])
   const file = join(world.directory, CHARACTERS_DIR, folder, CHARACTER_FILE_NAME)
@@ -52,6 +52,7 @@ export async function editRoutine(world: EditableWorld, key: string, windows: re
   const { calendar } = await loadCalendar(world.directory)
   const places = routineProblems([parsed.value], locations, calendar)
   if (places.length > 0) throw new InvalidEditProblems(places)
+  if (options.dryRun === true) return await readRoutines(world)
   await replaceFile(file, next)
   return await readRoutines(world)
 }

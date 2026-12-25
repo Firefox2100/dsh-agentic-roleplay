@@ -23,6 +23,23 @@ beforeEach(async () => {
 afterEach(async () => { await rm(base, { recursive: true, force: true }) })
 
 describe('createWorld', () => {
+  it('uses the world name for an omitted folder, making it portable', async () => {
+    const created = await createWorld(catalog(), { folder: '', name: '  Moon: Harbor  ' })
+    expect(created).toMatchObject({ name: 'Moon: Harbor' })
+    expect(JSON.parse(await readFile(join(base, 'worlds', 'Moon Harbor', 'world.json'), 'utf8'))).toMatchObject({ name: 'Moon: Harbor' })
+  })
+
+  it('uses the folder as the world name when the name is empty', async () => {
+    const created = await createWorld(catalog(), { folder: '  月港  ', name: '  ' })
+    expect(created).toMatchObject({ name: '月港' })
+    await access(join(base, 'worlds', '月港', 'world.json'))
+  })
+
+  it('requires at least one name and still rejects unsafe explicit folders', async () => {
+    await expect(createWorld(catalog(), { folder: ' ', name: '' })).rejects.toBeInstanceOf(InvalidEditProblems)
+    await expect(createWorld(catalog(), { folder: '../outside', name: 'Safe title' })).rejects.toBeInstanceOf(InvalidEditProblems)
+  })
+
   it('creates a minimal valid world and refreshes the catalog', async () => {
     const created = await createWorld(catalog(), { folder: 'a-new_world', name: 'A New World' })
     const document = JSON.parse(await readFile(join(base, 'worlds', 'a-new_world', 'world.json'), 'utf8')) as Record<string, unknown>

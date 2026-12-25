@@ -272,6 +272,18 @@ export async function generateReferenceImage(service: ImageGenerationService, re
   return path
 }
 
+/** Draw a wide cover from an author's description and the world's art direction. */
+export async function generateCoverPicture(service: ImageGenerationService, description: string, rendering: Rendering, signal?: AbortSignal): Promise<Uint8Array> {
+  const scene = description.trim()
+  if (scene === '' || scene.length > 4000) throw new Error('the cover description must contain 1–4000 characters')
+  const asked = composed(capabilitiesOf(service), {
+    purpose: 'scene', scene, subjects: [], composition: 'A wide world cover illustration, readable at thumbnail size, without lettering.', avoided: [],
+  }, 'wide', rendering.direction, rendering.seed, rendering.workflow)
+  const image = await firstPng(service, asked, signal === undefined ? {} : { signal })
+  signal?.throwIfAborted()
+  return image.data
+}
+
 /** A portrait being replaced is kept beside it in `earlier/`, named by when it was made, so a look the story had stays in the gallery. */
 async function keepEarlierPortrait(path: string): Promise<void> {
   if (!existsSync(path)) return

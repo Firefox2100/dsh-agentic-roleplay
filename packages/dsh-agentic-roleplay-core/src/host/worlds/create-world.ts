@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { WorldSummary } from '../../shared/worlds.ts'
+import { worldNames } from '../../shared/world-names.ts'
 import { InvalidEditProblems } from '../../shared/world-state.ts'
 import { isPresetName } from '../presets/presets.ts'
 import type { WorldCatalog } from './catalog.ts'
@@ -13,8 +14,7 @@ export class WorldFolderExistsError extends Error {}
 
 /** Create the smallest valid authored world, exclusively, then make the catalogue see it. */
 export async function createWorld(catalog: WorldCatalog, input: { folder: string; name: string; preset?: string }): Promise<WorldSummary> {
-  const folder = input.folder.trim()
-  const name = input.name.trim()
+  const { folder, name } = worldNames(input.name, input.folder)
   const problems: string[] = []
   if (folder === '' || !FOLDER.test(folder) || folder === '.' || folder === '..' || /[. ]$/.test(folder)) problems.push('folder must be 1–100 letters, numbers, spaces, dots, underscores or hyphens; it cannot end in a dot or space')
   if (name === '') problems.push('world name is required')

@@ -88,6 +88,7 @@ export function authoredWorldReadTools(reader: AuthoredWorldReader): ToolDefinit
           name: record.summary.name,
           description: record.summary.description,
           author: record.summary.author,
+          narration_voice: state.narrationVoice ?? '',
           tags: record.summary.tags,
           rules: document['rules'] ?? [],
           opening_message: document['opening_message'],
@@ -98,7 +99,7 @@ export function authoredWorldReadTools(reader: AuthoredWorldReader): ToolDefinit
     }),
     defineTool({
       name: 'get_world_info',
-      description: 'Read what the world says about itself in world.json: name, description, tags, rules, the opening message and the alternate openings, author, version, time settings, and the preset, lorebooks, sampling and tool switches the person chose. edit_world_info changes the fields a card or an author is responsible for.',
+      description: 'Read world.json information and settings, including art direction, music direction, preset, lorebooks, sampling and tool switches. Use edit_world_info for supported fields, choose_image_workflow for workflow settings, and set_world_music_direction for music.',
       parameters: {},
       output: jsonOutput,
       isConcurrencySafe: () => true,

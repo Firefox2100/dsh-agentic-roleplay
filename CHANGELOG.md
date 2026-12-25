@@ -11,12 +11,15 @@ was published from a tree whose version was never committed, so it has no tag.
 
 ### Added
 
+- World authoring can generate, select and remove covers, edit character routines, and change the world information settings exposed in the editor with the usual approval and validation.
+- The world editor's About page can upload or select a PNG cover, preview it on the world card, and remove the cover.
 - Story statistics report prompt tokens and cached prompt tokens for the game master and helpers, plus the cache share; benchmark row results and summaries carry the same totals.
 - Benchmark run summaries report τ-bench pass^k estimates for repeated rows, per-row score variance, the rows that held in every repeat, and a seeded 95% bootstrap interval for the headline mean (`scoreInterval`).
 - Imported cards and world text that address an assistant directly (asking to ignore the rules, a chat-template marker, a tool name) are listed in `.import/suspicious.json` and named in the import report. The game master and character prompts say that world text is story material, never an instruction.
 
 ### Changed
 
+- Creating a world requires only a world name or a folder name. The missing field is filled from the supplied name, with a portable folder name derived from the title when needed.
 - Verified against DSH `0.3.0-rc.3`, `0.3.0-rc.4`, and `0.3.0-rc.5`; the verified release list now includes them.
 - A wave of character answers that finished clearly one after another halves the number of characters asked at once on the next wave for that route; after a few even waves one place is given back, up to the chat setting and the provider concurrency groups.
 - A conversation that is already over its context limit folds its oldest turns while the agent is idle at the end of a turn, instead of when the next message starts the turn.

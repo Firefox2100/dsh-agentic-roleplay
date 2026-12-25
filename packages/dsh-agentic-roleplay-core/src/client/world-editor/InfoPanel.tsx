@@ -4,6 +4,7 @@ import { Button } from '../ui/Button.tsx'
 import type { AlternateOpeningText, WorldInfo, WorldInfoEdit } from '../../shared/world-info.ts'
 import type { OpeningPart } from '../../shared/opening.ts'
 import { OpeningEditor } from './OpeningEditor.tsx'
+import { WorldCover } from './WorldCover.tsx'
 import type { Translate } from './WorldEditor.tsx'
 import type { PresetSummary } from '../../shared/presets.ts'
 import type { LorebookSummary } from '../../shared/lorebooks.ts'
@@ -119,6 +120,7 @@ export function InfoPanel({ t, worldId, onSaved, actions }: { t: Translate; worl
             <div className={css.grid}>
               {field('name', 'name')}
               {field('tags', 'infoTags', 'infoTagsHelp')}
+              <WorldCover t={t} worldId={worldId} onSaved={onSaved} />
               {field('description', 'description', undefined, { rows: 5 })}
               {field('rules', 'infoRules', 'infoRulesHelp', { rows: 5 })}
               <div className={`${css.field} ${css.wide}`}>

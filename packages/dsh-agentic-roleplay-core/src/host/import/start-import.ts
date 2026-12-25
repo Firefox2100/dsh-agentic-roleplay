@@ -1,7 +1,8 @@
 import { join } from 'node:path'
 import { languageOf as storyLanguageOf, translator } from 'dsh-roleplay-model'
 import type { ImportChoices, NormalizedCard } from '../../shared/import-card.ts'
-import { trimCharacters } from '../../shared/text.ts'
+import { folderNameOf } from '../../shared/world-names.ts'
+export { folderNameOf } from '../../shared/world-names.ts'
 import type { WorldSummary } from '../../shared/worlds.ts'
 import { InvalidEditProblems } from '../../shared/world-state.ts'
 import { WorldNotFoundError } from '../sessions/errors.ts'
@@ -27,18 +28,6 @@ export interface StartedImport {
   started: boolean
   /** Why it was not sent. */
   failure?: string
-}
-
-const FOLDER_CHARS = /[^\p{L}\p{N}._ -]+/gu
-
-/** A name that can be the folder of a world: letters, digits and a few marks, trimmed, not ending in a dot or space. */
-export function folderNameOf(name: string): string {
-  const normalized = name.normalize('NFKC').replace(FOLDER_CHARS, ' ').replace(/\s+/g, ' ').trim()
-  const characters = [...normalized]
-  const first = characters.findIndex(character => /[\p{L}\p{N}]/u.test(character))
-  const cleaned = first < 0 ? '' : characters.slice(first).join('')
-  const folder = trimCharacters(cleaned, '. ', 'end').slice(0, 90).trim()
-  return folder === '' ? 'imported world' : folder
 }
 
 /** What the person asks of the import of the card kept in the world's import folder: the request, and a summary of the card when it can be read. */

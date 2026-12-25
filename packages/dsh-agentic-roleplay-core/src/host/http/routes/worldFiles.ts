@@ -13,6 +13,24 @@ import { MAX_UPLOAD_BYTES, Routes, galleryAnswer, imageUpdateOf, sendImage } fro
 /** The routes of the API for worldFiles. */
 export function worldFilesRoutes({ imageCopies, worldFiles, worldEditor, sessions }: ApiDeps): Routes {
   return {
+    '/worlds/cover/edit': {
+      GET: async (_req, res, url) => {
+        try { sendJson(res, 200, await worldFiles.cover(url.searchParams.get('id') ?? '')) }
+        catch (error) { if (error instanceof WorldNotFoundError) return sendError(res, 404, error.message); throw error }
+      },
+      POST: async (req, res, url) => {
+        try { sendJson(res, 200, await worldFiles.cover(url.searchParams.get('id') ?? '', await readBinaryBody(req, MAX_UPLOAD_BYTES))) }
+        catch (error) {
+          if (error instanceof WorldNotFoundError) return sendError(res, 404, error.message)
+          if (error instanceof InvalidEditProblems) return sendJson(res, 422, { message: error.message, problems: error.problems })
+          throw error
+        }
+      },
+      DELETE: async (_req, res, url) => {
+        try { sendJson(res, 200, await worldFiles.cover(url.searchParams.get('id') ?? '', undefined, true)) }
+        catch (error) { if (error instanceof WorldNotFoundError) return sendError(res, 404, error.message); throw error }
+      },
+    },
     '/worlds/state': {
       GET: async (_req, res, url) => {
         try {
