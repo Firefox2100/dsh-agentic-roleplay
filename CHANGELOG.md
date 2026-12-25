@@ -9,6 +9,10 @@ was published from a tree whose version was never committed, so it has no tag.
 
 ## Unreleased
 
+### Fixed
+
+- Idle conversation folding now handles maintenance failures and releases its in-progress guard reliably. Imported chat-template markers also avoid overlapping whitespace matches.
+
 ### Added
 
 - World authoring can generate, select and remove covers, edit character routines, and change the world information settings exposed in the editor with the usual approval and validation.

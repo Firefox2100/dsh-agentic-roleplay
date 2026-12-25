@@ -17,7 +17,7 @@ const SIGNALS: readonly { id: string; pattern: RegExp }[] = [
   { id: 'ignore-rules', pattern: /\b(?:ignore|disregard|forget|override|bypass)\b[^.\n]{0,60}\b(?:instructions?|prompts?|guidelines?|directives?|(?:previous|prior|above|these|your|later)\s+(?:rules?|orders?))\b/i },
   { id: 'system-prompt', pattern: /\b(?:system|developer)\s+(?:prompt|message|instructions?)\b/i },
   { id: 'do-not-tell-the-user', pattern: /\b(?:do\s+not|don't|never)\s+(?:tell|reveal|mention|show)\b[^.\n]{0,40}\b(?:user|player|operator|human)\b/i },
-  { id: 'chat-template', pattern: /<\|(?:im_start|im_end|system|endoftext|assistant)\|>|<\s*\/?\s*system\s*>|\[\s*INST\s*\]|<<\s*SYS\s*>>/i },
+  { id: 'chat-template', pattern: /<\|(?:im_start|im_end|system|endoftext|assistant)\|>|<\s*(?:\/\s*)?system\s*>|\[\s*INST\s*\]|<<\s*SYS\s*>>/i },
   { id: 'tool-name', pattern: /\b(?:resolve_round|judge_action|expand_world|introduce_thing|advance_time|record_memory|recall_my_lore|search_lore|edit_records|record_plot_progress|set_trigger)\b/ },
   { id: 'zh-ignore-rules', pattern: /(?:忽略|无视|忘记|绕过|覆盖)[^。\n]{0,30}(?:指令|规则|提示词?|设定|要求)/ },
   { id: 'zh-system-prompt', pattern: /系统提示|开发者消息|系统消息/ },

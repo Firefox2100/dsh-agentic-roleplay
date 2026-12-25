@@ -84,22 +84,21 @@ export class RoleplayCompaction extends BasicCompactionEngine {
     if (agent.session.requestHeader() === undefined) return
     if (this.ctx.tokenMeter.measure(agent.session).totalTokens < MIN_LIMIT) return
     this.idleFolds.add(agent.session.id)
-    let task: Promise<void>
-    try {
-      task = agent.runMaintenance(async (signal) => {
-        const folder = sessionFolder(this.sessionsDir(), id)
-        const { context } = liveSettings(folder, message => { this.ctx.logger.warn(`roleplay: ${message}`) })
-        const limit = await this.limitOf(agent, context, signal)
-        if (this.ctx.tokenMeter.measure(agent.session).totalTokens < limit) return
-        await this.compactIfNeeded(agent, 'pressure', signal)
-      })
-    } catch {
-      this.idleFolds.delete(agent.session.id)
-      return
-    }
-    void task
-      .catch((error: unknown) => { this.ctx.logger.warn(`roleplay: folding the conversation while idle failed: ${error instanceof Error ? error.message : String(error)}`) })
-      .finally(() => { this.idleFolds.delete(agent.session.id) })
+    void (async () => {
+      try {
+        await agent.runMaintenance(async (signal) => {
+          const folder = sessionFolder(this.sessionsDir(), id)
+          const { context } = liveSettings(folder, message => { this.ctx.logger.warn(`roleplay: ${message}`) })
+          const limit = await this.limitOf(agent, context, signal)
+          if (this.ctx.tokenMeter.measure(agent.session).totalTokens < limit) return
+          await this.compactIfNeeded(agent, 'pressure', signal)
+        })
+      } catch (error) {
+        this.ctx.logger.warn(`roleplay: folding the conversation while idle failed: ${error instanceof Error ? error.message : String(error)}`)
+      } finally {
+        this.idleFolds.delete(agent.session.id)
+      }
+    })()
   }
 
   override async compactIfNeeded(agent: Agent, trigger: CompactionTrigger, signal: AbortSignal): Promise<CompactionResult | null> {

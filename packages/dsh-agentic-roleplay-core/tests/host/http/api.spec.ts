@@ -194,7 +194,11 @@ beforeEach(async () => {
     worlds,
     avatars: { create: async () => 'new', remove: async () => undefined, addToWorld: async () => [] },
     starter: { list: async () => [{ folder: 'sample', name: 'Sample', description: '', tags: [], installed: false }], add: async (folder) => { if (folder === 'nothing') throw new UnknownStarterError('no such starter'); if (folder === 'have') throw new WorldFolderExistsError('you have it'); return { id: folder, name: 'Sample', description: '', tags: [] } } },
-    createWorld: async ({ folder, name }) => ({ id: folder, name, description: '', tags: [] }),
+    createWorld: async ({ folder, name }) => {
+      if (folder === 'exists') throw new WorldFolderExistsError('folder exists')
+      if (folder === '' && name === '') throw new InvalidEditProblems(['world name is required'])
+      return { id: folder || name, name: name || folder, description: '', tags: [] }
+    },
     authorWorld: async worldId => {
       if (worldId === 'missing') throw new WorldNotFoundError('missing world')
       return { chatSessionId: `world-author-${worldId}` }
@@ -257,7 +261,11 @@ beforeEach(async () => {
       uploadPreset: (worldId, file, name, language) => { importCalls.push(`preset ${worldId} ${file.length} ${name} ${language ?? '-'}`); if (importError !== undefined) return Promise.reject(importError); return Promise.resolve({ chatSessionId: `world-author-${worldId}`, preset: 'P', started: true }) },
     },
     worldFiles: {
-      cover: () => Promise.resolve({}),
+      cover: async (id, picture, clear) => {
+        if (id === 'missing') throw new WorldNotFoundError('missing world')
+        if (picture?.[0] === 255) throw new InvalidEditProblems(['invalid picture'])
+        return picture !== undefined ? { version: 'new' } : clear === true ? {} : { version: 'old' }
+      },
       info: (worldId) => Promise.resolve({ name: worldId, description: '', tags: [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, musicDirection: {}, tools: {}, autonomy: false }),
       editInfo: (worldId, edit) => { if (edit.timeZone === 'bad') return Promise.reject(new InvalidEditProblems(['time_zone is not a time zone'])); return Promise.resolve({ name: edit.name ?? worldId, description: '', tags: edit.tags ?? [], rules: [], opening: '', authorName: '', authorUrl: '', timeZone: '', startingTime: '', version: '', language: '', preset: '', lorebooks: [], alternateOpenings: [], startQuestions: [], sampling: {}, artDirection: {}, musicDirection: {}, tools: {}, autonomy: false }) },
       dice: () => Promise.resolve({ checks: [] }),
@@ -567,6 +575,27 @@ describe('roleplay API', () => {
     expect(body.directory).toBe(join(base, 'worlds'))
     expect(body.worlds).toMatchObject([{ id: 'harbor', name: 'Harbor', tags: ['noir'] }])
     expect(body.worlds[0]?.coverVersion).toBeTruthy()
+  })
+
+  it('accepts either world name and reports invalid creation requests', async () => {
+    const post = (body: unknown) => fetch(`${origin}/worlds`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    expect(await (await post({ name: 'Harbor' })).json()).toMatchObject({ name: 'Harbor' })
+    expect(await (await post({ folder: 'Dock' })).json()).toMatchObject({ name: 'Dock' })
+    expect((await post({ folder: 5 })).status).toBe(400)
+    expect((await post({ name: 'Harbor', preset: 5 })).status).toBe(400)
+    expect((await post({})).status).toBe(422)
+    expect((await post({ folder: 'exists', name: 'Harbor' })).status).toBe(409)
+  })
+
+  it('reads, uploads and clears world covers and reports cover errors', async () => {
+    const url = `${origin}/worlds/cover/edit?id=harbor`
+    expect(await (await fetch(url)).json()).toEqual({ version: 'old' })
+    expect(await (await fetch(url, { method: 'POST', body: new Uint8Array([1]) })).json()).toEqual({ version: 'new' })
+    expect((await fetch(url, { method: 'POST', body: new Uint8Array([255]) })).status).toBe(422)
+    expect(await (await fetch(url, { method: 'DELETE' })).json()).toEqual({})
+    for (const method of ['GET', 'POST', 'DELETE']) {
+      expect((await fetch(`${origin}/worlds/cover/edit?id=missing`, { method, ...(method === 'POST' ? { body: new Uint8Array([1]) } : {}) })).status).toBe(404)
+    }
   })
 
   it('shows the card a world was imported from, piece by piece, and one piece whole', async () => {
