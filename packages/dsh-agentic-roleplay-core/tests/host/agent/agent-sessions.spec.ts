@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { native } from '../../support/native.ts'
 import { describe, expect, it } from 'vitest'
 import {
-  AGENT_PRESET, AgentSessions, PROJECT_TITLE, agentServicesOf, chatSessionId,
+  AGENT_PRESET, AgentSessions, PROJECT_TITLE, agentServicesOf, chatSessionId, unloader,
   type AgentServices,
 } from '../../../src/host/agent/agent-sessions.ts'
 import { AgentUnavailableError } from '../../../src/host/sessions/errors.ts'
@@ -253,6 +253,20 @@ describe('AgentSessions', () => {
 })
 
 describe('agentServicesOf', () => {
+  it('runs the exact RC5 composite teardown and leaves other chats alone', async () => {
+    const ctx = new Context()
+    const removed: string[] = []
+    const live = { scope: { ctx: { fiber: { parent: ctx } }, rawDispose: () => { throw new Error('scope alone') } } }
+    for (const id of ['session-abc2', 'session-abc']) {
+      ctx.effect(() => () => {
+        removed.push(id)
+        ctx.emit('agent/disposed', { agent: { session: { id } } } as never)
+      }, `agentLoop.scope(${id})`)
+    }
+    await unloader(ctx, { get: () => removed.length ? undefined : live as never })('session-abc')
+    expect(removed).toEqual(['session-abc'])
+  })
+
   it('reports a profile without the session services', () => {
     expect(() => agentServicesOf(new Context())()).toThrow(AgentUnavailableError)
   })

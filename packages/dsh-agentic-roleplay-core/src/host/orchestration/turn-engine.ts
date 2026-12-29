@@ -333,16 +333,18 @@ export class TurnEngine {
     if (woken.length > 0) state.woken = new Set([...(state.woken ?? []), ...woken.map(entry => entry.key)])
     if (keys.length > most) throw new Error(`${keys.length} characters were asked, which is more than one round allows (${most}): ask only those the moment actually reaches, and the others in a later round if the story comes to them`)
     const unknown = unknownNames(situation, keys.flatMap(key => cast.filter(member => member.key === key)), cast, store, state.unknownRefused ?? new Map())
+    const problems: string[] = []
     if (unknown.length > 0) {
       state.unknownRefused ??= new Map()
       for (const entry of unknown) for (const other of entry.names) state.unknownRefused.set(`${entry.recipient}|${other}`, (state.unknownRefused.get(`${entry.recipient}|${other}`) ?? 0) + 1)
-      throw new Error(unknownProblem(unknown, cast))
+      problems.push(unknownProblem(unknown, cast))
     }
     const hereKey = cast.find(member => member.character.control === 'player')?.place?.location.id
     const reached = new Map((input.reaches ?? []).filter(entry => entry.how.trim() !== '').map(entry => [entry.character, entry.how.trim()]))
     const remote = hereKey === undefined ? [] : keys.flatMap(key => { const member = cast.find(candidate => candidate.key === key); return member?.place !== undefined && member.place.location.id !== hereKey ? [member] : [] })
     const unreached = remote.filter(member => !reached.has(member.key))
-    if (unreached.length > 0) throw new Error(`${unreached.map(member => `${member.character.name} (${member.key})`).join(', ')} ${unreached.length === 1 ? 'is' : 'are'} not where the player's character is: ask them only if the moment really reaches them through something the world has (a call, a message, a shout across a distance, a spell), and say how in reaches; otherwise leave them out. If the player's character is itself on its way to them, move it first (resolve_round with an outcome for the player's character and moves_to), and ask them once it is there`)
+    if (unreached.length > 0) problems.push(`${unreached.map(member => `${member.character.name} (${member.key})`).join(', ')} ${unreached.length === 1 ? 'is' : 'are'} not where the player's character is: ask them only if the moment really reaches them through something the world has (a call, a message, a shout across a distance, a spell), and say how in reaches; otherwise leave them out. If the player's character is itself on its way to them, move it first (resolve_round with an outcome for the player's character and moves_to), and ask them once it is there`)
+    if (problems.length > 0) throw new Error(problems.join('\n'))
     const signature = `${[...keys].sort((a, b) => a.localeCompare(b)).join(',')}|${situation.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}`
     if (repeatsEarlier(signature, state.asked)) throw new Error('the same characters were already asked about the same situation in this message, so nothing new would come of it: say what changed, ask others, or deliver the output with narrate')
     if (state.rounds === 0 && state.situationRefused !== true) {
@@ -831,9 +833,7 @@ export class TurnEngine {
   private stateFor({ chat, turn }: TurnOwner): TurnState {
     const known = this.states.get(chat)
     if (known?.turn === turn) return known
-    this.suggestionCancels.get(chat)?.abort()
-    this.suggestionCancels.delete(chat)
-    this.pendingSuggestions.delete(chat)
+    this.cancelSuggestions(chat)
     const fresh = this.blankState(chat, turn)
     this.states.set(chat, fresh)
     return fresh
@@ -847,6 +847,15 @@ export class TurnEngine {
   private canLeaveForSleepers(store: TurnStore): boolean {
     const { autonomy, clock } = store.settings()
     return store.autonomy !== undefined && autonomy.enabled && autonomy.messages && clock.mode === 'real'
+  }
+
+  /** Queue an explicitly deferred message during an allowed, non-dice judgment using the actual player input. */
+  deferMessage(owner: TurnOwner, keys: readonly string[]): string[] {
+    const state = this.stateFor(owner)
+    if (state.phase !== 'idle' || state.judgement?.allowed !== true || state.rollWanted) throw new Error('a deferred message requires an allowed action with no pending roll')
+    const input = state.input?.trim()
+    if (!input) throw new Error('there is no player message to leave')
+    return this.leaveForSleepers(owner, [...new Set(keys)], input, this.storeOf(owner).cast(), state).map(entry => entry.name)
   }
 
   /** What the game master leaves for characters who are asleep is kept, and they answer it once they are awake. @throws {Error} for someone who is not in the story or not asleep, or when it cannot be answered. */
@@ -1007,6 +1016,12 @@ export class TurnEngine {
   }
 
   /** The player is looking at the input box: make the suggestions of the last delivered turn now, in the background. Asking again does nothing until the next turn. */
+  cancelSuggestions(chat: string): void {
+    this.suggestionCancels.get(chat)?.abort()
+    this.suggestionCancels.delete(chat)
+    this.pendingSuggestions.delete(chat)
+  }
+
   wantSuggestions(chat: string): void {
     const pending = this.pendingSuggestions.get(chat)
     if (pending === undefined) return
@@ -1020,7 +1035,7 @@ export class TurnEngine {
     const signal = AbortSignal.any([state.cancel.signal, controller.signal])
     const job = this.boundaries().suggester.suggest({ chat: owner.chat, turn: owner.turn, store, count, output }, signal)
       .then((made) => {
-        if (made.length === 0 || this.states.get(owner.chat) !== state) return
+        if (signal.aborted || made.length === 0 || this.states.get(owner.chat) !== state) return
         const lines = tidySuggestions(made)
         const problems = suggestionProblems(lines, count)
         if (problems.length > 0) throw new Error(problems.join('; '))

@@ -83,6 +83,7 @@ export function resultFromTrace(events: readonly TraceLine[], row: Row, data: Be
       ...event['found'] === undefined ? {} : { found: String(event['found']) },
     })
   }
+  const cleanupFailures = events.flatMap(event => event.kind === 'note' && typeof event['text'] === 'string' && event['text'].startsWith('the story could not be deleted: ') ? [event['text'].slice('the story could not be deleted: '.length)] : [])
   const failureEvent = events.find(event => event.kind === 'error' && event['service'] === 'story')
   const helpers = events.filter(event => event.kind === 'helper').map(event => {
     const { t: _t, kind: _kind, ...rest } = event
@@ -100,6 +101,8 @@ export function resultFromTrace(events: readonly TraceLine[], row: Row, data: Be
     verdicts,
     score: held(verdicts),
     turns: turnsFromTrace(events),
+    detectionMs: events.flatMap(event => event.kind === 'timing' && event['service'] === 'story' && typeof event['submitToDeliveryDetectionMs'] === 'number' ? [event['submitToDeliveryDetectionMs']] : []),
+    ...(cleanupFailures.length ? { cleanupFailures } : {}),
     ...failureEvent === undefined ? {} : { failure: String(failureEvent['message']) },
     ...planted === undefined ? {} : { planted },
     ...helpers.length === 0 ? {} : { helpers: helperTotals(helpers) },

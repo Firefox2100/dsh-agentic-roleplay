@@ -273,6 +273,8 @@ const ZH: Readonly<Record<string, string>> = {
   'All the pieces of this card, in order:': '这张卡的所有片段，按顺序：',
   'The standing rules of this world. Apply them on every turn:': '这个世界的常驻规则。每个回合都要遵守：',
   'The instructions of the card:': '卡片的指令：',
+  'When the player requests a real file in those folders, you are responsible for the actual file operation. Ask the character for its decisions or content if needed, then use your own file tools to create or edit the artifact before resolving or narrating the work as completed. Read back the result. Do not treat an intention or a spoken report as a completed file operation.': '玩家要求在这些文件夹内实际制作文件时，由你负责实际的文件操作。需要时先询问角色的决定或内容，再用自己的文件工具创建或编辑产物，之后才能在裁定或叙述中宣布完成。读取并核对结果。不能把意图或口述报告当作已经完成的文件操作。',
+  'For a requested file, use the authorized file tools and verify the saved contents before reporting success. A character describing a write is not proof. If access fails, report what remains undone.': '玩家要求制作文件时，用已授权的文件工具操作，核对保存的内容后再报告成功。角色说已经写入并不能证明文件已保存。若访问失败，说明哪些工作尚未完成。',
   'Your file tools reach only these folders, and every path must be a whole path. The shared workspace, which you may read and write: {workspace}.{given}': '你的文件工具只能进入这些文件夹，每个路径都必须写完整路径。所有故事共用的工作区，可读可写：{workspace}。{given}',
   'The player\'s character has not been with you for {away}, and you are not with them now. It is {now} for you.': '玩家的角色已经有 {away} 没和你在一起了，你现在也不在他身边。对你来说现在是 {now}。',
   'You may write them a short message, in your own voice, as someone who knows them would: what you are doing, what is on your mind, something you want them to know or do. Say it in the utterance, in a line or two, with nothing around it.': '你可以用自己的口吻给他写一条简短的消息，就像熟悉他的人那样：你在做什么、心里想着什么、想让他知道或去做的事。把它写在台词里，一两句话，前后不要加任何东西。',

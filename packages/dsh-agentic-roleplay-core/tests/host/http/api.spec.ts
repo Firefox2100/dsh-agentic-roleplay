@@ -398,7 +398,8 @@ beforeEach(async () => {
       },
       history: (id) => { if (id !== 'abc') throw new SessionNotFoundError(`no session "${id}"`); return { threads: [], relationships: [], pastBeliefs: [], learned: [] } },
       progress: (id) => (id === 'abc' ? { label: 'characters', detail: 'Holmes', seconds: 12 } : null),
-      notes: (id) => {
+      notes: (id, passive) => {
+        if (passive) return []
         if (notesError !== undefined) throw notesError
         return [{ kind: 'suggestions', turn: 2, lines: [`from ${id}`] }]
       },
@@ -1930,6 +1931,10 @@ describe('roleplay API', () => {
 
   describe('the notes of a session', () => {
     const url = () => `${origin}/sessions/notes?id=abc`
+
+    it('can be inspected without requesting suggestions', async () => {
+      expect(await (await fetch(`${url()}&passive=1`)).json()).toEqual([])
+    })
 
     it('are the lines the host made for the player after the last turn', async () => {
       const response = await fetch(url())

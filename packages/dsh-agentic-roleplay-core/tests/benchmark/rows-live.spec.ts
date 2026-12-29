@@ -3,7 +3,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { loadData } from './framework/index.ts'
-import { bootstrapMean, byKind, describeKinds, flaky, reliability } from './report.ts'
+import { bootstrapMean, byKind, deliverySummary, describeKinds, flaky, reliability } from './report.ts'
 import { recoverFromTraces, readProgressFile, rowKey } from './resume.ts'
 import { dataHash, playRow, StoryRig, type RowRun } from './rows-run.ts'
 import { openTrace, traceFolder } from './trace.ts'
@@ -32,7 +32,7 @@ const finalFile = join(out, `rows-${label}.json`)
 // A remote host's build and routes are identified by the person running the rig.
 const rigIdentity = process.env['BENCH_RIG_ID']
 const manifest = rigIdentity === undefined ? undefined : createHash('sha256').update(JSON.stringify([
-  rigIdentity, env('BENCH_SETTINGS', ''), env('BENCH_DECISION_MODEL', ''),
+  'post-wait-v1', env('BENCH_SETTLE_SECONDS', '45'), rigIdentity, env('BENCH_SETTINGS', ''), env('BENCH_DECISION_MODEL', ''),
   env('BENCH_DECISION_URL', ''), env('BENCH_URL', ''), env('BENCH_ROOT', ''),
 ])).digest('hex')
 const rowHashes = new Map(rows.map(row => [row.id, dataHash(data, row)]))
@@ -62,8 +62,10 @@ function summaryOf(complete: boolean): Record<string, unknown> {
   const scores = judged.map(result => result.score!)
   return {
     label, complete, runs: results.length, planted: results.filter(result => result.planted !== undefined).map(result => `${result.row} #${result.run}: ${result.planted!.what}: ${result.planted!.outcome}`), failed: results.filter(result => result.failure !== undefined).map(result => `${result.row} #${result.run}: ${result.failure}`),
+    cleanupFailures: results.flatMap(result => (result.cleanupFailures ?? []).map(message => `${result.row} #${result.run}: ${message}`)),
     score: judged.length === 0 ? 'n/a' : Number((judged.reduce((sum, result) => sum + result.score!, 0) / judged.length).toFixed(3)),
     scoreInterval: bootstrapMean(scores),
+    submissionToDetection: deliverySummary(results),
     reliability: reliability(results),
     missed: normal.flatMap(result => result.verdicts.filter(verdict => verdict.held === false).map(verdict => `${result.row} #${result.run} ${verdict.where} ${verdict.expectation.type}${verdict.found === undefined ? '' : `: ${verdict.found}`}`)),
     byRow: Object.fromEntries(rows.map(row => [row.id, results.filter(result => result.row === row.id).map(result => result.score ?? 'n/a')])),
@@ -107,6 +109,8 @@ describe.skipIf(!live)(`the rows played as stories (${label})`, () => {
   const rig = new StoryRig(url, root)
   it('has a row to play or resume', () => {
     expect(selected.size).toBeGreaterThan(0)
+    expect([...completed.values()].flatMap(result => result.cleanupFailures ?? [])).toEqual([])
+    expect([...completed.values()].filter(result => result.failure !== undefined).map(result => result.row)).toEqual([])
   })
   for (const row of rows) {
     for (let run = 1; run <= repeat; run += 1) {
@@ -127,6 +131,8 @@ describe.skipIf(!live)(`the rows played as stories (${label})`, () => {
         }
         results.push({ ...result, run })
         writeProgress()
+        expect(result.cleanupFailures ?? []).toEqual([])
+        expect(result.failure).toBeUndefined()
         expect(result.turns.length, 'the row played at least one turn of the story').toBeGreaterThan(0)
       }, 60 * 60_000)
     }

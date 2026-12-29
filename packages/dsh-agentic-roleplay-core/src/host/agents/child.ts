@@ -1,3 +1,4 @@
+import { apply as installNativeTools } from '@deepseek-ai/dsh-tool-registry-native'
 import type { AgentOptions } from '@deepseek-ai/dsh-agent'
 import { outputBudget } from './budget.ts'
 import { cutOff } from './cut-off.ts'
@@ -472,6 +473,12 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
         return decision
       })
       if (task.structured !== true) childCtx.tools.register(submit)
+      // restrict() only filters inherited tools. Plugins can add agent-local
+      // entries at agent/created. Bound the native root to this task as well.
+      const permitted = new Set([...(task.external ?? []), ...(task.tools ?? []).map(tool => tool.name)])
+      if (task.structured !== true) permitted.add(SUBMIT_TOOL)
+      const allow = childCtx.tools.getAll(child).map(tool => tool.name).filter(name => permitted.has(name))
+      installNativeTools(childCtx, { allow })
       childCtx.on('agent/turn-stopping', () => {
         if (submitted !== undefined) return
         if (task.structured === true) {

@@ -96,7 +96,7 @@ export class MusicJobs {
   }
 
   /** After a turn is delivered: asks whether the feeling changed and plays or makes a piece; never fails the turn. */
-  afterDelivery(chat: string, output: TurnOutput): void {
+  afterDelivery(chat: string, output: TurnOutput): Promise<void> | undefined {
     const id = roleplaySessionOf(chat)
     if (id === undefined) return
     const settings = this.deps.settings(id)
@@ -106,6 +106,7 @@ export class MusicJobs {
       if (!controller.signal.aborted) this.fail(id, 'director', messageOf(error))
     }).finally(() => { if (this.active.get(id)?.controller === controller) this.active.delete(id) })
     this.active.set(id, { target: 'story', mood: '', startedAt: Date.now(), controller, promise })
+    return promise
   }
 
   private async direct(chat: string, id: string, output: TurnOutput, settings: ChatSettings, signal: AbortSignal): Promise<void> {
@@ -212,12 +213,12 @@ export class MusicJobs {
    * A story whose music is on and whose world has none (and does not forbid making it) gets a starter set made in the background, straight into the world so every later story has it:
    * one piece for each of a few moods. Never twice for one world at a time; a failed piece is reported and the rest go on.
    */
-  startStarter(chat: string): void {
+  startStarter(chat: string): Promise<void> | undefined {
     const id = roleplaySessionOf(chat)
     if (id === undefined) return
     const settings = this.deps.settings(id)
     if (settings.music.mode !== 'generate') return
-    void this.starter(chat, id, settings).catch((error: unknown) => { this.fail(id, 'starter', messageOf(error)) })
+    return this.starter(chat, id, settings).catch((error: unknown) => { this.fail(id, 'starter', messageOf(error)) })
   }
 
   private async starter(chat: string, id: string, settings: ChatSettings): Promise<void> {

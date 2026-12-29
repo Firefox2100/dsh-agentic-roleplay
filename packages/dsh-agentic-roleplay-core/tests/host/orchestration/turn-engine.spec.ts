@@ -52,6 +52,14 @@ describe('what the characters are told', () => {
     await expect(engine.activate(owner, { situation: 'Arthur calls out.', characters: ['alice'], reaches: [{ character: 'alice', how: 'a shout' }] }, run, signal)).resolves.toMatchObject({ attempt: 1 })
   })
 
+  it('reports unknown names and missing reach together before calling any character', async () => {
+    own(placed(arthur, room), placed(alice, room), placed(carol, away))
+    const { run, requests } = scriptedRunner({ carol: { intent: 'c', commitment: 'low' } })
+    await expect(engine.activate(owner, { situation: 'Alice waves.', characters: ['carol'] }, run, signal))
+      .rejects.toThrow(/Carol has no way of knowing Alice[\s\S]*say how in reaches/)
+    expect(requests).toHaveLength(0)
+  })
+
   it('asks a character that is elsewhere only when the game master says how the moment reaches it, and tells that character how', async () => {
     own(placed(arthur, room), placed(alice, room), placed(carol, away))
     const { run, requests } = scriptedRunner({ carol: { intent: 'c', commitment: 'low' } })
@@ -1608,6 +1616,22 @@ describe('what the player could do next', () => {
     expect(store.notes()).toEqual([{ kind: 'suggestions', turn: 1, lines: three }])
   })
 
+  it('cancels suggestions before next-turn settlement and discards a late reply', async () => {
+    let release!: (lines: string[]) => void
+    let cancelled = false
+    boundaries.suggester = { suggest: (_job, signal) => new Promise(done => {
+      release = done
+      signal.addEventListener('abort', () => { cancelled = true })
+    }) }
+    await deliver()
+    engine.wantSuggestions(owner.chat)
+    engine.cancelSuggestions(owner.chat)
+    expect(cancelled).toBe(true)
+    release(three)
+    await settled()
+    expect(store.notes()).toEqual([])
+  })
+
   it('are tidied: spaces collapse and lines are trimmed', async () => {
     boundaries.suggester = { suggest: () => Promise.resolve([`  ${three[0]}  `, three[1]!.replace(' ', '   '), `${three[2]}\n`]) }
     await deliver()
@@ -2259,6 +2283,18 @@ describe('sleepers and the days of the characters', () => {
   })
 
   const real = () => ({ ...QUIET, autonomy: { ...QUIET.autonomy, enabled: true, messages: true }, clock: { ...QUIET.clock, mode: 'real' as const } })
+
+  it('queues the actual player message during an allowed judgment without waking the sleeper', () => {
+    asleep(bob)
+    const kept: { character: string; name: string; situations: string[] }[] = []
+    store.autonomy = { queueReply: (entry: (typeof kept)[number]) => { kept.push(entry) } } as never
+    store.settings = real
+    engine.noteInput(owner, 'Bob, reply when awake.')
+    engine.judge(owner, true, 'The message can be left.')
+    expect(engine.deferMessage(owner, ['bob'])).toEqual(['Bob'])
+    expect(kept).toMatchObject([{ character: 'bob', situations: ['Bob, reply when awake.'] }])
+    expect(() => engine.deferMessage(owner, ['alice'])).toThrow('not asleep')
+  })
 
   it('leaves what the game master says for a sleeper to be answered at waking, asks nobody else for it, and says so', async () => {
     asleep(bob)

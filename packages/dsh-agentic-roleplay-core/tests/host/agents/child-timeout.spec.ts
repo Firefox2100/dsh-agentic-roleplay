@@ -69,7 +69,7 @@ describe('a helper that was stopped', () => {
               session: { snapshotEvents: () => [] },
               cancel: () => { cancelled += 1 },
               steer: () => undefined,
-              ctx: { tools: { restrict: () => undefined, register: (tool: never) => { registered.push(tool); return () => undefined }, guard: () => undefined }, on: () => undefined },
+              ctx: { tools: { restrict: () => undefined, getAll: () => [], setRoot: () => undefined, register: (tool: never) => { registered.push(tool); return () => undefined }, guard: () => undefined }, on: () => undefined },
             } as never)
             return Promise.resolve({ result: never, dispose: () => never })
           },

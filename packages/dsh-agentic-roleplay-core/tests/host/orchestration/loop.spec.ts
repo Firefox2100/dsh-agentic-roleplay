@@ -819,6 +819,27 @@ describe('a turn with the real agent loop', () => {
       expect(JSON.stringify(masterRequests(adapter).at(-1)!.messages)).toContain('It is now Friday 4 October 1912, 21:40 (evening); 30 seconds passed.')
     })
 
+    it('keeps late agent-local tools out of helper requests', async () => {
+      let added = 0
+      ctx.on('agent/created', ({ agent }) => {
+        agent.ctx.tools.register(defineTool({
+          name: 'cua_run_code', description: 'Desktop program', parameters: {},
+          output: { schema: { type: 'string' }, render: () => [] },
+          async execute() { return 'unused' },
+        }))
+        added += 1
+      })
+      const { adapter } = await playTime('stated')
+      expect(added).toBeGreaterThan(0)
+      const requests = characterRequests(adapter)
+      expect(requests.length).toBeGreaterThan(0)
+      for (const request of masterRequests(adapter)) expect(toolNames(request)).not.toContain('cua_run_code')
+      for (const request of requests) {
+        expect(toolNames(request)).toContain('submit_result')
+        expect(toolNames(request)).not.toContain('cua_run_code')
+      }
+    })
+
     it('asks the characters freely and the record keeper exactly, and has the helpers answer with a tool call', async () => {
       const { adapter } = await playTime('stated')
       const sampled = (requests: GenerateOptions[]) => requests.map(request => adapter.samplings[adapter.requests.indexOf(request)])

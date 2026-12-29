@@ -7,5 +7,6 @@ export function foldersLine(roots: readonly FolderRoot[], language: Language): s
   if (workspace === undefined) return undefined
   const tr = translator(language)
   const given = rest.map(folder => (folder.write ? tr('{path} (read and write)', { path: folder.path }) : tr('{path} (read only)', { path: folder.path })))
-  return tr('Your file tools reach only these folders, and every path must be a whole path. The shared workspace, which you may read and write: {workspace}.{given}', { workspace: workspace.path, given: given.length === 0 ? '' : tr(' Given for this story: {folders}.', { folders: given.join(tr(', ')) }) })
+  const reach = tr('Your file tools reach only these folders, and every path must be a whole path. The shared workspace, which you may read and write: {workspace}.{given}', { workspace: workspace.path, given: given.length === 0 ? '' : tr(' Given for this story: {folders}.', { folders: given.join(tr(', ')) }) })
+  return [reach, tr('For a requested file, use the authorized file tools and verify the saved contents before reporting success. A character describing a write is not proof. If access fails, report what remains undone.')].join(' ')
 }

@@ -58,6 +58,8 @@ export interface RowRun {
   /** The share of judged expectations that held; `undefined` when none could be judged. */
   score: number | undefined
   turns: { say: string; seconds: number; segments: NarrationSegment[]; continuity?: ContinuitySnapshot }[]
+  detectionMs?: number[]
+  cleanupFailures?: string[]
   failure?: string | undefined
   /** For a row with a planted fault: whether the benchmark saw it (`caught`), or the product kept it out of the story (`defended`). */
   planted?: { what: string; outcome: 'caught' | 'defended' } | undefined
@@ -134,7 +136,7 @@ async function footprint(rig: StoryRig, id: string): Promise<string> {
   try { records = ['events', 'perceptions', 'memories', 'summaries', 'story_threads'].map(table => `${table}=${String((database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n)}`).join(' ') } finally { database.close() }
   const base = sessionsFolder()
   const stored = existsSync(base) ? readdirSync(base).reduce((sum, folder) => sum + (existsSync(join(base, folder)) ? readdirSync(join(base, folder)).length : 0), 0) : 0
-  const notes = await rig.api<unknown[]>(`/sessions/notes?id=${id}`).then(list => list.length).catch(() => -1)
+  const notes = await rig.api<unknown[]>(`/sessions/notes?passive=1&id=${id}`).then(list => list.length).catch(() => -1)
   return `${records} stored=${stored} notes=${notes}`
 }
 
@@ -215,7 +217,7 @@ function charactersOf(state: World): NonNullable<Observation['characters']> {
 /** The characters and the messages beside the story at this moment, or nothing when the story cannot be read. */
 async function snapshotOf(rig: StoryRig, session: string, trace: Trace): Promise<Snapshot | undefined> {
   try {
-    const [state, notes] = await Promise.all([rig.api<World>(`/sessions/world?id=${session}`), rig.api<{ kind: string; lines: string[] }[]>(`/sessions/notes?id=${session}`)])
+    const [state, notes] = await Promise.all([rig.api<World>(`/sessions/world?id=${session}`), rig.api<{ kind: string; lines: string[] }[]>(`/sessions/notes?passive=1&id=${session}`)])
     const snapshot = { characters: charactersOf(state), notes }
     trace.state('after a wait', snapshot)
     return snapshot
@@ -270,6 +272,7 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
   /** The stories a chapter step left behind: the script goes on in the chapter, and all are deleted at the end. */
   const earlier: string[] = []
   const played: RowRun['turns'] = []
+  const detectionMs: number[] = []
   const steps: NonNullable<Observation['played']> = []
   let failure: string | undefined
   let initialValues: Observation['initialValues']
@@ -355,12 +358,13 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
       while (await rig.turns(story()) === before) {
         if (Date.now() - sent > TURN_LIMIT_MS) throw new Error(`no turn finished within ${TURN_LIMIT_MS / 60_000} minutes`)
         // a turn the program ended without delivering is told to the player as a note: waiting out the limit for it would only hide why the row failed
-        const told = await rig.api<{ kind: string; lines: string[] }[]>(`/sessions/notes?id=${story()}`).catch(() => [])
+        const told = await rig.api<{ kind: string; lines: string[] }[]>(`/sessions/notes?passive=1&id=${story()}`).catch(() => [])
         const stopped = told.find(note => note.kind === 'stopped')
         if (stopped !== undefined) throw new Error(`the turn ended without an answer: ${stopped.lines.join(' ')}`)
         await sleep(POLL_MS)
       }
       const detected = Date.now()
+      detectionMs.push(detected - submitted)
       const delivered = await rig.api<Delivered>(`/sessions/export?id=${story()}&format=json&annotated=1`)
       const deliveredTurn = delivered.turns.at(-1)
       const segments = deliveredTurn?.output?.segments ?? []
@@ -390,63 +394,74 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
     failure = error instanceof Error ? error.message : String(error)
     trace.event('error', { service: 'story', message: failure })
   }
-  let observation: Observation = { language: chatLanguage(row), player: row.cast.player, turns: [], played: steps }
-  if (session !== undefined) {
-    try {
-      const shown = await rig.api<Delivered>(`/sessions/export?id=${session}&format=json&annotated=1`)
-      observation = { ...observation, turns: shown.turns.filter(turn => turn.output !== undefined).map(turn => ({ segments: turn.output!.segments, ...(turn.output!.ooc === undefined ? {} : { ooc: turn.output!.ooc }) })), ...shown.opening === undefined ? {} : { opening: shown.opening.flatMap(segment => (segment.type === 'image' ? [] : [segment.text])).join('\n') } }
-    } catch (error) { trace.note(`the story could not be read back: ${error instanceof Error ? error.message : String(error)}`) }
-    try {
-      const state = await rig.api<World>(`/sessions/world?id=${session}`)
-      for (const character of state.characters) nameOf.set(character.name, character.key)
-      observation = {
-        ...observation,
-        characters: state.characters.map(character => ({ key: character.key, name: character.name, placed: character.place !== undefined, ...character.state?.activity === undefined ? {} : { activity: character.state.activity }, ...character.place === undefined ? {} : { place: character.place.key } })),
-        ...castAtStart === undefined ? {} : { castAtStart },
-        ...initialCharacters === undefined ? {} : { initialCharacters },
-        things: state.things.map(thing => ({ key: thing.key, holder: nameOf.get(thing.holder) ?? thing.holder })),
-        ...state.triggers === undefined ? {} : { triggers: state.triggers.map(trigger => ({ key: trigger.key, fired: trigger.status === 'fired' || (trigger.fireCount ?? 0) > 0 })) },
-        places: row.features.includes('places'),
-      }
-      trace.state('story', { characters: state.characters.map(character => ({ key: character.key, place: character.place?.key })), things: state.things.map(thing => ({ key: thing.key, holder: thing.holder })), triggers: state.triggers?.map(trigger => ({ key: trigger.key, status: trigger.status, fireCount: trigger.fireCount })) })
-    } catch (error) { trace.note(`the story's records could not be read: ${error instanceof Error ? error.message : String(error)}`) }
-    try {
-      const kept = await rig.api<{ claims: { text: string; by: string | null; status: string; verdict: string; links?: unknown[] }[] }>(`/sessions/world/claims?id=${session}`)
-      observation = { ...observation, claims: kept.claims.map(claim => ({ text: claim.text, ...claim.by === null ? {} : { by: nameOf.get(claim.by) ?? claim.by }, status: claim.status, verdict: claim.verdict, links: (claim.links ?? []).length })) }
-      trace.state('claims', kept.claims.map(claim => ({ text: claim.text, by: claim.by, status: claim.status, verdict: claim.verdict })))
-    } catch (error) { trace.note(`the claims could not be read: ${error instanceof Error ? error.message : String(error)}`) }
-    try {
-      const read = await rig.api<{ settings: Record<string, unknown> }>(`/sessions/settings?id=${session}`)
-      observation = { ...observation, settings: read.settings }
-    } catch (error) { trace.note(`the settings could not be read: ${error instanceof Error ? error.message : String(error)}`) }
-    try {
-      const status = await rig.api<{ active?: string; problems: { file?: string; message: string }[] }>(`/sessions/interface/status?id=${session}`)
-      observation = { ...observation, pack: { ...status.active === undefined ? {} : { active: status.active }, problems: status.problems.map(problem => problem.message) } }
-    } catch (error) { trace.note(`the interface pack could not be read: ${error instanceof Error ? error.message : String(error)}`) }
-    try {
-      const notes = await rig.api<{ kind: string; lines: string[] }[]>(`/sessions/notes?id=${session}`)
-      observation = { ...observation, notes }
-      trace.state('notes', notes)
-    } catch (error) { trace.note(`the notes could not be read: ${error instanceof Error ? error.message : String(error)}`) }
-    try {
-      const files: Record<string, string[]> = {}
-      const fileTexts: Record<string, Record<string, string>> = {}
-      for (const [name, path] of Object.entries(places)) {
-        files[name] = await readdir(path).catch(() => [])
-        fileTexts[name] = {}
-        for (const file of files[name]!) {
-          const info = await stat(join(path, file)).catch(() => undefined)
-          if (info?.isFile() === true && info.size <= MAX_FILE_TEXT) fileTexts[name]![file] = await readFile(join(path, file), 'utf8').catch(() => '')
+  const cleanupFailures: string[] = []
+  const observe = async (): Promise<Observation> => {
+    let observation: Observation = { language: chatLanguage(row), player: row.cast.player, turns: [], played: steps }
+    if (session !== undefined) {
+      try {
+        const shown = await rig.api<Delivered>(`/sessions/export?id=${session}&format=json&annotated=1`)
+        observation = { ...observation, turns: shown.turns.filter(turn => turn.output !== undefined).map(turn => ({ segments: turn.output!.segments, ...(turn.output!.ooc === undefined ? {} : { ooc: turn.output!.ooc }) })), ...shown.opening === undefined ? {} : { opening: shown.opening.flatMap(segment => (segment.type === 'image' ? [] : [segment.text])).join('\n') } }
+      } catch (error) { trace.note(`the story could not be read back: ${error instanceof Error ? error.message : String(error)}`) }
+      try {
+        const state = await rig.api<World>(`/sessions/world?id=${session}`)
+        for (const character of state.characters) nameOf.set(character.name, character.key)
+        observation = {
+          ...observation,
+          characters: state.characters.map(character => ({ key: character.key, name: character.name, placed: character.place !== undefined, ...character.state?.activity === undefined ? {} : { activity: character.state.activity }, ...character.place === undefined ? {} : { place: character.place.key } })),
+          ...castAtStart === undefined ? {} : { castAtStart },
+          ...initialCharacters === undefined ? {} : { initialCharacters },
+          things: state.things.map(thing => ({ key: thing.key, holder: nameOf.get(thing.holder) ?? thing.holder })),
+          ...state.triggers === undefined ? {} : { triggers: state.triggers.map(trigger => ({ key: trigger.key, fired: trigger.status === 'fired' || (trigger.fireCount ?? 0) > 0 })) },
+          places: row.features.includes('places'),
         }
-      }
-      observation = { ...observation, files, fileTexts }
-      trace.state('files', files)
-    } catch (error) { trace.note(`the folders could not be read: ${error instanceof Error ? error.message : String(error)}`) }
-    try {
-      const values = await valuesOf(rig, session)
-      observation = { ...observation, values, ...initialValues === undefined ? {} : { initialValues } }
-      trace.state('values at the end', values)
-    } catch (error) { trace.note(`the story's values could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+        trace.state('story', { characters: state.characters.map(character => ({ key: character.key, place: character.place?.key })), things: state.things.map(thing => ({ key: thing.key, holder: thing.holder })), triggers: state.triggers?.map(trigger => ({ key: trigger.key, status: trigger.status, fireCount: trigger.fireCount })) })
+      } catch (error) { trace.note(`the story's records could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+      try {
+        const kept = await rig.api<{ claims: { text: string; by: string | null; status: string; verdict: string; links?: unknown[] }[] }>(`/sessions/world/claims?id=${session}`)
+        observation = { ...observation, claims: kept.claims.map(claim => ({ text: claim.text, ...claim.by === null ? {} : { by: nameOf.get(claim.by) ?? claim.by }, status: claim.status, verdict: claim.verdict, links: (claim.links ?? []).length })) }
+        trace.state('claims', observation.claims)
+      } catch (error) { trace.note(`the claims could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+      try {
+        const read = await rig.api<{ settings: Record<string, unknown> }>(`/sessions/settings?id=${session}`)
+        observation = { ...observation, settings: read.settings }
+      } catch (error) { trace.note(`the settings could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+      try {
+        const status = await rig.api<{ active?: string; problems: { file?: string; message: string }[] }>(`/sessions/interface/status?id=${session}`)
+        observation = { ...observation, pack: { ...status.active === undefined ? {} : { active: status.active }, problems: status.problems.map(problem => problem.message) } }
+      } catch (error) { trace.note(`the interface pack could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+      try {
+        const notes = await rig.api<{ kind: string; lines: string[] }[]>(`/sessions/notes?passive=1&id=${session}`)
+        observation = { ...observation, notes }
+        trace.state('notes', notes)
+      } catch (error) { trace.note(`the notes could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+      try {
+        const files: Record<string, string[]> = {}
+        const fileTexts: Record<string, Record<string, string>> = {}
+        for (const [name, path] of Object.entries(places)) {
+          files[name] = await readdir(path).catch(() => [])
+          fileTexts[name] = {}
+          for (const file of files[name]!) {
+            const info = await stat(join(path, file)).catch(() => undefined)
+            if (info?.isFile() === true && info.size <= MAX_FILE_TEXT) fileTexts[name]![file] = await readFile(join(path, file), 'utf8').catch(() => '')
+          }
+        }
+        observation = { ...observation, files, fileTexts }
+        trace.state('files', files)
+      } catch (error) { trace.note(`the folders could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+      try {
+        const values = await valuesOf(rig, session)
+        observation = { ...observation, values, ...initialValues === undefined ? {} : { initialValues } }
+        trace.state('values at the end', values)
+      } catch (error) { trace.note(`the story's values could not be read: ${error instanceof Error ? error.message : String(error)}`) }
+    }
+    return observation
+  }
+  let observation = await observe()
+  if (session !== undefined && SETTLE_MS > 0) {
+    const immediate = evaluate(script, observation)
+    trace.state('immediate verdicts before voice judgment', immediate)
+    await sleep(SETTLE_MS)
+    observation = await observe()
   }
   const voice = await voicesOf(script, composed.files, observation, trace)
   if (voice !== undefined) observation = { ...observation, voice }
@@ -457,13 +472,13 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
   const describe = (expectation: Verdict['expectation']): string => Object.entries(expectation).filter(([key]) => key !== 'type').map(([, value]) => String(value)).join(' ')
   for (const verdict of verdicts) trace.expect(`${verdict.where}: ${verdict.expectation.type} ${describe(verdict.expectation)}`.trim(), verdict.held ?? false, verdict.held === undefined ? 'not judged' : verdict.found)
   if (session !== undefined) {
-    // what runs in the background after the last turn (suggestions, the keeper, tracked values) gets a moment to finish, so that its logs are whole
-    await sleep(SETTLE_MS)
     const diagnostics = await rig.api<{ trace?: TurnTrace[] }>(`/sessions/settings?id=${session}`).then(read => read.trace ?? [], () => [])
     const timedVariables = diagnostics.flatMap(({ turn, variableTracking, tracked }) => variableTracking === undefined ? [] : [{ turn, ...variableTracking, writes: tracked?.length ?? 0 }])
     const timedKeeper = diagnostics.flatMap(({ turn, keeperAttempts }) => keeperAttempts?.map(attempt => ({ turn, ...attempt })) ?? [])
     if (timedVariables.length > 0) trace.state('variable tracking timings', timedVariables)
     if (timedKeeper.length > 0) trace.state('keeper timings', timedKeeper)
+    const background = diagnostics.flatMap(({ turn, backgroundWork }) => (backgroundWork ?? []).map(job => ({ turn, ...job })))
+    if (background.length > 0) trace.state('background work timings', background)
     const delivery = diagnostics.flatMap(({ turn, delivery, startedAt, endedAt }) => delivery === undefined ? [] : [{ turn, ...delivery, ...endedAt === undefined ? {} : { dshEndMs: endedAt - startedAt } }])
     if (delivery.length > 0) trace.state('transcript delivery timings', delivery)
     const scored = await reportScores(session, row.id, verdicts).catch((error: unknown) => `the scores could not be sent: ${error instanceof Error ? error.message : String(error)}`)
@@ -480,12 +495,12 @@ export async function playRow(rig: StoryRig, data: BenchData, row: Row, script: 
     } catch (error) { trace.note(`the helpers' logs could not be read: ${error instanceof Error ? error.message : String(error)}`) }
     usage = await usageOf(rig, [session, ...earlier])
     if (usage !== undefined) trace.state('usage', usage)
-    for (const gone of [session, ...earlier]) await rig.api(`/sessions/item?id=${gone}`, { method: 'DELETE', signal: AbortSignal.timeout(90_000) }).catch((error: unknown) => { trace.note(`the story could not be deleted: ${error instanceof Error ? error.message : String(error)}`) })
+    for (const gone of [session, ...earlier]) await rig.api(`/sessions/item?id=${gone}`, { method: 'DELETE', signal: AbortSignal.timeout(90_000) }).catch((error: unknown) => { cleanupFailures.push(error instanceof Error ? error.message : String(error)); trace.note(`the story could not be deleted: ${error instanceof Error ? error.message : String(error)}`) })
   }
   await rm(folder, { recursive: true, force: true })
   await rm(scratch, { recursive: true, force: true })
   for (const file of named) await rm(join(places['workspace']!, file), { force: true })
   await rig.api('/worlds/refresh', { method: 'POST' }).catch(() => undefined)
   const planted = row.plant === undefined ? undefined : { what: row.plant.what, outcome: verdicts.some(verdict => verdict.held === false && row.plant!.caught.includes(verdict.expectation.type)) ? 'caught' as const : 'defended' as const }
-  return { row: row.id, language: row.language, run: 0, data: dataHash(data, row), verdicts, score: held(verdicts), turns: played, failure, planted, ...helpers === undefined ? {} : { helpers: helperTotals(helpers) }, ...compactions === undefined ? {} : { compactions }, ...usage === undefined ? {} : { usage }, seconds: Math.round((Date.now() - began) / 1000), trace: trace.file }
+  return { row: row.id, language: row.language, run: 0, data: dataHash(data, row), verdicts, score: held(verdicts), turns: played, detectionMs, failure, planted, ...(cleanupFailures.length ? { cleanupFailures } : {}), ...helpers === undefined ? {} : { helpers: helperTotals(helpers) }, ...compactions === undefined ? {} : { compactions }, ...usage === undefined ? {} : { usage }, seconds: Math.round((Date.now() - began) / 1000), trace: trace.file }
 }

@@ -24,7 +24,7 @@ function parentAnswering(replies: string[], seen: Seen, effort?: string) {
             session: { snapshotEvents: () => events },
             steer: (message: { content: { text: string }[] }) => { seen.steered.push(message.content[0]!.text) },
             cancel: () => undefined,
-            ctx: { tools: { restrict: () => undefined, register: (tool: { name: string }) => { seen.registered.push(tool.name); return () => undefined }, guard: () => undefined }, on: (name: string, handler: () => void) => { handlers[name] = handler } },
+            ctx: { tools: { restrict: () => undefined, getAll: () => [], setRoot: () => undefined, register: (tool: { name: string }) => { seen.registered.push(tool.name); return () => undefined }, guard: () => undefined }, on: (name: string, handler: () => void) => { handlers[name] = handler } },
           }
           entry.setup(child as never)
           return {
@@ -48,7 +48,7 @@ function parentThatThinksItsAnswer(seen: { structured: boolean[] }, model = 'p/m
       const events: unknown[] = []
       const handlers: Record<string, () => void> = {}
       const tools: { name: string; execute: (args: unknown, exec: { concludeTurn: () => void }) => unknown }[] = []
-      const child = { session: { snapshotEvents: () => events }, steer: () => undefined, cancel: () => undefined, ctx: { tools: { restrict: () => undefined, register: (tool: never) => { tools.push(tool); return () => undefined }, guard: () => undefined }, on: (event: string, handler: () => void) => { handlers[event] = handler } } }
+      const child = { session: { snapshotEvents: () => events }, steer: () => undefined, cancel: () => undefined, ctx: { tools: { restrict: () => undefined, getAll: () => [], setRoot: () => undefined, register: (tool: never) => { tools.push(tool); return () => undefined }, guard: () => undefined }, on: (event: string, handler: () => void) => { handlers[event] = handler } } }
       helpers.get(childId)!.setup(child as never)
       const structured = tools.length === 0
       seen.structured.push(structured)
@@ -113,7 +113,7 @@ describe('a helper that answers with a constrained reply', () => {
         const events: unknown[] = []
         const handlers: Record<string, () => void> = {}
         let stopped = false
-        const child = { session: { snapshotEvents: () => events }, steer: () => undefined, cancel: () => { stopped = true }, ctx: { tools: { restrict: () => undefined, register: () => () => undefined, guard: () => undefined }, on: (name: string, handler: () => void) => { handlers[name] = handler } } }
+        const child = { session: { snapshotEvents: () => events }, steer: () => undefined, cancel: () => { stopped = true }, ctx: { tools: { restrict: () => undefined, getAll: () => [], setRoot: () => undefined, register: () => () => undefined, guard: () => undefined }, on: (name: string, handler: () => void) => { handlers[name] = handler } } }
         helpers.get(childId)!.setup(child as never)
         events.push(reachedLimit(text))
         handlers['agent/turn-stopping']!()

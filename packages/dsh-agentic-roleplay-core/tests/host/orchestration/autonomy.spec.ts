@@ -203,6 +203,17 @@ describe('who could write', () => {
     expect(asleep.log.askedAlone).toEqual([])
   })
 
+  it('keeps a deferred reply when the character run fails and clears deliberate silence', async () => {
+    const waiting = [{ character: 'ann', name: 'Ann', situations: ['Please reply when awake.'], at: NOW - HOUR }]
+    const failed = await tick({ state: { waiting }, report: null, settings: { chance: 0 } })
+    expect(failed.log.askedAlone).toEqual(['ann'])
+    expect(failed.log.dropped).toEqual([])
+    expect(failed.log.said).toEqual([])
+    const silent = await tick({ state: { waiting }, report: { utterance: '' }, settings: { chance: 0 } })
+    expect(silent.log.dropped).toEqual(['ann'])
+    expect(silent.log.said).toEqual([])
+  })
+
   it('lets go of a reply that waited longer than the player may be away', async () => {
     const stale = await tick({ state: { waiting: [{ character: 'ann', name: 'Ann', situations: ['x'], at: NOW - 100 * HOUR }] }, settings: { chance: 0 } })
     expect(stale.log.dropped).toEqual(['ann'])

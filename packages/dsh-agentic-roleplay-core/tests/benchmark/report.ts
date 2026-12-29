@@ -1,5 +1,12 @@
 import type { RowRun } from './rows-run.ts'
 
+// Only measured submissions, excluding scripted waits, rewinds and other controls.
+export function deliverySummary(rows: readonly RowRun[]) {
+  const times = rows.flatMap(row => row.detectionMs ?? []).sort((a, b) => a - b)
+  const percentile = (fraction: number) => times[Math.ceil(times.length * fraction) - 1] ?? null
+  return { count: times.length, p50Ms: percentile(0.5), p95Ms: percentile(0.95) }
+}
+
 /** How often expectations of one kind held, failed or could not be judged. */
 export interface Tally {
   held: number

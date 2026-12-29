@@ -271,7 +271,7 @@ export interface ApiDeps {
     uploadEntityImage(id: string, kind: 'place' | 'thing', key: string, png: Uint8Array, originalName?: string): Promise<WorldState>
     readSettings(id: string): SettingsPayload
     writeSettings(id: string, value: unknown): SettingsPayload
-    notes(id: string): Note[]
+    notes(id: string, passive?: boolean): Note[]
     /** What the turn being played is waiting for besides the game master's writing, if anything. */
     progress(id: string): TurnProgress | null
     reference(id: string, section: string, character?: string): ReferenceReply

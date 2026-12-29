@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AfterTurnJobs } from '../../../src/host/orchestration/after-turn.ts'
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
 import type { Boundaries, PlanJob, ReflectionJob, TurnStore } from '../../../src/host/orchestration/boundaries.ts'
+import type { TurnTrace } from '../../../src/shared/trace.ts'
 import { ReflectionRefusedError } from '../../../src/host/sessions/errors.ts'
 import { reflectionStatus } from '../../../src/host/memory/reflection.ts'
 
@@ -43,12 +44,13 @@ describe('overlapping after-turn work', () => {
   function queueVariables() {
     const seen: { turn: number; input: string; signal: AbortSignal }[] = []
     const releases: (() => void)[] = []
+    const timings = new Map<number, TurnTrace>()
     const settings = {
       ...DEFAULT_SETTINGS,
       authoring: { ...DEFAULT_SETTINGS.authoring, enabled: false },
       factions: { ...DEFAULT_SETTINGS.factions, perTurn: 0 },
       triggers: { ...DEFAULT_SETTINGS.triggers, enabled: false },
-      decisions: { ...DEFAULT_SETTINGS.decisions, errands: 'off' },
+      decisions: { ...DEFAULT_SETTINGS.decisions, errands: 'off' as const },
       plan: { ...DEFAULT_SETTINGS.plan, auto: false },
       reflection: { ...DEFAULT_SETTINGS.reflection, auto: false },
     }
@@ -58,7 +60,13 @@ describe('overlapping after-turn work', () => {
     }) }
     const queue = new AfterTurnJobs({
       boundaries: () => ({ variableTracker }) as unknown as Boundaries,
-      stores: () => ({ story: session, settings: () => settings }) as unknown as TurnStore,
+      stores: () => ({
+        story: session as unknown as TurnStore['story'], settings: () => settings,
+        recordTrace: (turn, patch, merge) => {
+          const current = timings.get(turn) ?? { turn, startedAt: 0 }
+          timings.set(turn, { ...current, ...patch, ...merge?.(current) })
+        },
+      } satisfies Partial<TurnStore>) as unknown as TurnStore,
       track: (_chat, job) => { jobs.push(job) },
       problem: message => { problems.push(message) },
       written: () => undefined,
@@ -66,7 +74,7 @@ describe('overlapping after-turn work', () => {
     const start = (turn: number) => {
       queue.start({ chat: 'c', turn }, new AbortController().signal, { input: `input ${turn}`, deeds: [], narration: '' })
     }
-    return { queue, start, seen, releases }
+    return { queue, start, seen, releases, timings }
   }
 
   it('tracks every turn and runs each variable transition once with its own facts', async () => {
@@ -87,7 +95,7 @@ describe('overlapping after-turn work', () => {
   })
 
   it('cancels running and queued work, then accepts new work for the same chat', async () => {
-    const { queue, start, seen, releases } = queueVariables()
+    const { queue, start, seen, releases, timings } = queueVariables()
     start(3)
     await vi.waitFor(() => { expect(seen).toHaveLength(1) })
     start(4)
@@ -96,10 +104,14 @@ describe('overlapping after-turn work', () => {
     releases[0]!()
     await Promise.all(jobs)
     expect(seen.map(job => job.turn)).toEqual([3])
+    expect(timings.get(3)?.backgroundWork).toMatchObject([{ kind: 'variables', outcome: 'cancelled', startedAt: expect.any(Number), endedAt: expect.any(Number) }])
+    expect(timings.get(4)?.backgroundWork).toMatchObject([{ kind: 'variables', outcome: 'cancelled' }])
+    expect(timings.get(4)?.backgroundWork?.[0]?.startedAt).toBeUndefined()
     start(5)
     await vi.waitFor(() => { expect(seen.map(job => job.turn)).toEqual([3, 5]) })
     releases[1]!()
     await Promise.all(jobs)
+    expect(timings.get(5)?.backgroundWork).toMatchObject([{ kind: 'variables', outcome: 'completed', startedAt: expect.any(Number) }])
   })
 })
 

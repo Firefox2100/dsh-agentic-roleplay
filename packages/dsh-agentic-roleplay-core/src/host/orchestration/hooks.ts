@@ -28,7 +28,8 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { externalEnabled, toolEnabled } from '../../shared/tools.ts'
 import { foldersLine } from '../workspace/describe.ts'
 import { grantStoryWritables } from '../workspace/grants.ts'
-import { externalWithheld, presetScopeOf } from '../tools/external.ts'
+import { ownToolNames, externalWithheld, presetScopeOf } from '../tools/external.ts'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { AgentTools } from '../tools/agent-tools.ts'
 import { describePacingAdvice, pacingAdvice, plotAuthorNeeded } from '../pacing/director.ts'
 import { roomForBackground } from './concurrency.ts'
@@ -87,6 +88,7 @@ function ownerOf(agent: Agent, turn: number): TurnOwner | undefined {
 
 /** Where an agent's withdrawal of the external tools it was not given is kept: on the agent, so that a reloaded plugin still finds what its earlier self set. */
 const EXTERNAL_LIMIT = Symbol.for('dsh-agentic-roleplay.external-limit')
+const masterRoots = new WeakMap<Agent, { dispose: () => void; users: number; permitted: (name: string) => boolean }>()
 
 /**
  * Takes away from an agent the tools other plugins registered for everyone that it was not given. A story gives the game master such tools (a file or
@@ -123,6 +125,45 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
   const applyLimit = (agent: Agent, store: TurnStore): void => {
     externalToolLimit(agent, externalWithheld(agent.ctx.tools, store.settings().tools, 'gameMaster', presetScopeOf(agent)))
   }
+  // Agent-local contributions bypass inherited restrictions. Filter the native
+  // root at lookup time so settings and conditional story tools remain live.
+  const filtered = new WeakSet<Agent>()
+  const installMasterRoot = (agent: Agent): void => {
+    if (filtered.has(agent)) return
+    const permitted = (name: string): boolean => {
+      const settings = stores(agent.session.id)?.settings()
+      return ownToolNames().has(name) || (settings !== undefined && externalEnabled(settings.tools, 'gameMaster', name))
+    }
+    let shared = masterRoots.get(agent)
+    if (shared === undefined) {
+      const root = new NativeToolRegistry()
+      const entry = { dispose: () => {}, users: 0, permitted }
+      entry.dispose = agent.ctx.tools.setRoot({
+        register: root.register.bind(root),
+        include: root.include.bind(root),
+        get: (name, scope) => entry.permitted(name) ? root.get(name, scope) : undefined,
+        getAll: scope => root.getAll(scope).filter(tool => entry.permitted(tool.name)),
+      })
+      shared = entry
+      masterRoots.set(agent, entry)
+    }
+    shared.users += 1
+    const entry = shared
+    filtered.add(agent)
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      filtered.delete(agent)
+      entry.users -= 1
+      if (entry.users === 0) {
+        entry.dispose()
+        masterRoots.delete(agent)
+      }
+    }
+    const dispose = ctx.effect(() => release)
+    agent.ctx.effect(() => () => { void dispose() })
+  }
   const settingsOfAgent = (agent: Agent) => stores(agent.session.id)?.settings()
   const offered = new AgentTools(ctx)
   offered.add(ctx, previewTool, agent => settingsOfAgent(agent)?.preview.enabled === true)
@@ -148,7 +189,7 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
   }
   for (const agent of ctx.agents.list()) {
     renewOffer(agent)
-    if (ownerOf(agent, 0) !== undefined) grantWritableFolders(agent)
+    if (ownerOf(agent, 0) !== undefined) { installMasterRoot(agent); grantWritableFolders(agent) }
   }
 
   const runaway = new RunawayThinking()
@@ -176,6 +217,7 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     // The tools are in place before the first request: one added afterwards changes the request's tool list and with it the start of the prompt, which is what a server's cache is keyed on.
     renewOffer(agent)
     applyLimit(agent, store)
+    installMasterRoot(agent)
     grantWritableFolders(agent)
     registerAgentCommands(ctx, agent, worldCommands(intents, store.commands?.() ?? []))
   })
@@ -272,6 +314,7 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     }
     if (decision.kind !== 'enter' || payload.step !== 1) return decision
     if (owner === undefined || store === undefined) return decision
+    engine.cancelSuggestions(owner.chat)
     const text = payload.messages
       .filter(message => message.source.kind === 'user')
       .flatMap(message => message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])))
@@ -328,7 +371,11 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
     else if (ooc === undefined && plotAuthorNeeded(store, payload.turn)) addLine('pacing', store.text('roleplay/plot-hint'))
     const filing = FILE_TOOLS.some(name => externalEnabled(store.settings().tools, 'gameMaster', name)) ? await deps.folders?.(owner.chat) : undefined
     const folderLine = filing === undefined ? undefined : foldersLine(filing, languageOf(store.settings().prompts.language) === 'zh' ? 'zh' : 'en')
-    if (folderLine !== undefined) addLine('folders', folderLine)
+    if (folderLine !== undefined) {
+      const canWrite = ['write', 'edit', 'apply_patch'].some(name => externalEnabled(store.settings().tools, 'gameMaster', name))
+      const responsibility = canWrite ? tr('When the player requests a real file in those folders, you are responsible for the actual file operation. Ask the character for its decisions or content if needed, then use your own file tools to create or edit the artifact before resolving or narrating the work as completed. Read back the result. Do not treat an intention or a spoken report as a completed file operation.') : undefined
+      addLine('folders', [folderLine, responsibility].filter(Boolean).join(' '))
+    }
     const sent = await picturesSent(ctx, payload.messages)
     if (sent.length > 0 && deps.received !== undefined) {
       try {

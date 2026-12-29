@@ -150,10 +150,14 @@ async function answerSleepers(deps: AutonomyDeps, chat: string, store: TurnStore
     tr('Answer them with a short message, in your own voice, in a line or two: the utterance, with nothing around it. If you have nothing to say, leave the utterance empty.'),
   ].join(' ')
   const speaker = cast.find(member => member.key === ready.character)!
-  autonomy.dropWaiting([ready.character])
   const report = await deps.engine.askAlone({ chat, turn }, speaker.key, situation, characterRunner({ parent, boundaries: deps.boundaries, store }), signal)
   const text = report?.utterance?.trim().replace(/^["“「]|["”」]$/g, '').trim()
-  if (report === undefined || text === undefined || text === '' || text.length > MAX_MESSAGE_CHARS || wrongLanguage(language, { message: text }, { strays: true }) !== undefined) return undefined
-  autonomy.said(turn, { at: now, character: speaker.key, name: speaker.character.name, text })
-  return text
+  if (report === undefined || signal.aborted || deps.engine.playing(chat)) return undefined
+  if (text !== undefined && text !== '' && (text.length > MAX_MESSAGE_CHARS || wrongLanguage(language, { message: text }, { strays: true }) !== undefined)) return undefined
+  if (text !== undefined && text !== '') autonomy.said(turn, { at: now, character: speaker.key, name: speaker.character.name, text })
+  // A reply may fail or be interrupted. A later look can retry it. A successful
+  // reply or deliberate silence acknowledges only the message just considered.
+  const current = autonomy.state().waiting.find(entry => entry.character === ready.character)
+  if (current?.at === ready.at && JSON.stringify(current.situations) === JSON.stringify(ready.situations)) autonomy.dropWaiting([ready.character])
+  return text === '' ? undefined : text
 }

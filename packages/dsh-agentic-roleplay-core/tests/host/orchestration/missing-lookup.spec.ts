@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { notingEmpty } from '../../../src/host/orchestration/character-runner.ts'
+import { notingEmpty, submitGate, BACKGROUND_CHECK } from '../../../src/host/orchestration/character-runner.ts'
 import type { TurnStore } from '../../../src/host/orchestration/boundaries.ts'
 import type { TurnTrace } from '../../../src/shared/trace.ts'
 
@@ -17,12 +17,17 @@ function storeKeeping(kept: TurnTrace[]): TurnStore {
 
 describe('a look-up that finds nothing', () => {
   it('is kept in the turn\'s trace, and a look-up that finds something is not', async () => {
+    let read = false
+    const foundLore = () => { read = true }
     const kept: TurnTrace[] = []
-    const empty = notingEmpty(lookup([]), storeKeeping(kept), 4, 'Mira')
+    const empty = notingEmpty(lookup([]), storeKeeping(kept), 4, 'Mira', foundLore)
     expect(await empty.execute({ about: ' The Old Lighthouse ' } as never, {} as never)).toEqual([])
     expect(kept.at(-1)?.missing).toEqual([{ character: 'Mira', tool: 'recall_my_lore', about: 'The Old Lighthouse' }])
-    const found = notingEmpty(lookup([{}]), storeKeeping(kept), 4, 'Mira')
+    expect(submitGate('en', true, [], () => read)({})).toBe(BACKGROUND_CHECK)
+    const found = notingEmpty(lookup([{}]), storeKeeping(kept), 4, 'Mira', foundLore)
     await found.execute({ about: 'the quay' } as never, {} as never)
+    expect(submitGate('en', true, [], () => read)({})).toBeUndefined()
+    expect(submitGate('en', true, ['Hello there'], () => read)({ utterance: 'Hello there' })).toContain('already said')
     expect(kept).toHaveLength(1)
   })
 })

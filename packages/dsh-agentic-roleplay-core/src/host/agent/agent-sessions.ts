@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Context } from '@deepseek-ai/cordis'
+import { symbols, type Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Scope } from '@deepseek-ai/dsh-scope'
 import { CommandRefusedError, runCommandLine, type CommandOutcome } from '../commands/registry.ts'
@@ -121,6 +121,17 @@ type LiveAgent = Agent & { readonly scope: Scope }
 /** How long a disposed chat may take to leave DSH's agent registry before the replacement is refused. */
 const UNLOAD_WAIT_MS = 5000
 
+// RC5 keeps the session writer and registry detach in the loop's composite
+// effect. The web controller retains only the agent, not its AgentHandle.
+function loopTeardown(scope: Scope, chat: string) {
+  const owner = scope.ctx?.fiber.parent.fiber
+  if (owner === undefined) return undefined
+  const matches = [...owner._disposables].filter(dispose =>
+    (dispose as { [symbols.effect]?: { label: string } })[symbols.effect]?.label === `agentLoop.scope(${chat})`)
+  if (matches.length > 1) throw new Error(`ambiguous lifecycle for chat ${chat}`)
+  return matches[0]
+}
+
 /**
  * DSH has no call to unload an agent; disposing its scope is what its own teardown (a closed log, a released
  * registration) hangs from. `agent/disposed` says when it has left the registry; the bound is only a guard for a
@@ -138,7 +149,7 @@ export function unloader(ctx: Context, agents: { get(id: SessionId): Agent | und
         off = ctx.on('agent/disposed', ({ agent }) => { if (agent.session.id === chat) settle(resolve) })
         void (async () => {
           try {
-            await (live.scope.rawDispose ?? live.scope.dispose.bind(live.scope))()
+            await (loopTeardown(live.scope, chat) ?? live.scope.rawDispose ?? live.scope.dispose.bind(live.scope))()
             // The event is the answer; the bound only unblocks a teardown that never gets there.
           } catch (error) { settle(() => reject(error)) }
         })()

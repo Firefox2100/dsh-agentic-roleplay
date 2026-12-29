@@ -7,6 +7,40 @@ Every version from 0.14.0 on was tagged when it was released. The tags of 0.1.0â
 publish history: each one points at the last commit that still carried the version when npm received it. 0.0.0-stage
 was published from a tree whose version was never committed, so it has no tag.
 
+## Unreleased
+
+### Added
+
+- Action judgment can queue an explicit deferred player message for an asleep character using the existing autonomy checks.
+
+### Changed
+
+- Clarify responsibility for real file operations when the game master is equipped with file-writing tools.
+
+- Clarify action judging for missing encounter participants and distinguish deferred messages from deliberately waking a sleeping character.
+
+- Trace background writer queue time, execution time and settlement outcome per originating turn.
+
+- Cancel obsolete suggestions as soon as the next turn starts preparation, before waiting for background story writers.
+
+- Character activation reports unknown names and missing contact channels together so the game master can correct both in one retry.
+
+- Updated English and Chinese guidance for new arrivals, self-contained claims and verifying saved files.
+
+- Game masters and helpers filter agent-local tools through scoped native registries.
+- Helpers use a scoped native tool list to exclude unsolicited agent-local tools. Characters that already retrieved lore skip the redundant lookup reminder.
+
+### Fixed
+
+- Keep deferred messages pending when the character reply fails or is interrupted, and acknowledge them after successful delivery or deliberate silence.
+
+- The music generation test waits for background processing to finish even on machines with slow media tool startup.
+
+- On DSH RC5, chat removal and replacement use the loop teardown that closes the session writer and removes the agent.
+- Benchmark reads of session notes no longer start unsolicited suggestion jobs. Player-facing reads still request suggestions.
+- Benchmark reports include median and p95 submission-to-detection time, excluding scripted waits.
+- Live benchmarks record immediate verdicts, read state again after the configured wait and report session cleanup failures separately.
+
 ## 0.18.3 â€” 2026-12-25
 
 ### Fixed

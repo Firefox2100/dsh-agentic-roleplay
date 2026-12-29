@@ -196,7 +196,7 @@ export function sessionsRoutes({ imageCopies, sessions, externalTools, redundant
     '/sessions/notes': {
       GET: async (_req, res, url) => {
         try {
-          sendJson(res, 200, sessions.notes(url.searchParams.get('id') ?? ''))
+          sendJson(res, 200, sessions.notes(url.searchParams.get('id') ?? '', url.searchParams.get('passive') === '1'))
         } catch (error) {
           if (error instanceof SessionNotFoundError) return sendError(res, 404, error.message)
           throw error

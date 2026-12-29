@@ -24,7 +24,7 @@ below so it can be checked when DSH moves.
 | Prompt | `ctx.systemPrompt.suppressRuntimeContext`, `ctx.systemPrompt.context` | `helper.ts` |
 | Prompt, scoped | `ctx.systemPrompt.section`/`context` registered in a preset's scope shadows the profile's contribution of the same name (empty text contributes nothing), which is how the presets keep the Web bundle's orientation text out of story prompts | `host/prompts/dev-context.ts` |
 | Commands | `ctx.commands.register` (in a preset's plugin for a preset's agents), `agent.ctx.inject(['commands'], ...)` at `agent/created` (for one chat's agent), `agent.followup`, `ctx.commands.execute`/`find` with `parseCommand` (to run a line of the plugin's own from outside the input box), a name in DSH's alphabet (`[a-z][a-z0-9_-]*`) with a non-empty input hint | `host/commands/registry.ts`, `host/orchestration/player-commands.ts`, `host/checks/commands.ts`, `host/import/tools.ts` |
-| Unloading a chat's agent | `ReactLoopAgent.scope` (`@deepseek-ai/dsh-agent-loop`), whose `Scope.rawDispose`/`dispose` (`@deepseek-ai/dsh-scope`) unwinds the agent's registrations; `agent/disposed` says when it has left the registry. DSH gives a caller a dispose handle only for an agent it started itself, and a chat started by the web app is not that, so this is how a replacement chat is made | `host/agent/agent-sessions.ts` |
+| Unloading a chat's agent | The web controller drops the public AgentHandle. RC5 keeps writer close and registry detach outside ReactLoopAgent.scope. Use the unique Cordis effect labeled `agentLoop.scope(<chat>)` on the scope parent via `fiber._disposables` and `symbols.effect`. This internal lookup preserves DSH teardown ordering. Older loops fall back to scope disposal. Require registry absence before replacement. Recheck the effect label and ownership on upgrade. | `host/agent/agent-sessions.ts` |
 | Turn control | `agent/pre-step` (waterfall), `agent/turn-stopping`, `agent.steer`, `exec.concludeTurn()`, `exec.agent`, `exec.signal` | `host/orchestration/hooks.ts`, `tools.ts` |
 | Authoring model choice | `agent.model.current()`, `agent.model.select()` from `agent/created` | `host/authoring/turn-guard.ts` |
 | Chronicler (no tools of its own) | a `runChild` child with a `submit_result` of its own (below) | `compaction/chronicler.ts` |
@@ -123,6 +123,9 @@ check and fix). `host/agents/child.ts` (`runChild`) does this through public API
 - **Tools of its own.** A spawned child inherits every global tool (the story's readers, DSH's working directory), so `setup` first calls `agent.ctx.tools.restrict({ allow })`
   (`allow` is only the external tools the task lets through), then registers the child's tools on `agent.ctx`, which `restrict` never touches. The `submit_result` tool, the call
   budget, the repeated-call guard and the reminders are registered the same way.
+  RC5 also allows other plugins to contribute directly to the agent. The helper installs a scoped native root through
+  `@deepseek-ai/dsh-tool-registry-native` with only task names already visible to the agent. This filters later local
+  contributions while retaining the normal DSH tool execution and approval pipeline. Game masters use a scoped NativeToolRegistry wrapper with live story tool settings. Multiple hook scopes share the agent root and release their ownership on disposal.
 - **Costs.** Each run adds a `subagent/catalog` event to the game master's log (a few hundred bytes, also after the turn ended, so the last event of a finished turn is not always
   `turn/end`). DSH admits at most `maxActiveSubagents` children of one parent at once (default 8) and refuses the rest, so the bundle patch raises it to 32 for a round of
   characters plus the keeper, author and suggestions.

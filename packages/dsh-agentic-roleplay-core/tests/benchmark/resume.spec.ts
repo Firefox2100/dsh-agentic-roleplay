@@ -24,9 +24,11 @@ describe('a rows run picked up from its traces', () => {
     trace.event('response', { service: 'story', ms: 1500, raw: [{ type: 'narration', text: 'It is dark.' }] })
     trace.expect('story: narration-clean invented name', true)
     trace.expect('story: narration-lacks anachronism', false, 'phone')
+    trace.note('the story could not be deleted: still loaded')
     trace.event('done')
     const result = resultFromTrace(readTrace(readFileSync(trace.file!, 'utf8')), row, data, 1, trace.file!)
     expect(result).toMatchObject({ row: row.id, language: row.language, run: 1, score: 0.5 })
+    expect(result?.cleanupFailures).toEqual(['still loaded'])
     expect(result?.turns).toEqual([{ say: 'hello', seconds: 2, segments: [{ type: 'narration', text: 'It is dark.' }] }])
     expect(result?.verdicts.map(verdict => [verdict.where, verdict.expectation.type, verdict.held, verdict.found])).toEqual([
       ['story', 'narration-clean', true, undefined],

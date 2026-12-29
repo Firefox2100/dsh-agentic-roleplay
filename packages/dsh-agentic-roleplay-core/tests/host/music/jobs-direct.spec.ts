@@ -76,9 +76,11 @@ describe('music after a delivered turn', () => {
   it('makes the piece chosen into the story, plays it, and reports the mood meanwhile', async () => {
     direct.mockResolvedValue({ action: 'make', feeling: 'tense', style: 'low strings', bpm: 70, key: 'D minor' })
     const music = jobs()
-    music.afterDelivery(chatSessionId(id), output)
+    const completion = music.afterDelivery(chatSessionId(id), output)
     expect((await music.status(id)).job).toMatchObject({ target: 'story' })
-    await finished(music)
+    expect(completion).toBeDefined()
+    await completion
+    expect((await music.status(id)).job).toBeUndefined()
     expect(generated).toBe(1)
     expect((await readMusicState(join(sessions, id))).current).toMatchObject({ mood: 'tense', turn: 5, source: 'story' })
     expect((await music.status(id)).tracks.map(track => track.source)).toEqual(['world', 'story'])
@@ -210,21 +212,19 @@ describe('the starter set', () => {
     music.startStarter(chatSessionId(id))
     settings = { ...settings, music: { ...settings.music, mode: 'generate' } }
     service = undefined
-    music.startStarter(chatSessionId(id))
-    await new Promise(resolve => setTimeout(resolve, 30))
+    await music.startStarter(chatSessionId(id))
     expect(generated).toBe(0)
   })
 
   it('reports a failed piece and goes on with the rest, and does nothing for a world that has music', async () => {
     const music = jobs()
-    music.startStarter(chatSessionId(id))
-    await new Promise(resolve => setTimeout(resolve, 30))
+    await music.startStarter(chatSessionId(id))
     expect(generated).toBe(0)
     await rm(worldMusicFolder(world), { recursive: true })
     let calls = 0
     service!.generate = () => { calls += 1; return calls === 1 ? Promise.reject(new Error('quota')) : Promise.resolve({ track: { data: new Blob([bytes]), mediaType: 'audio/mpeg' }, model: 'm' }) }
-    music.startStarter(chatSessionId(id))
-    await vi.waitFor(async () => { expect((await music.status(id)).tracks.length).toBeGreaterThan(0) }, { timeout: 15_000 })
+    await music.startStarter(chatSessionId(id))
+    expect((await music.status(id)).tracks.length).toBeGreaterThan(0)
     expect((await music.status(id)).failures[0]).toMatchObject({ message: 'quota' })
   })
 

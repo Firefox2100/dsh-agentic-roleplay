@@ -3,6 +3,7 @@ import { planDue, type PlanReason } from '../plan/plan.ts'
 import { AUTHORING_NEEDS, type Boundaries, type TrackJob, type TurnStore } from './boundaries.ts'
 import type { ReflectionReason } from '../../shared/reflection.ts'
 import { ReflectionRefusedError } from '../sessions/errors.ts'
+import type { TurnTrace } from '../../shared/trace.ts'
 import { SerialQueue } from '../serial.ts'
 
 /** Something made up that has waited this many turns is fitted into the world even if few are waiting. */
@@ -56,8 +57,11 @@ export class AfterTurnJobs {
   }
 
   /** Keep work tracked from admission to completion, including time spent behind another turn. */
-  private enqueue(chat: string, kind: string, cancel: AbortSignal, problem: string, work: (signal: AbortSignal) => Promise<void>, coalesce = false): void {
+  private enqueue(owner: { chat: string; turn: number }, kind: string, cancel: AbortSignal, problem: string, work: (signal: AbortSignal) => Promise<void>, coalesce = false): void {
     if (cancel.aborted) return
+    const { chat, turn } = owner
+    const store = this.deps.stores(chat)
+    const timing: NonNullable<TurnTrace['backgroundWork']>[number] = { kind, queuedAt: Date.now(), endedAt: 0, outcome: 'completed' }
     const batch = this.queued.get(chat) ?? { cancel: new AbortController(), remaining: 0 }
     this.queued.set(chat, batch)
     batch.remaining += 1
@@ -66,12 +70,20 @@ export class AfterTurnJobs {
     const ticket = Symbol()
     if (coalesce) this.latest.set(key, ticket)
     const job = this.queue.run(key, async () => {
-      if (coalesce && this.latest.get(key) !== ticket) return
+      if (coalesce && this.latest.get(key) !== ticket) { timing.outcome = 'superseded'; return }
       if (coalesce) this.latest.delete(key)
-      if (!signal.aborted) await work(signal)
+      if (!signal.aborted) { timing.startedAt = Date.now(); await work(signal) }
     }).catch((error: unknown) => {
+      timing.outcome = 'failed'
       if (!signal.aborted) this.deps.problem(`${problem}: ${messageOf(error)}`, chat)
     }).finally(() => {
+      timing.endedAt = Date.now()
+      if (signal.aborted) timing.outcome = 'cancelled'
+      try {
+        if (store !== undefined && this.deps.stores(chat)?.story === store.story) {
+          store.recordTrace?.(turn, {}, current => ({ backgroundWork: [...(current.backgroundWork ?? []), timing] }))
+        }
+      } catch { /* diagnostics must not interfere with settlement */ }
       batch.remaining -= 1
       if (batch.remaining === 0 && this.queued.get(chat) === batch) this.queued.delete(chat)
     })
@@ -94,7 +106,7 @@ export class AfterTurnJobs {
   private trackVariables(owner: { chat: string; turn: number }, cancel: AbortSignal, facts: Pick<TrackJob, 'input' | 'deeds' | 'narration' | 'handoffs'>): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined || store.settings().decisions.variables === 'off') return
-    this.enqueue(owner.chat, 'variables', cancel, 'the tracked values were not looked at', async signal => {
+    this.enqueue(owner, 'variables', cancel, 'the tracked values were not looked at', async signal => {
       if (this.deps.stores(owner.chat)?.story !== store.story || store.settings().decisions.variables === 'off') return
       const set = await this.deps.boundaries().variableTracker.track({ ...owner, store, ...facts }, signal)
       if (set > 0) this.deps.written(owner.chat)
@@ -105,7 +117,7 @@ export class AfterTurnJobs {
   private keepErrands(owner: { chat: string; turn: number }, cancel: AbortSignal, facts: { input: string; deeds: string[]; narration: string }): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined || store.settings().decisions.errands === 'off') return
-    this.enqueue(owner.chat, 'errands', cancel, 'who waits for the player was not looked at', async signal => {
+    this.enqueue(owner, 'errands', cancel, 'who waits for the player was not looked at', async signal => {
       if (this.deps.stores(owner.chat)?.story !== store.story || store.settings().decisions.errands === 'off') return
       const kept = await this.deps.boundaries().errandKeeper.keep({ ...owner, store, ...facts }, signal)
       if (kept > 0) this.deps.written(owner.chat)
@@ -165,7 +177,7 @@ export class AfterTurnJobs {
   consolidate(owner: { chat: string; turn: number }, cancel: AbortSignal, idle = false): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined || !store.settings().authoring.enabled || store.story.consolidation.pending().length === 0) return
-    this.enqueue(owner.chat, 'consolidation', cancel, 'made-up characters and places were not fitted into the world', async signal => {
+    this.enqueue(owner, 'consolidation', cancel, 'made-up characters and places were not fitted into the world', async signal => {
       if (this.deps.stores(owner.chat)?.story !== store.story) return
       const { authoring } = store.settings()
       const pending = store.story.consolidation.pending()
@@ -180,7 +192,7 @@ export class AfterTurnJobs {
   private strategize(owner: { chat: string; turn: number }, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined || store.settings().factions.perTurn === 0) return
-    this.enqueue(owner.chat, 'strategy', cancel, 'organisations were not asked what they do', async signal => {
+    this.enqueue(owner, 'strategy', cancel, 'organisations were not asked what they do', async signal => {
       if (this.deps.stores(owner.chat)?.story !== store.story || store.settings().factions.perTurn === 0) return
       const report = await this.deps.boundaries().strategist.strategize({ ...owner, store }, signal)
       if (report.acted.length > 0) this.deps.written(owner.chat)
@@ -191,7 +203,7 @@ export class AfterTurnJobs {
   private cast(owner: { chat: string; turn: number }, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined || store.claimAuthorBeats === undefined || !store.settings().authoring.enabled) return
-    this.enqueue(owner.chat, 'casting', cancel, 'the world author could not make what a trigger asked for', async signal => {
+    this.enqueue(owner, 'casting', cancel, 'the world author could not make what a trigger asked for', async signal => {
       if (this.deps.stores(owner.chat)?.story !== store.story || !store.settings().authoring.enabled) return
       const requests = store.claimAuthorBeats?.() ?? []
       for (const request of requests) {
@@ -267,7 +279,7 @@ export class AfterTurnJobs {
   private judge(owner: { chat: string; turn: number }, cancel: AbortSignal): void {
     const store = this.deps.stores(owner.chat)
     if (store === undefined || !store.settings().triggers.enabled || store.settings().triggers.judgedPerTurn === 0) return
-    this.enqueue(owner.chat, 'judge', cancel, 'the statements triggers wait on were not judged', async signal => {
+    this.enqueue(owner, 'judge', cancel, 'the statements triggers wait on were not judged', async signal => {
       if (this.deps.stores(owner.chat)?.story !== store.story) return
       const { triggers } = store.settings()
       if (!triggers.enabled || triggers.judgedPerTurn === 0) return

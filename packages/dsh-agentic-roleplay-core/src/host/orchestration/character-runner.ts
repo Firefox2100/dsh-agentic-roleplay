@@ -26,15 +26,16 @@ export function characterRunner(deps: { parent: Agent; boundaries: () => Boundar
   return async (request, signal) => {
     const brief = deps.boundaries().characterContext.brief(request)
     const settings = deps.store.settings()
+    let readLore = false
     const tools = settings.memory.lookup
-      ? createCharacterTools(() => ({ session: deps.store.story, turn: request.turn, policy: settings.memory, queryVector: deps.store.queryVector }), request.member.character.id).filter(tool => toolEnabled(settings.tools, 'characters', tool.name)).map(tool => notingEmpty(tool, deps.store, request.turn, request.member.character.name))
+      ? createCharacterTools(() => ({ session: deps.store.story, turn: request.turn, policy: settings.memory, queryVector: deps.store.queryVector }), request.member.character.id).filter(tool => toolEnabled(settings.tools, 'characters', tool.name)).map(tool => notingEmpty(tool, deps.store, request.turn, request.member.character.name, () => { readLore = true }))
       : []
     const background = (request.background?.length ?? 0) === 0 && request.backgroundChecked !== 'sure' && (request.knowledge?.lore.length ?? 0) > 0 && tools.some(tool => tool.name === 'recall_my_lore')
     const external = charactersGiven(deps.parent.ctx.tools, settings.tools, request.away === true, presetScopeOf(deps.parent))
     const folders = external.length === 0 ? undefined : await deps.store.folders?.().then(roots => foldersLine(roots, languageOf(settings.prompts.language)))
     const named = request.member.character.tier === 'background' && settings.models.background.trim() !== '' ? settings.models.background : settings.models.characters
     const said = request.away === true ? [] : [...new Set([...ownLines(deps.store, request.member.character), ...(deps.store.delivered?.(request.member.key) ?? [])])]
-    const result = await runChild({ parent: deps.parent, signal, sampling: childSampling(settings, 'characters', answerEstimate(settings.prompts.language, request.away === true), request.away === true ? 'background' : 'foreground'), ...childModel(settings, 'characters', named), trace: childTrace(deps.store, 'characters', request.member.character.name, recalledOf(request), named, request.away === true ? 'off stage' : undefined), reasoningEffort: deps.store.settings().reasoning.children, persona: brief.persona, prompt: folders === undefined ? brief.prompt : `${brief.prompt}\n\n${folders}`, tools, external, maxCalls: deps.store.settings().memory.lookupCalls + (external.length === 0 ? 0 : EXTERNAL_CALLS), result: request.away === true ? AWAY_ACTION_SCHEMA : CHARACTER_ACTION_SCHEMA, unenforced: ['thought'], beforeSubmit: submitGate(settings.prompts.language, background, said) })
+    const result = await runChild({ parent: deps.parent, signal, sampling: childSampling(settings, 'characters', answerEstimate(settings.prompts.language, request.away === true), request.away === true ? 'background' : 'foreground'), ...childModel(settings, 'characters', named), trace: childTrace(deps.store, 'characters', request.member.character.name, recalledOf(request), named, request.away === true ? 'off stage' : undefined), reasoningEffort: deps.store.settings().reasoning.children, persona: brief.persona, prompt: folders === undefined ? brief.prompt : `${brief.prompt}\n\n${folders}`, tools, external, maxCalls: deps.store.settings().memory.lookupCalls + (external.length === 0 ? 0 : EXTERNAL_CALLS), result: request.away === true ? AWAY_ACTION_SCHEMA : CHARACTER_ACTION_SCHEMA, unenforced: ['thought'], beforeSubmit: submitGate(settings.prompts.language, background, said, () => readLore) })
     return withoutRepeat(parseCharacterAction(result), said)
   }
 }
@@ -48,11 +49,12 @@ export function withoutRepeat<T extends object>(action: T, said: readonly string
 }
 
 /** A look-up that finds nothing is kept in the turn's trace: it is where the world lacks what a character reached for. */
-export function notingEmpty<T extends ToolDefinition>(tool: T, store: TurnStore, turn: number, character: string): T {
+export function notingEmpty<T extends ToolDefinition>(tool: T, store: TurnStore, turn: number, character: string, onLore?: () => void): T {
   return {
     ...tool,
     async execute(args: never, exec: never) {
       const found = await (tool.execute as (args: never, exec: never) => Promise<unknown>)(args, exec)
+      if (tool.name === 'recall_my_lore' && Array.isArray(found) && found.length > 0) onLore?.()
       const about = (args as { about?: unknown }).about
       if (Array.isArray(found) && found.length === 0 && typeof about === 'string' && about.trim() !== '') {
         try { store.recordTrace?.(turn, {}, current => ({ missing: [...(current.missing ?? []), { character, tool: tool.name, about: about.trim().slice(0, 120) }].slice(-MAX_TRACE_MISSING) })) } catch { /* the trace only describes the turn */ }
@@ -65,12 +67,12 @@ export function notingEmpty<T extends ToolDefinition>(tool: T, store: TurnStore,
 export const BACKGROUND_CHECK = 'before you answer: does this moment touch your own past, skills, training, secrets or what you know of a person or place? If it does, read that background first with recall_my_lore (about: the subject) and answer from it; if it does not, submit the same answer again unchanged'
 
 /** The model decides whether the moment touches its background; asking once at the point of answering is what makes it decide. */
-export function submitGate(language: string, background: boolean, said: readonly string[] = []): (value: unknown) => string | undefined {
+export function submitGate(language: string, background: boolean, said: readonly string[] = [], readLore?: () => boolean): (value: unknown) => string | undefined {
   let asked = !background
   let reminded = false
   const tr = translator(languageOf(language))
   return value => {
-    if (!asked) { asked = true; return BACKGROUND_CHECK }
+    if (!asked) { asked = true; if (!readLore?.()) return BACKGROUND_CHECK }
     const wrong = spokenIn(language, value)
     if (wrong !== undefined) return wrong
     // once: a character that insists on the same words is let be (found live: a greeting word for word three turns after it was first said)

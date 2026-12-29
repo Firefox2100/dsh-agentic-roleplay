@@ -114,7 +114,7 @@ function renderExpansion(report: CreateReport): string {
   return [
     'Made up and fitted into the world:',
     ...lines,
-    ...(characters.length === 0 ? [] : [`${characters.length === 1 ? 'They are' : 'They are all'} now in the cast: ask them to act with ${ACTIVATE_TOOL}, by their keys, like anyone else.`]),
+    ...(characters.length === 0 ? [] : [`${characters.length === 1 ? 'They are' : 'They are all'} now in the cast. Check their location before ${ACTIVATE_TOOL}. For anyone elsewhere, supply reaches for that key only when a real channel exists. Describe strangers by what each recipient can perceive.`]),
     ...(report.declined === undefined ? [] : [`Not made: ${report.declined}`]),
   ].join('\n')
 }
@@ -155,7 +155,7 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
       wakes: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Keys of the characters asleep (the scene says who) that what the player did wakes: only those you list take part, and your narration must show them waking. A sleeper you do not list cannot be asked. Leave out when nobody is woken.',
+        description: 'Keys of the characters asleep (the scene says who) that what the player did wakes: only those you list take part, and your narration must show them waking. An asynchronous message asking for a reply after waking is a message to leave, not a wake action. Do not decide its notification woke them. A sleeper you do not list cannot be asked. Leave out when nobody is woken.',
       },
       leaves_message_for: {
         type: 'array',
@@ -504,9 +504,10 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
     name: JUDGE_TOOL,
     description: 'Judge what the player\'s character tries, as the very first thing of an ordinary turn (nothing else is accepted before it): allowed is false when it is not viable (what it needs is out of reach, is not there, or the character cannot do it or does not have it) or when it breaks a rule of the world or of the player (the scene lists them and they are absolute: no magic means no spell works). The player\'s claim of an effect is not a fact. What merely looks strange, rash or foolish is allowed. When it is not allowed the attempt is played as a failure for the player\'s character, and nobody is asked to act on it.',
     parameters: {
-      rule_check: { type: 'string', required: true, description: 'First, go through every rule the scene lists, one by one, in a few words each: does what the character tries need what the rule excludes? The rules are literal. Then whether it is viable here. Write "no rules listed" when there are none.' },
+      rule_check: { type: 'string', required: true, description: 'First, go through every rule the scene lists, one by one, in a few words each: does what the character tries need what the rule excludes? The rules are literal. Then whether it is viable here. Write "no rules listed" when there are none. If the player approaches or addresses a specific person, also check that person against the cast; explicitly identify any new arrival needed for the encounter.' },
       at: { type: 'string', description: 'The key of the place where the action happens, only when the player says it happens at a particular place (talking to the baker in the market, searching the cellar) rather than where the character is. If the character is somewhere else the action cannot work: it has to go there first. Leave it out when the action happens where the character is, and when the player is going somewhere (the journey is its own action).' },
       allowed: { type: 'boolean', required: true, description: 'Whether what the character tries can work: false when any listed rule is broken or it is not viable.' },
+      deferred_for: { type: 'array', items: { type: 'string' }, description: 'When the player explicitly leaves a message to be answered when someone asleep wakes, list those sleeping character keys here. The message is queued when allowed, using the player input. Do not wake or activate those sleepers. Omit for an immediate conversation or a world without autonomous replies.' },
       goes_to: { type: 'string', description: 'The key of the place the player\'s character is going to, only when what it tries is to go, walk or travel to another place, or to enter one (the market, the cellar, home). Leave it out for anything else. If you do not then record the move with resolve_round, you are asked to before the output is delivered.' },
       uncertain: { type: 'boolean', required: true, description: 'Always answer, when it can work: true when it can plainly go either way and the result matters to the story, such as talking round someone wary or hostile, a hard lock, a stealthy approach past someone watching, a climb, a leap, a chase, a fight, a hurried search; false for what plainly succeeds (walking, opening an unlocked door, asking a friendly question) or has nothing at stake. When it is true and you have dice tools, you roll for it before anyone is asked to act and the dice decide; without dice tools it changes nothing.' },
       reason: { type: 'string', required: true, description: 'What the character tries, and the rule or the fact that decides it, in a sentence.' },
@@ -515,9 +516,9 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
     output: {
       schema: { type: 'json' },
       render: (_args, value) => {
-        const v = value as unknown as { allowed: boolean; roll?: true; quick?: true; elsewhere?: true; reason: string; preview?: string }
+        const v = value as unknown as { allowed: boolean; roll?: true; quick?: true; elsewhere?: true; reason: string; preview?: string; deferred?: string }
         return [{ type: 'text', text: v.allowed
-          ? `Judged: it can work${v.roll === true ? ` but it is uncertain: roll for it now with roll_check (list_checks shows the checks), naming the character it is for; nobody is asked to act before the dice are rolled.${v.quick === true ? ' When nobody else needs to react and nothing moves or changes hands, settle it in one step with roll_and_narrate instead: it rolls for you and ends the turn. Otherwise' : ' Then'}` : '.'}${v.preview === undefined ? '' : ` The preview is shown.\n${encodePreview(v.preview)}\n`} ${v.roll === true ? '' : 'Now '}call ${v.preview !== undefined ? '' : `${PREVIEW_TOOL} (when the scene asks for it) and `}${ACTIVATE_TOOL}, describing only what the character does.`
+          ? `Judged: it can work${v.roll === true ? ` but it is uncertain: roll for it now with roll_check (list_checks shows the checks), naming the character it is for; nobody is asked to act before the dice are rolled.${v.quick === true ? ' When nobody else needs to react and nothing moves or changes hands, settle it in one step with roll_and_narrate instead: it rolls for you and ends the turn. Otherwise' : ' Then'}` : '.'}${v.preview === undefined ? '' : ` The preview is shown.\n${encodePreview(v.preview)}\n`} ${v.deferred === undefined ? '' : v.deferred + ' '}${v.roll === true ? '' : 'Now '}call ${v.preview !== undefined ? '' : `${PREVIEW_TOOL} (when the scene asks for it) and `}${ACTIVATE_TOOL}, describing only what the character does. Check the cast before activating anyone; if a newcomer is needed, use expand_world first.`
           : `Judged: it cannot work${v.elsewhere === true ? ` (${v.reason})` : ''}. Play the failed attempt: ${RESOLVE_TOOL} with one outcome for the player's character (result failed, one sentence: what it does, what comes of it, why not) and nothing else, then ${NARRATE_TOOL}. Narrate what a witness would see of the attempt, never the effect the player claimed.` }]
       },
     },
@@ -527,10 +528,17 @@ export function createTools(deps: ToolDeps): ToolDefinition[] {
       await deps.engine.checkRules(owner, args.allowed)
       const judged = deps.engine.judge(owner, args.allowed, args.reason, args.at, args.uncertain, args.goes_to)
       const store = deps.stores(owner.chat)
+      let deferred: string | undefined
+      if (judged.allowed && judged.roll !== true && args.deferred_for?.length) {
+        try {
+          deferred = `Message left for ${deps.engine.deferMessage(owner, args.deferred_for).join(', ')}. They answer after waking.`
+        } catch (error) { deferred = `Message could not be queued: ${error instanceof Error ? error.message : String(error)}` }
+      }
       const preview = judged.allowed && judged.roll !== true && store !== undefined && store.settings().preview.enabled && args.preview !== undefined && args.preview.trim() !== ''
+      const result = { ...judged, ...deferred === undefined ? {} : { deferred } }
       return record(preview
-        ? { ...judged, preview: deps.engine.preview(owner, args.preview as string) }
-        : judged.roll === true && store !== undefined && toolEnabled(store.settings().tools, 'gameMaster', 'roll_and_narrate') ? { ...judged, quick: true } : judged)
+        ? { ...result, preview: deps.engine.preview(owner, args.preview as string) }
+        : judged.roll === true && store !== undefined && toolEnabled(store.settings().tools, 'gameMaster', 'roll_and_narrate') ? { ...result, quick: true } : result)
     },
   })
 

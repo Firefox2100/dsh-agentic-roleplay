@@ -116,6 +116,8 @@ export interface TurnTrace {
     classifierLlmMs: number
     valueLlmMs: number
   }
+  /** Background jobs attributed to the turn that enqueued them. Times are wall-clock milliseconds. */
+  backgroundWork?: { kind: string; queuedAt: number; startedAt?: number; endedAt: number; outcome: 'completed' | 'cancelled' | 'superseded' | 'failed' }[]
   /** First pre-step hook timings. Recall wait counts only time remaining when the vector is needed. */
   preparation?: {
     downstreamMs: number

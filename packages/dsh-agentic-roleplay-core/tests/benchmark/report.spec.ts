@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bootstrapMean, byKind, describeKinds, flaky, passAtK, reliability, repeatRows } from './report.ts'
+import { bootstrapMean, byKind, deliverySummary, describeKinds, flaky, passAtK, reliability, repeatRows } from './report.ts'
 import type { RowRun } from './rows-run.ts'
 
 const run = (row: string, language: string, verdicts: [string, string, boolean | undefined][], planted = false): RowRun => ({
@@ -8,6 +8,13 @@ const run = (row: string, language: string, verdicts: [string, string, boolean |
   ...planted ? { planted: { what: 'p', outcome: 'caught' as const } } : {},
 })
 const themes: Record<string, string> = { a: 'mystery', b: 'daily', p: 'mystery' }
+
+it('measures submission latency without mixing in scripted waits or missing samples', () => {
+  const row = run('a', 'en', [])
+  row.turns.push({ say: '(wait 20 minutes)', seconds: 1200, segments: [] })
+  expect(deliverySummary([row])).toEqual({ count: 0, p50Ms: null, p95Ms: null })
+  expect(deliverySummary([row, { ...row, detectionMs: [300, 100, 200] }])).toEqual({ count: 3, p50Ms: 200, p95Ms: 300 })
+})
 
 describe('what repeated runs add up to', () => {
   const runs = [
@@ -35,6 +42,13 @@ describe('what repeated runs add up to', () => {
     expect(lines[0]).toContain('100%')
     expect(lines[3]).toContain('n/a')
   })
+})
+
+it('measures submission latency without mixing in scripted waits or missing samples', () => {
+  const row = run('a', 'en', [])
+  row.turns.push({ say: '(wait 20 minutes)', seconds: 1200, segments: [] })
+  expect(deliverySummary([row])).toEqual({ count: 0, p50Ms: null, p95Ms: null })
+  expect(deliverySummary([row, { ...row, detectionMs: [300, 100, 200] }])).toEqual({ count: 3, p50Ms: 200, p95Ms: 300 })
 })
 
 describe('what repeated runs add up to besides a mean', () => {
