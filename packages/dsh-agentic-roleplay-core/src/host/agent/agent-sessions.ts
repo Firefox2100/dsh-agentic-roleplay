@@ -29,7 +29,7 @@ export interface SessionControllerLike {
 /** The slice of DSH's workspace registry used to group and hide chats. */
 export interface WorkspaceLike {
   id: string
-  path: string
+  defaultEnvironmentId: string
   sessionIds: readonly string[]
   /** Makes a stored chat part of the project; its stored working folder must be the project's. */
   attachSession(sessionId: string): Promise<void>
@@ -37,6 +37,8 @@ export interface WorkspaceLike {
 
 export interface WorkspaceRegistryLike {
   create(path: string, title?: string): Promise<WorkspaceLike>
+  /** Where a workspace's default environment keeps its files. */
+  environments: { mainDirectory(environmentId: string): string }
   archiveSession(sessionId: string, options?: { stopActivity?: boolean }): Promise<void>
   unarchiveSession(sessionId: string): Promise<void>
 }
@@ -90,6 +92,11 @@ export async function ensureAgentChat(
   }
   if (!existed || request.renameExisting === true) await services.controller.rename({ sessionId: request.sessionId, title: request.title })
   return request.sessionId
+}
+
+/** The folder a project works in: the main directory of its default environment, which a stored chat's header names as its working folder. */
+export function projectDirectory(registry: WorkspaceRegistryLike, project: WorkspaceLike): string {
+  return registry.environments.mainDirectory(project.defaultEnvironmentId)
 }
 
 /** Looks the services up on first use: profiles without the web app do not have them. */
@@ -188,9 +195,9 @@ export class AgentSessions {
       if (persistence === undefined) throw new AgentUnavailableError('this DSH profile cannot store a chat with an opening message')
       // A live agent that outlived its log (the chat was removed under it) still holds the log's name.
       await services.unload?.(wanted)
-      await storeOpening(persistence, { id: wanted, cwd: project.path, agentPreset: AGENT_PRESET }, opening, services.sessionData, events)
+      await storeOpening(persistence, { id: wanted, cwd: projectDirectory(services.registry, project), agentPreset: AGENT_PRESET }, opening, services.sessionData, events)
     }
-    return await ensureAgentChat(services, { projectPath: project.path, projectTitle: PROJECT_TITLE, sessionId: wanted, agentPreset: AGENT_PRESET, title }, project)
+    return await ensureAgentChat(services, { projectPath: projectDirectory(services.registry, project), projectTitle: PROJECT_TITLE, sessionId: wanted, agentPreset: AGENT_PRESET, title }, project)
   }
 
   /**
@@ -223,7 +230,7 @@ export class AgentSessions {
     const chat = chatSessionId(sessionId)
     await unload?.(chat)
     await purge(chat)
-    await storeInitialEvents(persistence, { id: chat, cwd: project.path, agentPreset: AGENT_PRESET }, events)
+    await storeInitialEvents(persistence, { id: chat, cwd: projectDirectory(registry, project), agentPreset: AGENT_PRESET }, events)
     await controller.rename({ sessionId: chat, title })
   }
 

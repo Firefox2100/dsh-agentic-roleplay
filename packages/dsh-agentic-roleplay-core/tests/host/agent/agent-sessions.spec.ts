@@ -28,7 +28,8 @@ function fakes(known: string[] = [], stored: string[] = []) {
       },
     },
     registry: {
-      create: (path, title) => { calls.push(['project', path, title]); return Promise.resolve({ id: 'project-1', path: join(path, 'canonical'), sessionIds: known, attachSession: (id) => { calls.push(['attach', id]); return Promise.resolve() } }) },
+      create: (path, title) => { calls.push(['project', path, title]); return Promise.resolve({ id: 'project-1', defaultEnvironmentId: join(path, 'canonical'), sessionIds: known, attachSession: (id) => { calls.push(['attach', id]); return Promise.resolve() } }) },
+      environments: { mainDirectory: (id: string) => id },
       archiveSession: (id, options) => { calls.push(['archive', id, options]); return Promise.resolve() },
       unarchiveSession: (id) => { calls.push(['unarchive', id]); return Promise.resolve() },
     },

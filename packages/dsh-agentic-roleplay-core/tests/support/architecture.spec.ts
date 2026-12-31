@@ -13,8 +13,8 @@ const outsideNode = (edge: (typeof edges)[number]): boolean => edge.specifier.st
 /** The shell's modules the browser half may load at run time; types from other client packages are erased by the build and stay allowed. */
 const RUNTIME_SHELL = new Set(['@deepseek-ai/cordis', '@deepseek-ai/dsh-client-ui-slots', 'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'])
 /** Packages the browser half carries in its own bundle: the model, and the AI providers package whose route names and option types it shares. */
-/** The one deeper entry used: the registry of tools that DSH offers to agents one by one is only exported there. */
-const DOCUMENTED_SEAMS = new Set(['@deepseek-ai/dsh-tools/pipeline'])
+/** The deeper entries used: the registry of tools that DSH offers to agents one by one is only exported from the first; the second is where a message source is declared by merging. */
+const DOCUMENTED_SEAMS = new Set(['@deepseek-ai/dsh-tools/pipeline', '@deepseek-ai/dsh-llm/types'])
 const BUNDLED = new Set(['dsh-roleplay-model', '@dsh-ai-providers/core'])
 
 describe('how the bundle is layered', () => {

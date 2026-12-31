@@ -17,7 +17,7 @@
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.3.0-rc.1 <0.3.1"
+    "dsh": ">=0.4.0-rc.2 <0.4.1"
   },
   "repository": {"type": "git", "url": "git+https://github.com/Firefox2100/dsh-agentic-roleplay.git", "directory": "packages/dsh-roleplay-state"},
   "homepage": "https://firefox2100.github.io/dsh-agentic-roleplay/docs/developers/state",
@@ -47,7 +47,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.3.0-rc.1 <0.3.1",
+    "@deepseek-ai/dsh": ">=0.4.0-rc.2 <0.4.1",
     "@deepseek-ai/schemastery": "^3.18.5"
   },
   "dependencies": {
@@ -55,15 +55,15 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-agent": ">=0.3.0-rc.1 <0.3.1",
-    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.1 <0.3.1",
-    "@deepseek-ai/dsh-session": ">=0.3.0-rc.1 <0.3.1",
-    "@deepseek-ai/dsh-session-data-persisted": ">=0.3.0-rc.1 <0.3.1",
-    "@deepseek-ai/dsh-session-projection": ">=0.3.0-rc.1 <0.3.1",
-    "@deepseek-ai/dsh-session-store": ">=0.3.0-rc.1 <0.3.1",
-    "@deepseek-ai/dsh-system-prompt": ">=0.3.0-rc.1 <0.3.1",
-    "@deepseek-ai/dsh-tool-registry-native": ">=0.3.0-rc.1 <0.3.1",
-    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1 <0.3.1",
+    "@deepseek-ai/dsh-agent": ">=0.4.0-rc.2 <0.4.1",
+    "@deepseek-ai/dsh-llm": ">=0.4.0-rc.2 <0.4.1",
+    "@deepseek-ai/dsh-session": ">=0.4.0-rc.2 <0.4.1",
+    "@deepseek-ai/dsh-session-data-persisted": ">=0.4.0-rc.2 <0.4.1",
+    "@deepseek-ai/dsh-session-projection": ">=0.4.0-rc.2 <0.4.1",
+    "@deepseek-ai/dsh-session-store": ">=0.4.0-rc.2 <0.4.1",
+    "@deepseek-ai/dsh-system-prompt": ">=0.4.0-rc.2 <0.4.1",
+    "@deepseek-ai/dsh-tool-registry-native": ">=0.4.0-rc.2 <0.4.1",
+    "@deepseek-ai/dsh-tools": ">=0.4.0-rc.2 <0.4.1",
     "@deepseek-ai/schemastery": "^3.18.5",
     "@types/node": "^22.20.0",
     "dsh-roleplay-model": "workspace:*",

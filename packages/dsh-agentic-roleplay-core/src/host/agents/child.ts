@@ -219,7 +219,15 @@ export function enforcedSchema(task: Pick<ChildTask, 'result' | 'unenforced'>): 
 }
 
 /** A model that is cut off in the middle of its tool call leaves an unfinished argument no one can read; asking again usually gives a whole one. */
-export const isUnfinishedCall = (error: unknown): boolean => error instanceof Error && /parse tool call arguments|unfinished tool call/i.test(error.message)
+export const isUnfinishedCall = (error: unknown): boolean => {
+  if (!(error instanceof Error)) return false
+  const code = (error as { code?: unknown }).code
+  return isUnfinishedFailure({ message: error.message, ...typeof code === 'string' ? { code } : {} })
+}
+
+/** The same for a failure DSH reports: the provider's `INVALID_TOOL_ARGUMENTS` code, or the backend's own wording. */
+export const isUnfinishedFailure = (failure: { message: string; code?: string }): boolean =>
+  failure.code === 'INVALID_TOOL_ARGUMENTS' || /parse tool call arguments|unfinished tool call|^Tool call ".*":/i.test(failure.message)
 
 /** The task as a child that must call `submit_result`, in the words the task gave for that way of answering when it has its own. */
 function withoutStructured(task: ChildTask): ChildTask {

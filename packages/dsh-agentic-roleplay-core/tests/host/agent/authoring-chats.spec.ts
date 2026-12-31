@@ -18,7 +18,8 @@ function fakes(known: string[] = [], stored: string[] = known) {
       create: (header: { id: string; cwd: string; agentPreset: string }) => { calls.push(['store', header.id, header.cwd, header.agentPreset]); return Promise.resolve({ append: () => Promise.resolve(), flush: () => Promise.resolve(), close: () => Promise.resolve() } as never) },
     } as never,
     registry: {
-      create: (path: string, title: string) => { calls.push(['project', path, title]); return Promise.resolve({ id: 'p', path: join(path, 'canonical'), sessionIds: known, attachSession: (id: string) => { calls.push(['attach', id]); return Promise.resolve() } } as never) },
+      create: (path: string, title: string) => { calls.push(['project', path, title]); return Promise.resolve({ id: 'p', defaultEnvironmentId: join(path, 'canonical'), sessionIds: known, attachSession: (id: string) => { calls.push(['attach', id]); return Promise.resolve() } } as never) },
+      environments: { mainDirectory: (id: string) => id },
       archiveSession: () => Promise.resolve(),
       unarchiveSession: () => Promise.resolve(),
     } as never,

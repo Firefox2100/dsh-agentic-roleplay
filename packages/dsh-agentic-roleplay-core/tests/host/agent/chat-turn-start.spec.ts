@@ -27,7 +27,8 @@ describe('the turn a chat starts at', () => {
   const play = async (id: string, build: (session: Session) => void) => {
     const session = detachedSession('seed'); build(session)
     const adapter = new ScriptedAdapter(() => [...reply]); ctx.llm.registerAdapter(['mock'], adapter)
-    const { agent } = await ctx.agents.create({ sessionId: SessionId(id), seed: session.snapshotEvents(), agentOptions: { provider: 'mock', model: 'mock' } })
+    const data = await ctx.sessionData.create(SessionId(id), {}, { seed: session.snapshotEvents() })
+    const { agent } = await ctx.agents.createFromData(data, { agentOptions: { provider: 'mock', model: 'mock' } })
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Go.' }], source: { kind: 'user' } }))
     await agent.whenIdle()
     return agent.session.snapshotEvents().filter(e => e.type === 'turn/start').map(e => (e.data as { turn: number }).turn)

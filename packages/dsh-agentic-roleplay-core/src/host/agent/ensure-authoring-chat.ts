@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import { AgentUnavailableError } from '../sessions/errors.ts'
 import type { PromptLibrary } from '../prompts/library.ts'
 import type { AuthoringLanguages } from '../worlds/authoring-language.ts'
-import { ensureAgentChat, isStored, type AgentServices } from './agent-sessions.ts'
+import { ensureAgentChat, isStored, projectDirectory, type AgentServices } from './agent-sessions.ts'
 import { storeAuthoringOpening } from './opening.ts'
 
 /** What tells one kind of authoring chat (a world's, a preset's, a lorebook's) from another: where its project lives, its preset, and how it is named. */
@@ -48,7 +48,7 @@ export async function ensureAuthoringChat(services: AgentServices, roleplayRoot:
     // A live agent that outlived its log (the chat was deleted under it) still holds the chat's fixed name.
     await services.unload?.(subject.chatId)
     if (services.persistence === undefined) throw new AgentUnavailableError('this DSH profile cannot store the opening of an authoring chat')
-    await storeAuthoringOpening(services.persistence, { id: subject.chatId, cwd: project.path, agentPreset: kind.agentPreset }, prompts.text(kind.welcome, language, subject.welcome), kind.openingSource, services.sessionData)
+    await storeAuthoringOpening(services.persistence, { id: subject.chatId, cwd: projectDirectory(services.registry, project), agentPreset: kind.agentPreset }, prompts.text(kind.welcome, language, subject.welcome), kind.openingSource, services.sessionData)
   }
   if (deleted) {
     try { await services.registry.unarchiveSession(subject.chatId) } catch (error) { if (!(error instanceof Error && error.name === 'WorkspaceUnknownSessionError')) throw error }

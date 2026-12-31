@@ -203,7 +203,7 @@ carries them. `reasoning.children` (chat setting) sets the thinking level of the
 
 ## When the game master's call cannot be read
 
-A model that is cut off or runs on inside a tool call leaves an argument the backend cannot parse, and DSH would end the turn with no output. The orchestration listens to `agent/request-error` and runs the step again (`MasterRecovery`), up to three times a turn. The first run is the same request, since a model does not answer the same way twice; the second and later leave the game master a smaller output (half, then a quarter of `sampling.masterMaxTokens`, never below 2048 or the setting itself when that is lower), so a call that runs on is cut sooner. Only when the failure goes on does the turn end as an error. Other failures (a refused connection, an unavailable model) are left to the provider's own retry policy. The count starts again with the next turn.
+A model that is cut off or runs on inside a tool call leaves an argument the backend cannot parse, and DSH would end the turn with no output. The orchestration listens to `agent/request-finish` for a failed attempt and runs the step again (`MasterRecovery`), up to three times a turn. The first run is the same request, since a model does not answer the same way twice; the second and later leave the game master a smaller output (half, then a quarter of `sampling.masterMaxTokens`, never below 2048 or the setting itself when that is lower), so a call that runs on is cut sooner. Only when the failure goes on does the turn end as an error. Other failures (a refused connection, an unavailable model) are left to the provider's own retry policy. The count starts again with the next turn.
 
 ## Triggers in the loop
 

@@ -67,7 +67,7 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 - **专属工具。** spawn 出来的子智能体会继承所有全局工具（故事读取工具、DSH 的 working directory），所以 `setup` 先调用 `agent.ctx.tools.restrict({ allow })`（`allow` 只含任务放行的外部工具），再把子智能体的工具注册到 `agent.ctx` 上，`restrict` 不会影响这些。`submit_result` 工具、调用预算、重复调用保护和提醒也是同样注册的。
 - **原生工具根（RC5）。** RC5 还允许其他插件直接向智能体贡献内容。辅助智能体通过 `@deepseek-ai/dsh-tool-registry-native` 安装一个限定范围的 native root，其中只包含该智能体已经能看到的任务工具名。这会过滤之后加入的本地工具，同时保留 DSH 正常的工具执行与审批流程。游戏主持人使用一个限定范围的 NativeToolRegistry 包装器，并跟随故事工具设置的实时变化。多个 hook 作用域共享该智能体的 root，并在释放时归还自己的所有权。
 - **代价。** 每次运行都会在旁白主持人的日志里增加一条 `subagent/catalog` 事件（几百字节，回合结束后也可能出现，所以已结束回合的最后一个事件不一定是 `turn/end`）。DSH 同一父智能体最多同时容纳 `maxActiveSubagents` 个子智能体（默认 8），多的会被拒绝，因此 bundle 补丁把它提高到 32，以容纳一轮角色加上记录员、作者和建议。
-- **经过测试的版本、使用范围的依赖。** 软件包声明 DSH `>=0.3.0-rc.1 <0.3.1`（`engines.dsh` 与 peer 依赖），而 `devDependencies` 与 workspace override 里的 DSH 子包使用同一范围，而不是某一个准确版本，这样升级 DSH 时它们会跟着走，而不是被落在后面。`scripts/dsh-compat.mjs` 是这些值唯一来源，同时记录已验证过的版本（`DSH_RELEASES`）：只要安装的版本不在这个清单里，`tests/support/dsh-contract.spec.ts` 就会失败。目前验证过的版本是 0.3.0-rc.1 到 0.3.0-rc.5；因为它们属于同一个补丁版本组，加入 rc.3 到 rc.5 没有改变依赖范围。因此支持后续补丁版本意味着：检查该版本的变更、移植所有受影响的集成、在该版本上完成测试，然后才把它加入 `DSH_RELEASES` 并扩大范围。
+- **经过测试的版本、使用范围的依赖。** 软件包声明 DSH `>=0.4.0-rc.2 <0.4.1`（`engines.dsh` 与 peer 依赖），而 `devDependencies` 与 workspace override 里的 DSH 子包使用同一范围，而不是某一个准确版本，这样升级 DSH 时它们会跟着走，而不是被落在后面。`scripts/dsh-compat.mjs` 是这些值唯一来源，同时记录已验证过的版本（`DSH_RELEASES`）：只要安装的版本不在这个清单里，`tests/support/dsh-contract.spec.ts` 就会失败。目前验证过的版本是 0.4.0-rc.2。因此支持后续补丁版本意味着：检查该版本的变更、移植所有受影响的集成、在该版本上完成测试，然后才把它加入 `DSH_RELEASES` 并扩大范围。
 - **工具执行器。** 从 0.2.2 起 `dsh-tools` 自己不执行任何调用：部署需要挂载一个执行器（`dsh-base` 挂载原生执行器），挂载工具服务的测试要在旁边挂载 `@deepseek-ai/dsh-tool-registry-native`。`ctx.tools.execute` 接受一批调用。
 - **模型选择。** DSH 会在 `agent/request` 之前确定提供方、模型和推理强度。因此，创作预设会在智能体创建时验证所配置的推理强度，并通过 `agent.model.select()` 记录下来，不再改写已弃用的请求 hook。
 - **DSH 变化时**，重新阅读 `docs/subsystems/subagent.md`，让 `runChild` 与之保持一致；`tests/host/orchestration/loop.spec.ts` 中的真实循环测试通过一个替身 `agentPresets` 服务挂载该辅助插件。
@@ -78,7 +78,7 @@ DSH 尚未进入稳定版。其规则允许公开 API 在不同版本之间变�
 - 公开事件 `session/event` 指示回合结束，从而确定它在日志中的位置。
 - 客户端通过 `ctx.sessions.fork({ sessionId, atSeq, increaseTitle })` 创建分支，与 DSH 自带分支按钮相同。自 0.2.2 起，分支的 header 不再带有 `parentSession`，因此“从此处分支”控件会在分支创建后告诉主机它来自哪个对话、切点在哪里（`POST /sessions/branch`），主机据此为这个运行中的分支智能体创建角色扮演会话（切点为分支 `inheritedEventCount` 减一）。仍带有 `parentSession` 的分支则由公开的 `agent/created` 事件（串行等待）接手。失败则拒绝分支：分支已经创建之后才失败时，那份拷贝会被删除（`host/sessions/branch-session.ts`），因为没有故事的对话永远打不开；智能体不可用则保留拷贝，以便重试。
 - 归档与恢复使用 DSH 的 `workspaceRegistry.archiveSession`（带 `stopActivity`）和 `unarchiveSession`。
-- **永久删除存档**会停止并卸载运行中的 DSH 智能体。它用 `Workspace.detachSession` 摘掉它们的工作区条目，并发出 `api-session/removed`。DSH 没有提供持久的会话删除 API。插件使用 `sessionPersistence.list()` 返回的 JSONL 工件位置，并通过 `origin` 与 `parentSession` 找到该会话拥有的子智能体。删除前会校验每个会话文件夹，并从后代到祖先依次处理，这样失败的清理可以重试。不报告 JSONL 位置的持久化后端会被拒绝，存档文件夹保留。对于 `stat` 还查不到工件的临时辅助智能体，`sessionStorePath` 仍是回退。缓存提供删除能力时，采用已有的 projection-cache hook。
+- **永久删除存档**会先停止该故事的编排，停止并卸载运行中的智能体，再调用 `workspaceRegistry.deleteSession`。DSH 负责停止进行中的回合、获取写锁、连同子智能体一起删除聊天并清理注册表条目；插件随后发出 `api-session/removed`，并在投影缓存支持时让它忘记该会话。只有当持久化后端报告无法删除，或 DSH 不认识该聊天时，插件才退回自己的清理：用 `Workspace.detachSession` 摘掉工作区条目，使用 `sessionPersistence.list()` 返回的 JSONL 文件位置，通过 `origin` 和 `parentSession` 找出所属子智能体，逐个校验会话文件夹，并按从后代到祖先的顺序删除，以便清理失败后可以重试。对于尚不能用 `stat` 查到文件位置的临时辅助会话，仍以 `sessionStorePath` 作为后备。
 
 ## 提示词、语言和代表用户发送的消息
 

@@ -4,7 +4,7 @@ import type { CompactionResult, CompactionTrigger } from '@deepseek-ai/dsh-compa
 import BasicCompactionEngine from '@deepseek-ai/dsh-compaction-basic'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Context } from '@deepseek-ai/cordis'
-import type { ContentBlock, Message } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, RequestMessage } from '@deepseek-ai/dsh-llm/types'
 import type {} from '@deepseek-ai/dsh-token-meter'
 import type {} from '@deepseek-ai/dsh-subagent'
 import { sessionFolder } from '@dsh-agentic-roleplay/state'
@@ -32,12 +32,12 @@ const textOf = (content: readonly ContentBlock[]): string => content.flatMap(blo
  * What the player did and what the conversation told, read from the messages that are
  * being folded: the player's own messages, and the delivered outputs of the turns.
  */
-export function readFolded(messages: readonly Message[]): { playerInputs: string; transcript: string } {
+export function readFolded(messages: readonly RequestMessage[]): { playerInputs: string; transcript: string } {
   const player: string[] = []
   const told: string[] = []
   for (const message of messages) {
     const text = textOf(message.content)
-    if (message.role === 'user' && message.source.kind === 'user') {
+    if (message.role === 'user' && message.source?.kind === 'user') {
       player.push(`- ${text.trim()}`)
       told.push(`Player: ${text.trim()}`)
     } else if (message.role === 'tool') {
@@ -64,7 +64,8 @@ export class RoleplayCompaction extends BasicCompactionEngine {
   private readonly idleFolds = new Set<SessionId>()
 
   constructor(ctx: Context, config: ConstructorParameters<typeof BasicCompactionEngine>[1] = {}) {
-    super(ctx, config)
+    // the fold is the chronicle written from the story's records: DSH's quote of the span's latest messages would repeat it
+    super(ctx, { ...config, quoteTokens: 0 })
     // A turn ends with the conversation at its largest, and the agent goes idle. When the chat's
     // limit is already reached, fold now instead of when the next player message starts its first
     // step: the chronicler then works while the player is reading, not while they wait.
@@ -144,7 +145,7 @@ export class RoleplayCompaction extends BasicCompactionEngine {
     return Math.max(MIN_LIMIT, context.workingTokens > 0 ? Math.min(share, context.workingTokens) : share)
   }
 
-  protected override async summarize(input: { readonly messages: readonly Message[] }, agent: Agent, signal?: AbortSignal): Promise<{ summary: ContentBlock[]; provider: string; model: string }> {
+  protected override async summarize(input: { readonly messages: readonly RequestMessage[] }, agent: Agent, signal?: AbortSignal): Promise<{ summary: ContentBlock[]; provider: string; model: string }> {
     const fold = this.folds.get(agent.session.id)
     if (fold === undefined) return super.summarize(input as never, agent, signal)
     const story = this.ctx.roleplayState.openSession(this.sessionsDir(), fold.id)

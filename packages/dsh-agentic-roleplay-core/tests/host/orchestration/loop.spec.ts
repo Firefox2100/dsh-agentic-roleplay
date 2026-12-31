@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createUserMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { buildForkSeed, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { HELPER_PRESET, runChild } from '../../../src/host/agents/child.ts'
 import * as helperPlugin from '../../../src/helper.ts'
@@ -493,15 +493,16 @@ let withCompaction = false
 async function chat(chatId: string, adapter: ScriptedAdapter, seed?: readonly SessionEvent[]) {
   if (!registered) ctx.llm.registerAdapter(['mock'], adapter)
   registered = true
-  const handle = await ctx.agents.create({
-    sessionId: SessionId(chatId),
-    ...seed === undefined ? {} : { seed },
+  const start = {
     agentOptions: { provider: 'mock', model: 'mock' },
-    async setup(agentCtx) {
+    async setup(agentCtx: Context) {
       await agentCtx.plugin(orchestrationPlugin)
       if (withCompaction) await agentCtx.plugin(compactionPlugin)
     },
-  })
+  }
+  const handle = seed === undefined
+    ? await ctx.agents.create({ sessionId: SessionId(chatId), ...start })
+    : await ctx.agents.createFromData(await ctx.sessionData.create(SessionId(chatId), {}, { seed }), start)
   const agent = handle.agent
   // The records are written behind the story: what looks at them waits for that.
   return new Proxy(agent, {
@@ -1432,14 +1433,10 @@ describe('a turn with the real agent loop', () => {
       })
 
       describe('a branch made by DSH\'s own fork', () => {
-        const branchOf = async (chatId: string, agent: { session: { snapshotEvents(): readonly never[] } }, cut: number) => {
+        const branchOf = async (chatId: string, agent: Agent, cut: number) => {
           const child = `session-${randomUUID()}`
-          const events = agent.session.snapshotEvents()
-          await ctx.agents.create({
-            sessionId: SessionId(child),
-            seed: buildForkSeed(events, SessionSeq(cut)),
-            inheritedEventCount: SessionLogOffset(cut + 1),
-            meta: { parentSession: SessionId(chatId), isSeeded: true },
+          const data = await agent.session.readonlyView().fork(SessionId(child), { at: SessionSeq(cut), meta: { parentSession: SessionId(chatId) } })
+          await ctx.agents.createFromData(data, {
             agentOptions: { provider: 'mock', model: 'mock' },
             async setup(agentCtx) { await agentCtx.plugin(orchestrationPlugin) },
           })

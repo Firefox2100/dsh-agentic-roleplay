@@ -34,9 +34,26 @@ export function purgeDepsOf(ctx: Context, storePath: string): PurgeDeps {
   }
 }
 
+/** What DSH's registry and store give for deleting a session natively; none when the store cannot delete. */
+interface NativeDelete {
+  deleteSession(id: ReturnType<typeof SessionId>): Promise<readonly string[]>
+}
+
+function nativeDeleteOf(ctx: Context): NativeDelete | undefined {
+  const registry = ctx.get('workspaceRegistry') as unknown as Partial<NativeDelete> | undefined
+  const persistence = ctx.get('sessionPersistence') as unknown as { capabilities?(): { delete?: boolean } } | undefined
+  if (typeof registry?.deleteSession !== 'function' || persistence?.capabilities?.().delete !== true) return undefined
+  return registry as NativeDelete
+}
+
+/**
+ * Deletes a chat with everything it started. DSH's own deletion does it when the store supports it (it stops the running turns, takes the
+ * write locks and forgets the registry entries); the folder-by-folder purge stays for a store that cannot delete and for a chat DSH does not know.
+ */
 export function purgeOf(ctx: Context, storePath: string, options?: { detach: boolean }): (chat: string) => Promise<unknown> {
-  return chat => purgeChat({
-    ...purgeDepsOf(ctx, storePath),
+  const deps = purgeDepsOf(ctx, storePath)
+  const legacy = (chat: string): Promise<unknown> => purgeChat({
+    ...deps,
     ...(options?.detach === true ? {
       detach: async (id: string) => {
         const session = SessionId(id)
@@ -46,6 +63,25 @@ export function purgeOf(ctx: Context, storePath: string, options?: { detach: boo
       },
     } : {}),
   }, chat)
+  return async chat => {
+    const native = nativeDeleteOf(ctx)
+    if (native === undefined) return await legacy(chat)
+    await deps.quiet(chat)
+    try {
+      const gone = await native.deleteSession(SessionId(chat))
+      const projection = deps.projection?.()
+      await projection?.whenIdle?.()
+      for (const id of gone) {
+        // DSH's deletion leaves the cache of what it read from the session behind.
+        if (typeof projection?.delete === 'function') await projection.delete(id)
+        deps.removed(id)
+      }
+      return gone
+    } catch (error) {
+      if ((error as { name?: string }).name !== 'WorkspaceUnknownSessionError') throw error
+      return await legacy(chat)
+    }
+  }
 }
 
 /** Removes a finished helper's stored session, given the folder (cwd) its parent works in. */

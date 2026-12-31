@@ -102,7 +102,8 @@ describe('an agent that starts from an opening', () => {
   it('has the opening in its history without asking a model, and the player\'s message is turn two', async () => {
     const adapter = new ScriptedAdapter(() => [...reply])
     ctx.llm.registerAdapter(['mock'], adapter)
-    const { agent } = await ctx.agents.create({ sessionId: SessionId('opened-chat'), seed: openingEvents(OPENING), agentOptions: { provider: 'mock', model: 'mock' } })
+    const data = await ctx.sessionData.create(SessionId('opened-chat'), {}, { seed: openingEvents(OPENING) })
+    const { agent } = await ctx.agents.createFromData(data, { agentOptions: { provider: 'mock', model: 'mock' } })
     expect(adapter.requests).toHaveLength(0)
 
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'I go in.' }], source: { kind: 'user' } }))

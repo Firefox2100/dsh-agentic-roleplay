@@ -34,7 +34,7 @@ import { AgentTools } from '../tools/agent-tools.ts'
 import { describePacingAdvice, pacingAdvice, plotAuthorNeeded } from '../pacing/director.ts'
 import { roomForBackground } from './concurrency.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     roleplay: { kind: 'roleplay' }
   }
@@ -286,9 +286,10 @@ export function installHooks(ctx: Context, deps: HookDeps): void {
   })
 
   // A tool call that could not be read is no reason to end the turn: the step is run again, and only a failure that goes on stands.
-  ctx.on('agent/request-error', async ({ agent, turn, failure }, next) => {
+  ctx.on('agent/request-finish', async ({ agent, turn, reason }, next) => {
+    if (reason.kind !== 'error') return next()
     const owner = ownerOf(agent, turn)
-    if (owner !== undefined && ctx.roleplayOrchestration.recovery.retry(owner.chat, turn, failure)) {
+    if (owner !== undefined && ctx.roleplayOrchestration.recovery.retry(owner.chat, turn, reason.failure)) {
       ctx.logger.warn(`roleplay: ${owner.chat} turn ${turn}: the game master's call could not be read, running the step again`)
       return { kind: 'retry' }
     }
