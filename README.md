@@ -1,5 +1,9 @@
 # DSH Agentic Roleplay
 
+[![Quality gate status](https://sonarcloud.io/api/project_badges/measure?project=Firefox2100_dsh-agentic-roleplay&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Firefox2100_dsh-agentic-roleplay) [![Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=Firefox2100_dsh-agentic-roleplay&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=Firefox2100_dsh-agentic-roleplay) [![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=Firefox2100_dsh-agentic-roleplay&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=Firefox2100_dsh-agentic-roleplay)
+
+English | [简体中文](README.zh-CN.md)
+
 Persistent, agent-driven roleplay for [DeepSeek Harness](https://github.com/deepseek-ai/DeepSeek-Harness). Create a world, choose who to play, and enter an evolving story whose characters can make decisions of their own.
 
 Instead of treating roleplay as one long prompt, the bundle separates the game master, character decisions, record keeping, world authoring, and media work. The story keeps structured state for what happened, what each character perceived and remembers, where people and things are, how relationships change, and which possibilities remain open.
@@ -58,7 +62,7 @@ pnpm run test
 pnpm run build
 ```
 
-Requires Node.js 22 or later and pnpm. See the [maintainer guide](https://firefox2100.github.io/dsh-agentic-roleplay/docs/maintainers/overview) before changing persisted data, the agent loop, prompts, or DSH integration.
+Requires Node.js 24.22.3 or later (or 26.13.1 and up) and pnpm. See the [maintainer guide](https://firefox2100.github.io/dsh-agentic-roleplay/docs/maintainers/overview) before changing persisted data, the agent loop, prompts, or DSH integration.
 
 ## License
 

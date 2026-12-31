@@ -10,6 +10,8 @@ These values configure the plugin for the whole DSH profile. Session settings be
 | --- | --- | --- |
 | `rootPath` | `~/dsh-roleplay` | Folder for worlds, avatars, sessions and media |
 | `sessionStorePath` | `~/.dsh/sessions` | DSH session store used for the chats attached to roleplay sessions |
+| `worldCheckpointsKept` | 30 | How many of the newest world checkpoints (1 to 500) are kept per world; older ones are removed
+| `performanceDefaults` | 4 / 0 / 0.5 | `characterConcurrency`, `workingTokens` and `retainRatio` that new stories start with, written by the deployment calibration in Settings → Role Play; a story's own settings override them
 | `authoringTools` | none | Tools from other plugins that each authoring assistant may use. Groups are `worldAuthoring`, `presetAuthoring`, `lorebookAuthoring` and `worldAuthor`. An unlisted tool is unavailable. The session doctor never receives these tools |
 | `catalogues` | none | World catalogues to browse. Each entry has `name`, API `baseUrl`, and optionally an `apiKeyRef` for DSH's credential store (the key itself is kept there, never in the configuration; an `apiKey` text written by an earlier version is no longer read) |
 | `sync.remote` | empty | rclone remote and folder, such as `mydrive:dsh-roleplay`; empty disables sync |
@@ -60,9 +62,11 @@ These defaults are copied into a new story's `settings.json`. A world or preset 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `maxRounds` / `maxCharacters` | 3 / 4 | Character rounds per player message, and characters activated per round |
+| `characterConcurrency` | 4 | Most character model requests running at once; their decisions still share the same pre-round state
 | `memory.flaky` | `true` | Apply imperfect perception and story-time fading |
 | `memory.recall` / `memory.lookupCalls` | 12 / 5 | Memories supplied per activation, and maximum lookups in one character decision |
 | `memory.lookup` / `memory.verify` | `true` / `true` | Let characters query memory, and have the keeper read edits back |
+| `memory.claims` | `pass` | Who maintains claims (theories, accusations, rumours): `pass` is a separate step that also links later evidence, `keeper` the record keeper, `off` nobody
 | `memory.cards` | `true` | Show what the keeper wrote about your character as a card beside the story; off keeps the same writing silently |
 | `memory.backlogRounds` | 6 | Unrecorded rounds that force the keeper to catch up |
 | `memory.overRetrieve` / `memory.associate` | 4 / 2 | Candidate multiplier before selection, and related memories allowed with a strong match |
@@ -112,6 +116,7 @@ These defaults are copied into a new story's `settings.json`. A world or preset 
 | `reflection.minNew` | 4 | New perceptions needed for an automatic pass; a manual pass needs one |
 | `decisions.triggers` / `decisions.reflection` | `hybrid` / `llm` | Judge trigger statements and belief evidence with `llm`, `decision`, `hybrid` or `shadow`. `hybrid` accepts confident decision-model answers and sends the rest to the language model. Without a configured decision model, it quietly uses the language model alone |
 | `decisions.agency` / `decisions.refusal` | `off` / `off` | Optional output checks, using the same four modes plus `off` |
+| `decisions.ledger` | `off` | Output check that sends narration back when it tells of an outcome, movement or handover the turn's recorded events do not hold; the same modes as the other output checks
 | `decisions.situation` | `hybrid` | Check of the situation the game master gives the characters, for the player's private thoughts and what they cannot know, using the same four modes plus `off`. In `hybrid` nothing is asked while no decision model is selected |
 | `decisions.situationThreshold` | `0.3` | The probability from which a decision model's answer that the situation carries a private thought counts as a yes (0.1 to 0.95); its own cut because the model rates this fault low |
 | `decisions.repeats` | `off` | Sentences the narration already told in one of the last `decisions.repeatTurns` turns (6, from 1 to 30; sentences of at least `decisions.repeatChars` characters, 12, from 6 to 60). The same modes plus `strict`, which sends back every repeat with no model |
@@ -150,9 +155,12 @@ The modes and fallback rules are explained in [Optional capability integration](
 | --- | --- | --- |
 | `interface.pack` | empty | Empty uses the world's first pack, `none` disables packs, and a name selects one |
 | `rewind.keepSnapshots` | 30 | Recent state snapshots retained for taking the story back |
+| `rewind.rolls` | `reroll` | `reroll` rolls the dice again when a turn is played again; `keep` lets a turn replayed from the same place meet the same dice in the same order
 | `rules.own` | empty | Additional rules supplied by the player for this story |
 | `pins.own` | empty | Facts the player fixes for this story, one per line; the game master and record keeper keep to them and cannot change them |
 | `director.note` | empty | A stage direction for how the game master tells the coming turns (style, focus, pacing); it is not a fact of the world |
+| `aside.enabled` | `false` | Adds the Talk outside the story tab, where a character can be asked something that is never played, remembered or kept
+| `aside.awareness` | `story` | `story` lets the character answer from its public sheet and what it knows; `full` also gives its own brief, secrets included
 | `preview.enabled` | `true` | Show an early scene preview while the full turn runs |
 | `suggestions.count` | 3 | Suggested next actions shown after a turn |
 | `dice.visibility` | `card` | `card` shows rolls in a collapsed card; `hidden` shows no roll card |

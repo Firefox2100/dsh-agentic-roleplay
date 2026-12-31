@@ -10,6 +10,8 @@ title: 配置参考
 | --- | --- | --- |
 | `rootPath` | `~/dsh-roleplay` | 存放世界、玩家角色、会话和媒体的文件夹 |
 | `sessionStorePath` | `~/.dsh/sessions` | 保存角色扮演会话所关联对话的 DSH 会话目录 |
+| `worldCheckpointsKept` | 30 | 每个世界保留最新的多少个检查点（1 到 500），更早的会被删除
+| `performanceDefaults` | 4 / 0 / 0.5 | 新故事起始使用的 `characterConcurrency`、`workingTokens` 和 `retainRatio`，由 设置 → Role Play 中的部署校准写入；故事自己的设置会覆盖它们
 | `authoringTools` | 无 | 各创作助手可以使用的其他插件工具。分组为 `worldAuthoring`、`presetAuthoring`、`lorebookAuthoring` 和 `worldAuthor`。未列出的工具不可用；会话医生永远不会收到这些工具 |
 | `catalogues` | 无 | 可浏览的世界目录。每项包含 `name`、API `baseUrl` 和可选的 `apiKeyRef`，指向 DSH 凭据存储（密钥本身保存在那里，不写入配置；旧版写下的 `apiKey` 文本不再被读取） |
 | `sync.remote` | 空 | rclone 远端与文件夹，例如 `mydrive:dsh-roleplay`；留空则关闭同步 |
@@ -60,9 +62,11 @@ title: 配置参考
 | 设置 | 默认值 | 含义 |
 | --- | --- | --- |
 | `maxRounds` / `maxCharacters` | 3 / 4 | 每条玩家消息的角色轮数，以及每轮激活的角色数 |
+| `characterConcurrency` | 4 | 同时进行的角色模型请求上限；它们的决策仍共用同一份轮前状态 |
 | `memory.flaky` | `true` | 启用不完美感知和随故事时间淡化 |
 | `memory.recall` / `memory.lookupCalls` | 12 / 5 | 每次激活提供的记忆数，以及单次角色决策的查询上限 |
 | `memory.lookup` / `memory.verify` | `true` / `true` | 允许角色查询记忆，并让记录员写入后复核 |
+| `memory.claims` | `pass` | 谁来维护断言（推测、指控、传闻）：`pass` 是单独的一步，并会把后来的证据关联上；`keeper` 由记录员负责；`off` 不处理 |
 | `memory.cards` | `true` | 在故事旁显示记录员写入你角色记忆的内容卡片；关闭后照常静默保存 |
 | `memory.backlogRounds` | 6 | 尚未记录的回合达到此数时强制记录员追上 |
 | `memory.overRetrieve` / `memory.associate` | 4 / 2 | 最终筛选前的候选倍数，以及强匹配可带出的相关记忆数 |
@@ -112,6 +116,7 @@ title: 配置参考
 | `reflection.minNew` | 4 | 自动反思所需的新感知数；手动反思只需一条 |
 | `decisions.triggers` / `decisions.reflection` | `hybrid` / `llm` | 用 `llm`、`decision`、`hybrid` 或 `shadow` 判断触发条件和信念证据。`hybrid` 接受决策模型有把握的答案，其余交给语言模型。没有配置决策模型时，会直接使用语言模型，不显示提示 |
 | `decisions.agency` / `decisions.refusal` | `off` / `off` | 可选的输出检查，除上述四种模式外也可关闭；`hybrid` 下，未选择决策模型时不会发起检查 |
+| `decisions.ledger` | `off` | 输出检查：叙述写到了本回合记录中并不存在的结果、移动或物品交接时，把叙述退回重写；模式与其他输出检查相同 |
 | `decisions.situation` | `hybrid` | 可选的检查：游戏主持人告诉角色的情境里是否带有玩家的内心想法或角色无从知道的内容，除上述四种模式外也可关闭 |
 | `decisions.situationThreshold` | `0.3` | 决策模型认为情境带有私下想法时，从这个概率起算作“是”（0.1 到 0.95）；有自己的阈值，因为模型对这种毛病给的概率偏低 |
 | `decisions.repeats` | `off` | 旁白在最近 `decisions.repeatTurns` 个回合（6，取值 1 到 30）里已经讲过的句子（至少 `decisions.repeatChars` 个字符，12，取值 6 到 60）。模式同上，另加 `strict`：不用任何模型，把每个重复都退回 |
@@ -150,9 +155,12 @@ title: 配置参考
 | --- | --- | --- |
 | `interface.pack` | 空 | 留空使用世界中的第一个界面包，`none` 表示不用，填写名称则选中该包 |
 | `rewind.keepSnapshots` | 30 | 为回退故事保留的近期状态快照数 |
+| `rewind.rolls` | `reroll` | `reroll` 表示重玩某一回合时重新掷骰；`keep` 表示从同一处重玩的回合会按同样的顺序遇到同样的骰点 |
 | `rules.own` | 空 | 玩家为本故事补充的规则 |
 | `pins.own` | 空 | 玩家为本故事固定的事实，每行一条；游戏主持和记录员必须遵守且不能改动 |
 | `director.note` | 空 | 关于游戏主持如何叙述接下来回合的舞台指示（风格、重点、节奏）；它不是世界中的事实 |
+| `aside.enabled` | `false` | 添加“故事之外交谈”标签页，可以向角色提问，内容不会被扮演、记忆或保存 |
+| `aside.awareness` | `story` | `story` 让角色凭公开资料和它所知道的内容回答；`full` 还会给出它自己的简报，包括秘密 |
 | `preview.enabled` | `true` | 完整回合仍在生成时先显示场景预览 |
 | `suggestions.count` | 3 | 回合结束后显示的行动建议数 |
 | `dice.visibility` | `card` | `card` 在折叠卡片中显示骰子，`hidden` 不显示 |
