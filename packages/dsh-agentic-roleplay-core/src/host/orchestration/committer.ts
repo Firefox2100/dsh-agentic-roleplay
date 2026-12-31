@@ -91,7 +91,7 @@ export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify:
     '## Already recorded for these rounds (the actions and words of the round, written when it was decided, and anything an earlier attempt added: improve them with event_edits, do not repeat them)',
     ...(own.length === 0 ? ['- nothing'] : own.map(event => `- id ${event.id}, ${label(event)}: ${event.text}`)),
     '',
-    ...(checkPlayerSpeech ? ["Check each onstage moment for a missing player statement. A listener's reaction alone does not record what they heard. Add a missing statement once as attributed speech, preserving exact names and relationships. Include only actual listeners. Do not turn a claim into a fact or infer speech from private thoughts.", ''] : []),
+    ...(checkPlayerSpeech ? ["Check each onstage moment for a missing player statement. A listener's reaction alone does not record what they heard. When the player's message or another recorded event shows the player spoke, add the missing statement once as attributed speech, preserving exact names and relationships. Include only actual listeners. Do not invent a statement from a reaction alone, turn a claim into a fact or infer speech from private thoughts.", ''] : []),
     '## Tags already in use (choose from these; a new tag only when none fits)',
     ...(tags.length === 0 ? ['- none yet'] : [tags.map(([tag, count]) => `${tag} (${count})`).join(', ')]),
     '',

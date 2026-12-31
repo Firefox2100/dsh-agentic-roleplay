@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
 import type { DecisionSite, GateMode, SiteReport } from '../../../src/shared/decisions.ts'
 import type { GateJob, TurnStore } from '../../../src/host/orchestration/boundaries.ts'
 
-type Task = { prompt: string; persona: string }
+type Task = { prompt: string; persona: string; unstructured?: { persona: string; prompt: string } }
 let languageModel: (task: Task) => unknown
 const asked: Task[] = []
 const estimates: number[] = []
@@ -82,6 +82,7 @@ describe('the checks of the output', () => {
     expect(found.map(finding => finding.gate)).toEqual(['agency'])
     expect(states).toEqual([])
     expect(asked).toHaveLength(1)
+    expect(asked[0]!.unstructured).toBeUndefined()
     expect(asked[0]!.persona).toContain('persona of roleplay/gate-agency')
     expect(asked[0]!.prompt).toContain("The player's message:\nI open the vault door.")
     expect(asked[0]!.prompt).toContain('The narration to check:\nThe door groans.')

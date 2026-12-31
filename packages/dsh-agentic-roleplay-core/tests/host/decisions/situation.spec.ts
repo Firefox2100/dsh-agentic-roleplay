@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from '../../../src/shared/settings.ts'
 import type { DecisionSite, GateMode, SiteReport } from '../../../src/shared/decisions.ts'
 import type { SituationJob, TurnStore } from '../../../src/host/orchestration/boundaries.ts'
 
-type Task = { prompt: string; persona: string }
+type Task = { prompt: string; persona: string; structured?: boolean; unstructured?: { persona: string; prompt: string } }
 let languageModel: (task: Task) => unknown
 const asked: Task[] = []
 
@@ -73,6 +73,10 @@ describe('the check of the situation', () => {
     expect(asked[0]).toMatchObject({ structured: true, prompt: expect.stringContaining('one compact JSON object') })
     expect(asked[0]!.persona).toContain('persona of roleplay/gate-situation')
     expect(asked[0]!.prompt).toContain('The situation to check:\nMara says "Sure".')
+    // When an endpoint writes the constrained reply as thinking, the task falls back to calling submit_result: that wording must not ask for a JSON reply.
+    expect(asked[0]!.unstructured?.persona).toContain('Call submit_result directly.')
+    expect(asked[0]!.unstructured?.prompt).toContain('Call submit_result directly.')
+    expect(asked[0]!.unstructured?.prompt).not.toContain('one compact JSON object')
   })
 
   it('asks nothing in hybrid while no decision model is selected', async () => {

@@ -7,7 +7,7 @@ Every version from 0.14.0 on was tagged when it was released. The tags of 0.1.0â
 publish history: each one points at the last commit that still carried the version when npm received it. 0.0.0-stage
 was published from a tree whose version was never committed, so it has no tag.
 
-## Unreleased
+## 0.18.4 â€” 2026-12-31
 
 ### Added
 
@@ -44,6 +44,10 @@ was published from a tree whose version was never committed, so it has no tag.
 - Helpers use a scoped native tool list to exclude unsolicited agent-local tools. Characters that already retrieved lore skip the redundant lookup reminder.
 
 ### Fixed
+
+- Situation checks whose structured reply is unavailable (hidden answers or an endpoint that forces a tool call) now ask for `submit_result` directly instead of a standalone JSON object, matching the retry instruction.
+- The keeper's missing-player-statement guidance asks for a statement only when the player's message or another recorded event shows the player spoke, and includes only actual listeners.
+- Sync the Chinese DSH API contract with the English text for RC5 teardown, scoped native tool roots and permanent save deletion.
 
 - Keep deferred messages pending when the character reply fails or is interrupted, and acknowledge them after successful delivery or deliberate silence.
 

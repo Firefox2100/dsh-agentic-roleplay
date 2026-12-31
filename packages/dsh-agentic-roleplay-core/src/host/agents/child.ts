@@ -69,6 +69,11 @@ export interface ChildTask {
    * the model cannot write an analysis first, and nothing about calling a tool has to be followed. The reply is read, checked and refused like a call would be.
    */
   structured?: boolean
+  /**
+   * What the child is given instead of `persona` and `prompt` when a structured reply has to fall back to a `submit_result` call (see {@link runChild}):
+   * the wording that asked for a JSON object would contradict the tool it must now call.
+   */
+  unstructured?: { persona: string; prompt: string }
   /** Remove the child's stored session when the run ends, however it ends: for conversations that must leave nothing behind. */
   transient?: boolean
   /** Told how the run went when it ends, however it ends. */
@@ -216,6 +221,12 @@ export function enforcedSchema(task: Pick<ChildTask, 'result' | 'unenforced'>): 
 /** A model that is cut off in the middle of its tool call leaves an unfinished argument no one can read; asking again usually gives a whole one. */
 export const isUnfinishedCall = (error: unknown): boolean => error instanceof Error && /parse tool call arguments|unfinished tool call/i.test(error.message)
 
+/** The task as a child that must call `submit_result`, in the words the task gave for that way of answering when it has its own. */
+function withoutStructured(task: ChildTask): ChildTask {
+  const words = task.unstructured
+  return { ...task, structured: false, ...(words === undefined ? {} : { persona: words.persona, prompt: words.prompt }) }
+}
+
 /**
  * Run a child agent to its result through DSH's public sub-agent API: the child starts under the helper preset, whose plugin hands it its persona and
  * lets {@link HelperEntry.setup} give it tools of its own. Several run side by side with different tools and different results from the same tool.
@@ -226,7 +237,7 @@ export async function runChild<T>(asked: ChildTask): Promise<T> {
   let unfinished = 0
   for (;;) {
     // Some endpoints put constrained output in reasoning and leave the answer empty.
-    if (task.structured === true && hidesAnswers.has(modelOf(task))) task = { ...task, structured: false }
+    if (task.structured === true && hidesAnswers.has(modelOf(task))) task = withoutStructured(task)
     const began = Date.now()
     const turnAtStart = task.turn ?? currentTurn(task.parent)
     const stats: RunStats = { calls: 0, record: [] }
@@ -246,7 +257,7 @@ export async function runChild<T>(asked: ChildTask): Promise<T> {
       if (task.structured === true && error instanceof Error && error.message === ANSWERED_IN_THINKING) {
         const model = modelOf(task)
         if (model !== '') hidesAnswers.add(model)
-        task = { ...task, structured: false }
+        task = withoutStructured(task)
         continue
       }
       unfinished += 1

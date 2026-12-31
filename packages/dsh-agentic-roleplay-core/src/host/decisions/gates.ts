@@ -98,10 +98,16 @@ export async function faultOf<Job extends { chat: string; turn: number; store: G
     llm: async () => {
       if (parent === undefined) throw new Error(`no agent for chat ${job.chat}`)
       const instruction = site === 'situation' ? SITUATION_ANSWER : FAULT_ANSWER
+      const persona = promptFor(parent, gate.prompt, settings.prompts.language)
+      const brief = gate.brief(job)
+      // A situation is asked for as a constrained reply; when the endpoint or the model cannot keep to that and the child has to call
+      // `submit_result` instead, the instruction has to ask for the call rather than for a JSON object written on its own.
+      const unstructured = site === 'situation' ? { persona: `${persona}\n\n${FAULT_ANSWER}`, prompt: `${brief}\n\n${FAULT_ANSWER}` } : undefined
       const answer = await runChild<{ reason: string; fault: boolean }>({
         parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimateAnswer([REASON_CHARS, 0], settings.prompts.language), 'foreground'), ...childModel(settings, 'records'), trace: childTrace(job.store, 'records', `${site} check`),
-        persona: `${promptFor(parent, gate.prompt, settings.prompts.language)}\n\n${instruction}`,
-        prompt: `${gate.brief(job)}\n\n${instruction}`,
+        persona: `${persona}\n\n${instruction}`,
+        prompt: `${brief}\n\n${instruction}`,
+        ...(unstructured === undefined ? {} : { unstructured }),
         structured: site === 'situation',
         result: FAULT_RESULT,
         maxCalls: 2,

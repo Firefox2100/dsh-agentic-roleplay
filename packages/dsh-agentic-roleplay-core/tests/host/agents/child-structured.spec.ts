@@ -40,16 +40,20 @@ function parentAnswering(replies: string[], seen: Seen, effort?: string) {
 const task = (parent: never, extra: object = {}) => ({ parent, signal: new AbortController().signal, persona: 'persona', prompt: 'question', result: schema, structured: true, sampling: { temperature: 0.2, toolChoice: 'required' as const }, ...extra })
 
 /** A parent whose first run writes its whole answer as thinking (an empty reply) and whose later runs call the submit tool when they have it. */
-function parentThatThinksItsAnswer(seen: { structured: boolean[] }, model = 'p/m') {
+function parentThatThinksItsAnswer(seen: { structured: boolean[]; personas?: string[]; prompts?: string[] }, model = 'p/m') {
   const [provider, name] = model.split('/')
   return {
     session: { snapshotEvents: () => [], requestHeader: () => ({ config: { provider, model: name } }) },
-    ctx: { get: () => ({ startActivation: async ({ childId }: { childId: string }) => {
+    ctx: { get: () => ({ startActivation: async (spec: { childId: string; prompt?: { type: string; text?: string }[] }) => {
+      const { childId } = spec
       const events: unknown[] = []
       const handlers: Record<string, () => void> = {}
       const tools: { name: string; execute: (args: unknown, exec: { concludeTurn: () => void }) => unknown }[] = []
       const child = { session: { snapshotEvents: () => events }, steer: () => undefined, cancel: () => undefined, ctx: { tools: { restrict: () => undefined, getAll: () => [], setRoot: () => undefined, register: (tool: never) => { tools.push(tool); return () => undefined }, guard: () => undefined }, on: (event: string, handler: () => void) => { handlers[event] = handler } } }
-      helpers.get(childId)!.setup(child as never)
+      const entry = helpers.get(childId)!
+      entry.setup(child as never)
+      seen.personas?.push(entry.persona)
+      seen.prompts?.push(spec.prompt?.find(part => part.type === 'text')?.text ?? '')
       const structured = tools.length === 0
       seen.structured.push(structured)
       return { result: (async () => {
@@ -68,6 +72,18 @@ describe('a helper whose endpoint writes a constrained answer as thinking', () =
     expect(seen.structured).toEqual([true, false, false])
     expect(await runChild<{ roles: string[] }>(task(parentThatThinksItsAnswer(seen, 'think/two')))).toEqual({ roles: ['a'] })
     expect(seen.structured).toEqual([true, false, false, true, false])
+  })
+
+  it('switches to the wording the task gives for a tool call, so the fallback does not ask for a JSON reply', async () => {
+    const seen: { structured: boolean[]; personas?: string[]; prompts?: string[] } = { structured: [], personas: [], prompts: [] }
+    const result = await runChild<{ roles: string[] }>(task(parentThatThinksItsAnswer(seen, 'think/fallback'), {
+      unstructured: { persona: 'fallback persona', prompt: 'fallback prompt' },
+    }))
+    expect(result).toEqual({ roles: ['a'] })
+    expect(seen.structured).toEqual([true, false])
+    expect(seen.personas![0]).toContain('Your whole reply is the result')
+    expect(seen.personas![1]).toBe('fallback persona\n\nWhen you are done, call submit_result with your result. It is the only way to finish: text you write instead is lost.')
+    expect(seen.prompts).toEqual(['question', 'fallback prompt'])
   })
 })
 
