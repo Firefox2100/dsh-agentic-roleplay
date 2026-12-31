@@ -114,7 +114,7 @@ export const CHARACTER_ACTION_SCHEMA: ObjectJsonSchema = {
   properties: {
     thought: { type: 'string', description: 'First, in your own voice and a sentence or two: what you notice in the moment and what you want from it. No one is shown it.' },
     intent: { type: 'string', description: 'What the character does, or tries to do, now, as an action in one or two sentences, without any speech.' },
-    utterance: { type: 'string', description: 'What the character says aloud, word for word and in its own voice, exactly as it will be shown. Leave out when it says nothing.' },
+    utterance: { type: 'string', description: 'What the character says aloud, word for word and in its own voice, exactly as it will be shown. When answering, preserve specific names and facts the character would share. Use fresh wording around them. Leave out when it says nothing.' },
     commitment: {
       type: 'string',
       enum: [...COMMITMENTS],

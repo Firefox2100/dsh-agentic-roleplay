@@ -29,7 +29,7 @@ const output = { segments: [{ type: 'narration', text: 'Thunder rolls over the h
 const bytes = new Uint8Array([1, 2, 3])
 
 const jobs = (): Jobs => new MusicJobs({ sessionsDir: () => sessions, service: () => service, agentOf: () => agent as never, settings: () => settings, beforeGeneration: () => Promise.resolve(), turnOf: () => turn, problem: message => { problems.push(message) } })
-const finished = async (music: Jobs): Promise<void> => { await vi.waitFor(async () => { expect((await music.status(id)).job).toBeUndefined() }) }
+const finished = async (music: Jobs): Promise<void> => { expect((await music.status(id)).job).toBeUndefined() }
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'music-direct-'))
@@ -58,7 +58,7 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }) })
 describe('music after a delivered turn', () => {
   it('asks the director with what the player read, the pieces, the world\'s sound and whether a piece may be made', async () => {
     const music = jobs()
-    music.afterDelivery(chatSessionId(id), output)
+    await music.afterDelivery(chatSessionId(id), output)
     await finished(music)
     expect(direct).toHaveBeenCalledTimes(1)
     expect(direct.mock.calls[0]![0]).toMatchObject({ scene: 'Thunder rolls over the harbor.\n\nClara: Get inside!', canMake: true, sound: { style: 'shanty', avoid: 'drums' }, pieces: [{ id: 'calm', source: 'world' }] })
@@ -68,7 +68,7 @@ describe('music after a delivered turn', () => {
   it('switches to the piece chosen and remembers the turn and where it came from', async () => {
     direct.mockResolvedValue({ action: 'switch', feeling: 'calm', piece: { id: 'calm', mood: 'calm', source: 'world' } as never })
     const music = jobs()
-    music.afterDelivery(chatSessionId(id), output)
+    await music.afterDelivery(chatSessionId(id), output)
     await finished(music)
     expect(await readMusicState(join(sessions, id))).toEqual({ lastChangeTurn: 5, current: { id: 'calm', mood: 'calm', turn: 5, source: 'world' } })
   })
@@ -90,21 +90,21 @@ describe('music after a delivered turn', () => {
     const music = jobs()
     let release: (() => void) | undefined
     direct.mockImplementationOnce(() => new Promise<MusicChoice>(resolve => { release = () => { resolve({ action: 'keep' }) } }))
-    music.afterDelivery(chatSessionId(id), output)
+    const pending = music.afterDelivery(chatSessionId(id), output)
     music.afterDelivery(chatSessionId(id), output)
     await vi.waitFor(() => { expect(direct).toHaveBeenCalledTimes(1) })
     release?.()
+    await pending
     await finished(music)
     settings = { ...settings, music: { ...settings.music, mode: 'off' } }
-    music.afterDelivery(chatSessionId(id), output)
-    music.afterDelivery('plain-chat', output)
-    await new Promise(resolve => setTimeout(resolve, 20))
+    await music.afterDelivery(chatSessionId(id), output)
+    await music.afterDelivery('plain-chat', output)
     expect(direct).toHaveBeenCalledTimes(1)
   })
 
   it('leaves the music alone when it changed a moment ago, when there is no agent, when the world is off, and when there is nothing to play or make', async () => {
     const music = jobs()
-    const look = async (): Promise<void> => { music.afterDelivery(chatSessionId(id), output); await new Promise(resolve => setTimeout(resolve, 30)) }
+    const look = async (): Promise<void> => { await music.afterDelivery(chatSessionId(id), output) }
     await writeMusicState(join(sessions, id), { lastChangeTurn: 4, current: { id: 'calm', mood: 'calm', turn: 4, source: 'world' } })
     await look()
     await writeMusicState(join(sessions, id), { lastChangeTurn: 0 })
@@ -124,7 +124,7 @@ describe('music after a delivered turn', () => {
     const music = jobs()
     settings = { ...settings, music: { ...settings.music, perStory: 1, when: 'manual' } }
     await addTrack(storyMusicFolder(join(sessions, id)), bytes, { title: 'Own', mood: 'tense', mediaType: 'audio/mpeg', seconds: 30, origin: 'generated' })
-    music.afterDelivery(chatSessionId(id), output)
+    await music.afterDelivery(chatSessionId(id), output)
     await finished(music)
     expect(direct.mock.calls[0]![0]).toMatchObject({ canMake: false })
   })
@@ -132,15 +132,16 @@ describe('music after a delivered turn', () => {
   it('keeps a failed look as status and a problem, and says nothing when it was cancelled', async () => {
     direct.mockRejectedValueOnce(new Error('the model is down'))
     const music = jobs()
-    music.afterDelivery(chatSessionId(id), output)
+    await music.afterDelivery(chatSessionId(id), output)
     await finished(music)
     expect((await music.status(id)).failures).toMatchObject([{ mood: 'director', message: 'the model is down' }])
     expect(problems[0]).toContain('the model is down')
     direct.mockImplementationOnce(job => new Promise<MusicChoice>((_resolve, reject) => { (job['signal'] as AbortSignal).addEventListener('abort', () => { reject(new Error('cancelled')) }) }))
-    music.afterDelivery(chatSessionId(id), output)
+    const pending = music.afterDelivery(chatSessionId(id), output)
     await vi.waitFor(() => { expect(direct).toHaveBeenCalledTimes(2) })
     music.cancel(chatSessionId(id))
     music.cancel('plain-chat')
+    await pending
     await finished(music)
     expect((await music.status(id)).failures).toHaveLength(1)
   })
@@ -148,9 +149,10 @@ describe('music after a delivered turn', () => {
   it('stops every look and every piece in progress', async () => {
     direct.mockImplementationOnce(job => new Promise<MusicChoice>((_resolve, reject) => { (job['signal'] as AbortSignal).addEventListener('abort', () => { reject(new Error('cancelled')) }) }))
     const music = jobs()
-    music.afterDelivery(chatSessionId(id), output)
+    const pending = music.afterDelivery(chatSessionId(id), output)
     await vi.waitFor(() => { expect(direct).toHaveBeenCalledTimes(1) })
     music.cancelAll()
+    await pending
     await finished(music)
     expect((await music.status(id)).failures).toEqual([])
   })
@@ -207,9 +209,9 @@ describe('making music on request', () => {
 describe('the starter set', () => {
   it('is not made when music is not generated, for a chat that is no story, or with no service', async () => {
     const music = jobs()
-    music.startStarter('plain-chat')
+    await music.startStarter('plain-chat')
     settings = { ...settings, music: { ...settings.music, mode: 'library' } }
-    music.startStarter(chatSessionId(id))
+    await music.startStarter(chatSessionId(id))
     settings = { ...settings, music: { ...settings.music, mode: 'generate' } }
     service = undefined
     await music.startStarter(chatSessionId(id))
@@ -231,8 +233,8 @@ describe('the starter set', () => {
   it('reports a world it cannot read as a failed starter', async () => {
     await writeFile(join(world, 'world.json'), '{ not json')
     const music = jobs()
-    music.startStarter(chatSessionId(id))
-    await vi.waitFor(async () => { expect((await music.status(id)).failures[0]).toMatchObject({ mood: 'starter' }) })
+    await music.startStarter(chatSessionId(id))
+    expect((await music.status(id)).failures[0]).toMatchObject({ mood: 'starter' })
   })
 })
 

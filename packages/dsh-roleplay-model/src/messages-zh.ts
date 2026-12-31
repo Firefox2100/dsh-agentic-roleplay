@@ -3,6 +3,8 @@ const ZH: Readonly<Record<string, string>> = {
   '(soft: keep to it where the story allows, and tell the player when it has to give)': '（软固定：故事允许时遵守，必须让步时告诉玩家）',
   'Runs into a pin: {text}': '与固定事实冲突：{text}',
   'Worth pinning: {text}': '值得固定：{text}',
+  'The player already saw the result of the last out-of-character command. Continue from its consequences with a fresh action or detail. Avoid replaying the scene. Keep exact names and approved dialogue.': '玩家已经看过上一条戏外指令的结果。接着它造成的变化，写新的动作或细节，避免重述场景。保留准确的名字和已核准的台词。',
+  'For a message meant to wait until a sleeper wakes, use deferred_for in the judgment. Leave the recipient out of characters and wakes. Only wake someone if the action actually wakes them.': '如果留言要等睡着的人醒来再看，裁定时用 deferred_for，别把收件人放进 characters 或 wakes。只有行动确实会惊醒对方时才叫醒。',
   // words a text is built from
   ', ': '，', '; ': '；', ': ': '：', '.': '。', ' and ': '和',
   'doubtful': '存疑', 'likely': '较有把握', 'sure': '确信',
@@ -306,7 +308,8 @@ const ZH: Readonly<Record<string, string>> = {
   'What the characters did and said:': '角色做的事和说的话：',
   'What the player read:': '玩家读到的内容：',
   'The values to look at:': '要查看的数值：',
-  'The values that changed, to be given a new value:': '已经改变、要给出新值的数值：',
+  'Give the resulting values. The listed values are before the event. Apply each supported change within its bounds.': '请给出事件发生后的值。下列是事件发生前的值。根据事件逐项调整，保持在取值范围内。',
+  'Return only one compact JSON object matching this schema, without explanation or Markdown.': '只返回一个符合以下结构的紧凑 JSON 对象，不要解释或使用 Markdown。',
   'Now: {value}.': '现在：{value}。',
   'the story': '故事',
   'Changes: {rule}': '变化规则：{rule}',

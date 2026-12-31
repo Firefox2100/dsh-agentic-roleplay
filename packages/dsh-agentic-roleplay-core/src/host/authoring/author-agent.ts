@@ -178,7 +178,7 @@ function errorsAbout(store: TurnStore, work: Work): LintFinding[] {
   return lintWorld(store.story).filter(finding => finding.severity === 'error' && made.has(`${finding.subject.kind}:${finding.subject.key}`))
 }
 
-function consolidationPrompt(job: ConsolidateJob): string {
+export function consolidationPrompt(job: ConsolidateJob): string {
   const { store } = job
   const story = store.story
   const pending = story.consolidation.pending()
@@ -208,7 +208,9 @@ function consolidationPrompt(job: ConsolidateJob): string {
     return [`- item ${item.id}, place ${locationKey(place)} (${place.name}), made in turn ${item.createdTurn}: ${item.note}`, `    ${place.description || 'no description'}`, `    inside: ${parent?.name ?? 'nothing'}; ways out: ${exits.join('; ') || 'none'}`].join('\n')
   })
   return [
-    `It is turn ${job.turn}. These were made up in play and are waiting to be fitted into the world:`,
+    job.turn === 0
+      ? 'Before the first played turn. Use turn: 1 for edit_world. The creation turn below is historical. Fit these existing entries into the world:'
+      : `It is turn ${job.turn}. These were made up in play and are waiting to be fitted into the world:`,
     ...around,
     '',
     '## What is inconsistent or unfinished now',

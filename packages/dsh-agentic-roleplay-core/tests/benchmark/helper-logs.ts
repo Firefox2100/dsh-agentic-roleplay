@@ -49,6 +49,8 @@ export interface HelperRun {
   steps: { kind: 'text' | 'thinking' | 'call' | 'result'; text: string; name?: string; error?: boolean }[]
   /** How its last turn ended: `completed`, `never finished` (still running when the story was removed) or the reason it did not complete. */
   ended: string
+  /** Provider stop on the last assistant message, independent of DSH's turn termination. */
+  modelStop?: string
   /** Whether it handed back a result (`submit_result` was called and accepted). */
   submitted: boolean
   refusals: number
@@ -140,6 +142,9 @@ export function summariseHelper(id: string, rows: readonly LogRow[]): HelperRun 
     }
   }
   const last = [...rows].reverse().find(row => row.type === 'turn/end')
+  const reply = record(rows.findLast(row => row.type === 'assistant/message')?.data?.['message'])
+  const replay = record(record(reply['source'])['replayState'])
+  const modelStop = record(replay['response'])['stopReason']
   const reason = record(record(last?.data)['reason'])
   const ended = last === undefined ? 'never finished' : String(reason['kind'] ?? 'unknown')
   const times = rows.flatMap(row => (typeof row.time === 'number' && row.time > 0 ? [row.time] : []))
@@ -155,6 +160,7 @@ export function summariseHelper(id: string, rows: readonly LogRow[]): HelperRun 
     ms: times.length < 2 ? 0 : Math.max(...times) - Math.min(...times),
     ...times.length === 0 ? {} : { startedAt: Math.min(...times), endedAt: Math.max(...times) },
     ...problem === undefined ? {} : { problem },
+    ...typeof modelStop === 'string' ? { modelStop } : {},
   }
 }
 

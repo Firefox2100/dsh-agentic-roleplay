@@ -11,12 +11,6 @@ import { mentioned } from '../memory/recall.ts'
  * agents running side by side for different characters each get their own, and none can
  * reach another's memory.
  */
-/** Where the character is, as a recall cue: what happened where it stands comes back more readily. */
-const placeOf = (session: AgentLink['session'], characterId: CharacterId): { locationId?: number } => {
-  const placement = session.placements.get('character', characterId)
-  return placement === undefined ? {} : { locationId: placement.locationId }
-}
-
 export function createCharacterTools(link: () => AgentLink, characterId: CharacterId): ToolDefinition[] {
   return [
     defineTool({
@@ -28,7 +22,7 @@ export function createCharacterTools(link: () => AgentLink, characterId: Charact
       },
       output: {
         schema: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { clarity: { type: 'string', required: true }, turn: { type: 'integer', required: true }, text: { type: 'string', required: true } } } },
-        render: (_args, value) => [{ type: 'text', text: value.length === 0 ? 'You do not remember anything about that, and there is nothing more to find: go on with what you know.' : value.map(entry => `- (${entry.clarity === 'clear' ? '' : entry.clarity === 'faded' ? 'the details are fuzzy' : 'you barely remember'}) ${entry.text}`.replace('- () ', '- ')).join('\n') }],
+        render: (_args, value) => [{ type: 'text', text: value.length === 0 ? 'You do not remember anything about that, and there is nothing more to find: go on with what you know.' : value.map(entry => `- Turn ${entry.turn} (${entry.clarity === 'clear' ? '' : entry.clarity === 'faded' ? 'the details are fuzzy' : 'you barely remember'}) ${entry.text}`.replace(' () ', ' ')).join('\n') }],
       },
       isConcurrencySafe: () => false,
       async execute(args, exec) {
@@ -36,8 +30,9 @@ export function createCharacterTools(link: () => AgentLink, characterId: Charact
         const { session, turn, policy } = agent
         const who = args.person === undefined || args.person.trim() === '' ? [] : [...mentioned(args.person, session.characters.list())].filter(id => id !== characterId)
         if (args.person !== undefined && args.person.trim() !== '' && who.length === 0) return []
+        // An explicit topic replaces the passive cue from the current room.
         const situation = who.length === 0 ? args.about : `${args.about} ${args.person}`
-        return (await session.recallRanked({ characterId, situation, turn, policy, ...(who.length === 0 ? {} : { about: who }), ...placeOf(session, characterId) }, exec.signal, await vectorOf(agent, situation, exec.signal))).map(entry => ({ clarity: entry.clarity, turn: entry.turn, text: entry.text }))
+        return (await session.recallRanked({ characterId, situation, turn, policy, ...(who.length === 0 ? {} : { about: who }) }, exec.signal, await vectorOf(agent, situation, exec.signal))).map(entry => ({ clarity: entry.clarity, turn: entry.turn, text: entry.text }))
       },
     }),
     defineTool({

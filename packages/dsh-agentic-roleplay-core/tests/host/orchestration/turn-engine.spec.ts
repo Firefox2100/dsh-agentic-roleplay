@@ -996,7 +996,7 @@ describe('places', () => {
     const runner = scriptedRunner(only)
     await engine.activate(owner, { situation, characters: ['alice'] }, runner.run, signal)
     await expect(engine.resolve(owner, [{ ...outcome('alice', 'succeeded'), moveTo: { location: 'vault' } }], runner.run, signal))
-      .rejects.toThrow(/alice: cannot go to vault: the way from The Bar to Vault is locked at The Bar -> Vault: needs a key/)
+      .rejects.toThrow(/alice: cannot go to vault: the way from The Bar to Vault is locked at The Bar -> Vault: needs a key.*partial with moves_to.*before the lock/)
     expect(store.queue).toEqual([])
     expect(store.commits).toEqual([])
     await expect(engine.resolve(owner, [{ ...outcome('alice', 'failed'), moveTo: { location: 'cellar' } }], runner.run, signal)).rejects.toThrow(/its intent failed, so it does not go anywhere/)
@@ -2284,7 +2284,7 @@ describe('sleepers and the days of the characters', () => {
 
   const real = () => ({ ...QUIET, autonomy: { ...QUIET.autonomy, enabled: true, messages: true }, clock: { ...QUIET.clock, mode: 'real' as const } })
 
-  it('queues the actual player message during an allowed judgment without waking the sleeper', () => {
+  it('queues the actual player message during an allowed judgment without waking the sleeper', async () => {
     asleep(bob)
     const kept: { character: string; name: string; situations: string[] }[] = []
     store.autonomy = { queueReply: (entry: (typeof kept)[number]) => { kept.push(entry) } } as never
@@ -2292,6 +2292,10 @@ describe('sleepers and the days of the characters', () => {
     engine.noteInput(owner, 'Bob, reply when awake.')
     engine.judge(owner, true, 'The message can be left.')
     expect(engine.deferMessage(owner, ['bob'])).toEqual(['Bob'])
+    expect(engine.deferMessage(owner, ['bob'])).toEqual(['Bob'])
+    const { run, requests } = scriptedRunner(only)
+    await expect(engine.activate(owner, { situation, characters: ['bob'], wakes: ['bob'] }, run, signal)).rejects.toThrow('deferred')
+    expect(requests).toHaveLength(0)
     expect(kept).toMatchObject([{ character: 'bob', situations: ['Bob, reply when awake.'] }])
     expect(() => engine.deferMessage(owner, ['alice'])).toThrow('not asleep')
   })

@@ -5,7 +5,7 @@ import { shippedText } from '../../src/host/prompts/library.ts'
 import type { TrackJob, TurnStore } from '../../src/host/orchestration/boundaries.ts'
 import type { DecisionSite, GateMode, SiteReport } from '../../src/shared/decisions.ts'
 import { DEFAULT_SETTINGS } from '../../src/shared/settings.ts'
-import { trackedItems, variableTracker } from '../../src/host/variables/tracker.ts'
+import { trackedItems, variableTracker, valueHeading } from '../../src/host/variables/tracker.ts'
 import type { Language } from './language.ts'
 import { Trace } from './trace.ts'
 import { CAST_KEYS, PLAYER, castName, startValue, valueOk, variableDefinitions, type ValueCheck, type VariableCase } from './variable-cases.ts'
@@ -97,7 +97,7 @@ export async function runVariableCase(benchmark: VariableCase, language: Languag
           valueCalls += 1
           for (const key of request.result.required ?? []) requestedValues.add(key)
           if (deps.reviewCandidates) {
-            const heading = translator(language)('The values that changed, to be given a new value:')
+            const heading = valueHeading(translator(language))
             return deps.ask({ ...request, persona: REVIEW_PROMPT[language], prompt: request.prompt.replace(heading, REVIEW_HEADING[language]) })
           }
         }

@@ -166,7 +166,14 @@ export function moveProblems(outcome: Outcome, store: TurnStore): string[] {
   if (outcome.result === 'failed') return [`${outcome.character}: its intent failed, so it does not go anywhere: leave moves_to out`]
   const checked = store.checkMove(outcome.character, outcome.moveTo)
   if (checked.ok) return []
-  return checked.problems.map(problem => `${outcome.character}: cannot go to ${outcome.moveTo?.location}: ${problem}${problem.startsWith('there is no way from') ? `. ${wayOut(store, outcome.character)}` : ''}`)
+  return checked.problems.map(problem => {
+    const reason = `${outcome.character}: cannot go to ${outcome.moveTo?.location}: ${problem}`
+    if (problem.startsWith('there is no way from')) return `${reason}. ${wayOut(store, outcome.character)}`
+    if (problem.startsWith('the way from') && problem.includes(' is locked at ')) {
+      return `${reason}. Respect the lock. If the character travels partway and the ruling permits it, use partial with moves_to at a known reachable stop before the lock. For a failed attempt omit moves_to.`
+    }
+    return reason
+  })
 }
 
 /** What to do about a destination the character knows no way to: go by the ways it knows, or say that the story carries the character there regardless (found live: eleven variants of one refused move until the turn was stopped). */

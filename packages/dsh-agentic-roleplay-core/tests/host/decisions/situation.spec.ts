@@ -70,6 +70,7 @@ describe('the check of the situation', () => {
   it('has the language model judge in llm mode', async () => {
     languageModel = () => ({ reason: 'it holds a thought', fault: true })
     expect(await gate().check(job('llm'), signal)).toMatch(/could not have perceived/)
+    expect(asked[0]).toMatchObject({ structured: true, prompt: expect.stringContaining('one compact JSON object') })
     expect(asked[0]!.persona).toContain('persona of roleplay/gate-situation')
     expect(asked[0]!.prompt).toContain('The situation to check:\nMara says "Sure".')
   })

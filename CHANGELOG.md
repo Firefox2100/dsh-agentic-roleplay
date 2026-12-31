@@ -15,6 +15,19 @@ was published from a tree whose version was never committed, so it has no tag.
 
 ### Changed
 
+- The variable tracker and benchmark share a translated heading that the localization check can verify.
+- When a round has prefilled reactions, the keeper checks for missing player statements and attributes them to their speaker.
+- Explicit character memory searches show the source turn and omit the automatic boost for the current room. Passive scene recall is unchanged.
+
+- Situation checks request a compact structured verdict. Scene guidance distinguishes messages left for sleepers and resumes after accepted out-of-character commands without replaying their effects.
+
+- Pre-play authors receive the first valid edit turn. The keeper gets valid turn and round pairs after rejected events. A queued sleeping recipient cannot also be activated or queued twice in the same turn.
+
+- Added regression coverage for filtered record reads before and after full verification.
+- Benchmark helper traces distinguish the model's final stop reason from DSH cancellation. The standalone fault checks share the production verdict schema.
+- A blocked journey now explains how to record partial travel to a reachable stop while respecting the lock and the ruling.
+- Helpers without external tools withdraw unrelated desktop guidance. Variable checks include the expected JSON schema on routes that omit structured output, and situation checks ask for a direct verdict. The game master now gets explicit guidance on player outcomes, elapsed time and fixed facts. Narrators and characters are asked to avoid repeated sentences.
+- Core tests limit parallel workers to four for rclone integration runs and wait for music jobs to finish before checking results.
 - Clarify responsibility for real file operations when the game master is equipped with file-writing tools.
 
 - Clarify action judging for missing encounter participants and distinguish deferred messages from deliberately waking a sleeping character.

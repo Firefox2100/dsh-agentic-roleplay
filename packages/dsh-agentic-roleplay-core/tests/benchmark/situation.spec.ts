@@ -2,10 +2,11 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { LANGUAGES, type Language } from './language.ts'
-import { liveContext, liveDecisionService, newCounters, type LiveOptions } from './live.ts'
+import { liveContext, liveStructured, liveDecisionService, newCounters, type LiveOptions } from './live.ts'
 import { Trace } from './trace.ts'
 import { ACTIVATION_SCHEMA, GATE_MESSAGE, build, refusal, score, type Problem } from './situation.ts'
 import { castName } from './attribution-cases.ts'
+import { SITUATION_ANSWER, FAULT_RESULT } from '../../src/host/decisions/gates.ts'
 import { shippedText } from '../../src/host/prompts/library.ts'
 import { SITUATION_CASES } from './situation-cases.ts'
 
@@ -93,7 +94,7 @@ describe.skipIf(!live)(`the situation benchmark, live (${label}, ${variant} inst
             const faulty = async (situation: string): Promise<boolean> => {
               const input = made.input(language)
               if (gateMode === 'llm') {
-                const verdict = await context.run({ persona: `${shippedText('roleplay/gate-situation', language)}\n\nGive your reason in one short sentence first, then say whether the passage has the fault.`, prompt: `The player's character: ${castName('mara', language)}\n\nThe player's message:\n${input}\n\nThe situation to check:\n${situation}`, result: { type: 'object', properties: { reason: { type: 'string' }, fault: { type: 'boolean' } }, required: ['reason', 'fault'], additionalProperties: false } } as never) as { fault: boolean }
+                const verdict = await liveStructured(base, counters)({ maxTokens: 300, persona: `${shippedText('roleplay/gate-situation', language)}\n\n${SITUATION_ANSWER}`, prompt: `The player's character: ${castName('mara', language)}\n\nThe player's message:\n${input}\n\nThe situation to check:\n${situation}\n\n${SITUATION_ANSWER}`, result: FAULT_RESULT }) as { fault: boolean }
                 return verdict.fault
               }
               const asked = await liveDecisionService(base.decision!, counters).decide({ player_character: castName('mara', language), player_message: input, situation }, { fault: { type: 'noul', instructions: shippedText('roleplay/gate-situation', language) } })

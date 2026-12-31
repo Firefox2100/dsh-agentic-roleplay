@@ -11,6 +11,8 @@ below so it can be checked when DSH moves.
 
 ## Host (the plugins)
 
+In RC5, restricting tools can leave the desktop plugin's agent-scoped instructions in the prompt. For children with no external tools, `host/agents/child.ts` uses the public `system-prompt/assemble` waterfall to return empty text for `computer-use:dsh-cua`. The section name is version-sensitive. The loop test checks that a parent's instructions survive while character requests omit them. Tool registration and permissions stay unchanged.
+
 | Use | API | Where |
 |---|---|---|
 | Plugins, services | `Context`, `Service`, `ctx.inject`, `ctx.effect`, `ctx.provide` (cordis) | everywhere |

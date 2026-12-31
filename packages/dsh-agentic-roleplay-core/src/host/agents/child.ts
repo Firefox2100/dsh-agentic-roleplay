@@ -457,6 +457,15 @@ async function execute<T>(task: ChildTask, stats: RunStats): Promise<T> {
       const childCtx = child.ctx
       // The tools every agent shares (the story's readers, a working directory) are not the child's: it has its own and what the task lets through.
       childCtx.tools.restrict({ allow: [...(task.external ?? [])] })
+      // RC5 can attach desktop instructions in agent scope even after its tools were restricted.
+      // Withdraw the section only for children without external tools. Other sessions keep their guidance.
+      if (!task.external?.length) childCtx.on('system-prompt/assemble', async (_presentation, _context, next) => {
+        const presentation = await next()
+        return {
+          ...presentation,
+          sections: presentation.sections.map(section => section.name === 'computer-use:dsh-cua' ? { ...section, text: '' } : section),
+        }
+      })
       const registered = (task.tools ?? []).map(tool => childCtx.tools.register(counted(tool)))
       retire = () => {
         for (const dispose of registered) dispose()

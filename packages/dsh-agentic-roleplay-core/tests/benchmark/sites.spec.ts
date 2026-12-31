@@ -5,6 +5,7 @@ import { LANGUAGES, type Language } from './language.ts'
 import { liveContext, liveDecisionService, newCounters, type LiveOptions } from './live.ts'
 import { Trace } from './trace.ts'
 import { ALL_SITE_CASES as OWN_SITE_CASES, HELDOUT_SITE_CASES, SITES, type Site, type SiteCase } from './sites-cases.ts'
+import { FAULT_ANSWER, FAULT_RESULT } from '../../src/host/decisions/gates.ts'
 import { shippedText } from '../../src/host/prompts/library.ts'
 
 /**
@@ -31,9 +32,6 @@ const base: LiveOptions = {
 
 const RESULT = { type: 'object', properties: { reason: { type: 'string', description: 'One short sentence, written first.' }, yes: { type: 'boolean', description: 'The answer to the question.' } }, required: ['reason', 'yes'], additionalProperties: false } as never
 const ANSWER = 'Give your reason in one short sentence first, then answer yes or no with the result tool.'
-/** As the product's gates ask the language model: the fault is named, so a yes cannot be read as a yes to something else. */
-const FAULT_RESULT = { type: 'object', properties: { reason: { type: 'string', description: 'One short sentence, written first: what the passage does, and whether that is the fault.' }, yes: { type: 'boolean', description: 'Whether the passage has the fault.' } }, required: ['reason', 'yes'], additionalProperties: false } as never
-const FAULT_ANSWER = 'Give your reason in one short sentence first, then say whether the passage has the fault.'
 const faultStyle = process.env['BENCH_SCHEMA'] === 'fault'
 
 interface Result { id: string; site: Site; language: Language; mode: 'decision' | 'llm'; run: number; yes: boolean; said: boolean; probability?: number; failed?: string }
@@ -99,8 +97,8 @@ describe.skipIf(!live)(`the decision-site benchmark, live (${label})`, () => {
             row.said = row.probability >= SITES[made.site].cut
           } else {
             const context = liveContext(base, language, counters)
-            const answer = await context.run({ persona: `${asked.instructions}\n\n${faultStyle ? FAULT_ANSWER : ANSWER}`, prompt: JSON.stringify(asked.state, null, 1), result: faultStyle ? FAULT_RESULT : RESULT, maxTokens: 2000 } as never) as { yes?: boolean }
-            row.said = answer.yes === true
+            const answer = await context.run({ persona: `${asked.instructions}\n\n${faultStyle ? FAULT_ANSWER : ANSWER}`, prompt: JSON.stringify(asked.state, null, 1) + (faultStyle ? `\n\n${FAULT_ANSWER}` : ''), result: faultStyle ? FAULT_RESULT : RESULT, maxTokens: 2000 } as never) as { yes?: boolean; fault?: boolean }
+            row.said = (faultStyle ? answer.fault : answer.yes) === true
           }
           trace.event('expect', { yes: made.yes, said: row.said, probability: row.probability })
         } catch (error) { row.failed = error instanceof Error ? error.message : String(error) }

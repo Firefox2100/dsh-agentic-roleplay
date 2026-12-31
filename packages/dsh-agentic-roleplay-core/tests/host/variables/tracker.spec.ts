@@ -138,6 +138,8 @@ describe('looking at the tracked values after a turn', () => {
     expect(asked[0]!.prompt).toContain('Changes: Rises by 1 for each hour of hard effort.')
     expect(asked[0]!.prompt).not.toContain('Changes: ' + 'How close')
     expect(asked[1]!.prompt).toContain('fatigue:arthur')
+    expect(asked[1]!.prompt).toContain('before the event')
+    for (const request of asked) expect(request.prompt).toContain(JSON.stringify(request.result))
     expect(asked[1]!.prompt).not.toContain('fatigue:clara')
     expect(value('fatigue', 'arthur')).toBe(5)
     expect(value('fatigue', 'clara')).toBe(2)

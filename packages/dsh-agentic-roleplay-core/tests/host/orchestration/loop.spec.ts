@@ -2439,6 +2439,7 @@ describe('a turn with the real agent loop', () => {
   })
 
   it('plays the round: everyone acts, the game master resolves, one committed loser retries, the turn is recorded', async () => {
+    ctx.systemPrompt.section({ name: 'computer-use:dsh-cua', order: 9999, interpolate: false, text: 'Desktop guidance marker' })
     const { session, id } = await addSession('Vault')
     const adapter = new ScriptedAdapter(answerFor())
     const agent = await chat(`session-${id}`, adapter)
@@ -2447,6 +2448,8 @@ describe('a turn with the real agent loop', () => {
 
     const characters = characterRequests(adapter)
     expect(characters.map(request => /You are (\w+)\./.exec(systemOf(request))?.[1]).sort()).toEqual(['Alice', 'Bob', 'Carol', 'Dan', 'Dan'])
+    expect(systemOf(masterRequests(adapter)[0]!)).toContain('Desktop guidance marker')
+    for (const request of characters) expect(systemOf(request)).not.toContain('Desktop guidance marker')
     const retry = characters.find(request => asText(request).includes('trying again'))
     expect(retry && /You are (\w+)\./.exec(systemOf(retry))?.[1]).toBe('Dan')
     expect(asText(retry!)).toContain('Bob pushed Dan aside')

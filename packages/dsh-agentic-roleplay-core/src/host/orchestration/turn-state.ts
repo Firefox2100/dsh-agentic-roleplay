@@ -30,6 +30,8 @@ export interface TurnState {
   cast: CastMember[]
   /** The rounds recorded so far. */
   rounds: number
+  /** Sleeping recipients already queued for this player input. */
+  deferredRecipients?: Set<string>
   situations: string[]
   /** Who was asked about what in the rounds of the turn, as `keys|situation`, so that the same question is not asked twice. */
   asked: string[]

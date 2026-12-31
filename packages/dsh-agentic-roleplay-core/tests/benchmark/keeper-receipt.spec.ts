@@ -1,8 +1,9 @@
+import { consolidationPrompt } from '../../src/host/authoring/author-agent.ts'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import { afterAll, describe, expect, it } from 'vitest'
-import { keeperTools, keeperVerificationProblem, type KeeperProgress } from '../../src/host/orchestration/committer.ts'
+import { describePrompt, keeperTools, keeperVerificationProblem, type KeeperProgress } from '../../src/host/orchestration/committer.ts'
 import { stageKeeper } from '../../src/host/orchestration/keeper-stage.ts'
 import { CLAIMS_CASES } from './claims-cases.ts'
 import { jobOf } from './claims.ts'
@@ -60,6 +61,23 @@ it('checks both paths against published state and refuses a confirmation from a 
     expect(await replay(fixture, true, decide)).toMatchObject({ correct: true, readCalls: 0 })
   }
   expect(await replay('accurate', true, async () => ({ action: 'accept', checked_revision: 'stale' }))).toMatchObject({ accepted: false, correct: false })
+})
+
+it('keeps verification pending across a filtered read until the due records are read', async () => {
+  const { job, session } = jobOf(CLAIMS_CASES.find(entry => entry.id === 'plain-fact')!, 'en', 'pass')
+  try {
+    const progress: KeeperProgress = { edits: 1, unchecked: true, needsFullRead: true }
+    const read = keeperTools(job, { ...job.store.settings().memory, verify: true }, progress).find(tool => tool.name === 'read_records')!
+    const exec = { agent: { session: { id: job.chat } } } as never
+    const filtered = { sections: ['events'] }
+    await read.execute(filtered, exec)
+    expect(keeperVerificationProblem(progress, 'stale')).toBeDefined()
+    expect(progress.needsFullRead).toBe(true)
+    await read.execute({}, exec)
+    expect(keeperVerificationProblem(progress, undefined)).toBeUndefined()
+    await read.execute(filtered, exec)
+    expect(keeperVerificationProblem(progress, undefined)).toBeUndefined()
+  } finally { session.close() }
 })
 
 it('invalidates a previously issued receipt as soon as a later edit succeeds', async () => {
@@ -130,4 +148,36 @@ describe.skipIf(process.env['BENCH_LIVE'] !== '1')('keeper receipt verification 
       expect(result.readCalls).toBeLessThanOrEqual(1)
     }, 180_000)
   }
+})
+
+it('checks for missing player speech only in onstage rounds with prefilled reactions', () => {
+  const { job, session } = jobOf(CLAIMS_CASES.find(entry => entry.id === 'plain-fact')!, 'en', 'pass')
+  try {
+    const round = { ...job.rounds[0]!, entries: job.rounds[0]!.entries.filter(entry => !entry.player) }
+    const prompt = (offstage: boolean) => describePrompt({ ...job, rounds: [offstage ? { ...round, offstage: true } : round] }, job.store.settings().memory)
+    expect(prompt(false)).toContain('preserving exact names and relationships')
+    expect(prompt(true)).not.toContain('missing player statement')
+  } finally { session.close() }
+})
+
+it('separates pre-play creation from the first valid authoring edit', () => {
+  const { job, session } = jobOf(CLAIMS_CASES.find(entry => entry.id === 'plain-fact')!, 'en', 'pass')
+  try {
+    expect(consolidationPrompt({ ...job, turn: 0 })).toContain('Use turn: 1 for edit_world')
+    expect(consolidationPrompt({ ...job, turn: 3 })).toContain('It is turn 3.')
+  } finally { session.close() }
+})
+
+it('returns all valid round choices without guessing or writing an invalid event', async () => {
+  const { job, session } = jobOf(CLAIMS_CASES.find(entry => entry.id === 'plain-fact')!, 'en', 'pass')
+  try {
+    const progress: KeeperProgress = { edits: 0, unchecked: false, needsFullRead: false }
+    const rounds = [1, 2].map(round => ({ ...job.rounds[0]!, turn: 8, round }))
+    const write = keeperTools({ ...job, rounds }, job.store.settings().memory, progress).find(tool => tool.name === 'edit_records')!
+    const submit = async (round: number) => write.execute({ turn: 8, events: [{ turn: 8, round, text: expected, importance: 3 }] }, { agent: { session: { id: job.chat } } } as never)
+    await expect(submit(8)).rejects.toThrow('[{"turn":8,"round":1},{"turn":8,"round":2}]')
+    expect(progress.edits).toBe(0)
+    await submit(2)
+    expect(progress.edits).toBe(1)
+  } finally { session.close() }
 })

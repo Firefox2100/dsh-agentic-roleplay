@@ -64,6 +64,7 @@ export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify:
   const events = job.store.story.events.list()
   const roundKeys = new Set(rounds.map(({ turn, round }) => `${turn}.${round}`))
   const own = events.filter(event => roundKeys.has(`${event.turn}.${event.round}`))
+  const checkPlayerSpeech = job.rounds.some(round => !round.offstage && !round.entries.some(entry => entry.player) && own.some(event => event.turn === round.turn && event.round === round.round))
   const known = new Map(job.store.cast().map(member => [member.key, referent(member.character)]))
   const tags = [...tagUsage(events)].slice(0, TAGS_LISTED)
   const labels = [...labelUsage(job.store.story.relationships.list().map(bond => bond.label))].slice(0, LABELS_LISTED)
@@ -90,6 +91,7 @@ export function describePrompt(job: CommitJob, memory: { flaky: boolean; verify:
     '## Already recorded for these rounds (the actions and words of the round, written when it was decided, and anything an earlier attempt added: improve them with event_edits, do not repeat them)',
     ...(own.length === 0 ? ['- nothing'] : own.map(event => `- id ${event.id}, ${label(event)}: ${event.text}`)),
     '',
+    ...(checkPlayerSpeech ? ["Check each onstage moment for a missing player statement. A listener's reaction alone does not record what they heard. Add a missing statement once as attributed speech, preserving exact names and relationships. Include only actual listeners. Do not turn a claim into a fact or infer speech from private thoughts.", ''] : []),
     '## Tags already in use (choose from these; a new tag only when none fits)',
     ...(tags.length === 0 ? ['- none yet'] : [tags.map(([tag, count]) => `${tag} (${count})`).join(', ')]),
     '',
@@ -195,7 +197,12 @@ export function keeperTools(job: CommitJob, memory: { flaky: boolean; recall: nu
             // The keeper writes about the rounds it was given, and only those.
             const outside = (edit.events ?? []).filter(event => !isDue(event))
             if (outside.length > 0) {
-              throw new InvalidEditError(outside.map(event => `an event has turn ${event.turn}, round ${event.round}, which is not one of the rounds given: ${job.rounds.map(label).join('; ')}`))
+              const invalid = [...new Set(outside.map(label))]
+              const allowed = rounds.filter(pair => outside.some(event => event.turn === pair.turn))
+              const choices = allowed.length > 0 && outside.every(event => allowed.some(pair => pair.turn === event.turn)) ? allowed : rounds
+              throw new InvalidEditError([
+                `Invalid events: ${invalid.join('; ')}. The round is local to its turn. Copy the matching pair into each event: ${JSON.stringify(choices)}. Match by the source action. If the event already exists, use event_edits with its id.`,
+              ])
             }
             if (memory.claims !== undefined && memory.claims !== 'keeper' && ((edit.claims ?? []).length > 0 || (edit.claimLinks ?? []).length > 0 || (edit.claimUnlinks ?? []).length > 0 || (edit.claimRetractions ?? []).length > 0 || (edit.claimQuestions ?? []).length > 0)) throw new InvalidEditError(['claim maintenance is not yours to write: leave out claims, claim_links, claim_unlinks, claim_retractions and claim_questions'])
             const wording = wrongLanguage(job.store.settings().prompts.language, {

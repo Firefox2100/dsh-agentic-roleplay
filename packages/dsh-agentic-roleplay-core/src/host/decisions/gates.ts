@@ -19,7 +19,7 @@ const GATE_BAND = 0.15
 /** What a verdict of the language model may say besides its yes or no, in characters: the room its answer is given. */
 const REASON_CHARS = 400
 
-const RESULT: ObjectJsonSchema = {
+export const FAULT_RESULT: ObjectJsonSchema = {
   type: 'object',
   properties: {
     reason: { type: 'string', description: 'One short sentence, written first: what the passage does, and whether that is the fault.' },
@@ -29,7 +29,9 @@ const RESULT: ObjectJsonSchema = {
   additionalProperties: false,
 }
 
-const ANSWER = 'Give your reason in one short sentence first, then say whether the passage has the fault.'
+export const SITUATION_ANSWER = `Return only one compact JSON object. Give one short reason first, then the boolean fault. No separate analysis. Schema: ${JSON.stringify(FAULT_RESULT)}`
+
+export const FAULT_ANSWER = 'Call submit_result directly. Put one short sentence in reason and a boolean in fault. Write no separate analysis.'
 
 /** What a gate shows whoever judges, and what it tells the game master when the output fails. */
 interface Gate {
@@ -95,11 +97,13 @@ export async function faultOf<Job extends { chat: string; turn: number; store: G
     },
     llm: async () => {
       if (parent === undefined) throw new Error(`no agent for chat ${job.chat}`)
+      const instruction = site === 'situation' ? SITUATION_ANSWER : FAULT_ANSWER
       const answer = await runChild<{ reason: string; fault: boolean }>({
         parent, signal, reasoningEffort: settings.reasoning.children, sampling: childSampling(settings, 'records', estimateAnswer([REASON_CHARS, 0], settings.prompts.language), 'foreground'), ...childModel(settings, 'records'), trace: childTrace(job.store, 'records', `${site} check`),
-        persona: `${promptFor(parent, gate.prompt, settings.prompts.language)}\n\n${ANSWER}`,
-        prompt: gate.brief(job),
-        result: RESULT,
+        persona: `${promptFor(parent, gate.prompt, settings.prompts.language)}\n\n${instruction}`,
+        prompt: `${gate.brief(job)}\n\n${instruction}`,
+        structured: site === 'situation',
+        result: FAULT_RESULT,
         maxCalls: 2,
       })
       return new Map([['fault', answer.fault]])

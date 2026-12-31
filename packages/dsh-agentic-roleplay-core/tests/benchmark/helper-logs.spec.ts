@@ -38,6 +38,14 @@ describe('reading a helper from its own log', () => {
     expect(run.steps.map(step => step.kind)).toEqual(['thinking', 'text', 'call', 'result', 'call', 'result', 'call', 'result'])
   })
 
+  it('distinguishes a truncated model reply from the parent ending the child', () => {
+    const log = rows({ kind: 'aborted', reason: { kind: 'parent' } }, [])
+    log.splice(-1, 0, { type: 'assistant/message', data: { message: { source: { replayState: { response: { stopReason: 'length' } } } } } })
+    expect(summariseHelper('cut', log)).toMatchObject({ ended: 'aborted', modelStop: 'length', problem: 'ended: aborted' })
+    log.splice(-1, 0, { type: 'assistant/message', data: { message: {} } })
+    expect(summariseHelper('other', log).modelStop).toBeUndefined()
+  })
+
   it('names the problem of a helper that ended badly or never handed back a result', () => {
     expect(summariseHelper('h2', rows({ kind: 'completed' }, [{ name: 'edit_records' }])).problem).toMatch(/without handing back a result/)
     expect(summariseHelper('h3', rows({ kind: 'max-tokens' }, [])).problem).toBe('ended: max-tokens')

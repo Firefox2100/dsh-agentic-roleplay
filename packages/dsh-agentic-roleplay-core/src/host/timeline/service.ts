@@ -91,7 +91,7 @@ export class Timelines {
    * The player has said something and a turn begins: the turn is added to the timeline after the head, and the state the earlier one left is kept at once,
    * with the records still waiting for the keeper in it (they are in the database, so a restored state carries them).
    */
-  begin(chat: string, turn: number, player: string): Promise<TimelineNode> {
+  begin(chat: string, turn: number, player: string): Promise<TimelineNode & { afterOoc?: true }> {
     return this.serial(chat, async () => {
       const id = this.idOf(chat)
       const timeline = this.read(id)
@@ -99,7 +99,11 @@ export class Timelines {
       // before the turn ends. The turn is already on the timeline, so it is taken up, not added
       // a second time (and the work that belongs to it is not cancelled again).
       const head = timeline.nodes.find(node => node.id === timeline.head)
-      if (head !== undefined && head.turn === turn && head.output === undefined) return head
+      const opening = (node: TimelineNode, parent?: TimelineNode) => {
+        const ruling = parent?.output?.ooc
+        return ruling?.legal && !ruling.question ? { ...node, afterOoc: true as const } : node
+      }
+      if (head !== undefined && head.turn === turn && head.output === undefined) return opening(head, timeline.nodes.find(node => node.id === head.parent))
       this.deps.cancel?.(chat)
       this.keep(id, timeline, timeline.head)
       const node: TimelineNode = { id: `n${timeline.next}`, parent: timeline.head, turn, userSeq: UNKNOWN_SEQ, player, createdAt: new Date().toISOString() }
@@ -108,7 +112,7 @@ export class Timelines {
       timeline.head = node.id
       writeTimeline(this.folder(id), timeline)
       this.prune(id, timeline)
-      return node
+      return opening(node, head)
     })
   }
 

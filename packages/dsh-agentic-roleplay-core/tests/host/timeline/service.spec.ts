@@ -42,6 +42,17 @@ describe('the timeline of a story', () => {
     expect(cancelled()).toBe(1)
   })
 
+  it('identifies a granted command on the current branch even on retry without persisting the hint', async () => {
+    const { timelines: service, chat, id } = timelines()
+    await service.begin(chat, 1, 'open')
+    service.delivered(chat, { repaired: false, segments: [], ooc: { legal: true, note: 'Granted' } })
+    expect((await service.begin(chat, 2, 'look')).afterOoc).toBe(true)
+    expect((await service.begin(chat, 2, 'look')).afterOoc).toBe(true)
+    expect(service.read(id).nodes[1]).not.toHaveProperty('afterOoc')
+    service.delivered(chat, { repaired: false, segments: [], ooc: { legal: true, note: 'Yes', question: true } })
+    expect((await service.begin(chat, 3, 'wait')).afterOoc).toBeUndefined()
+  })
+
   it('adds a later turn after the head as usual', async () => {
     const { timelines: service, chat, id } = timelines()
     const first = await service.begin(chat, 4, 'one')

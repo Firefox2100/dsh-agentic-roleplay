@@ -316,6 +316,9 @@ export class TurnEngine {
     const situation = input.situation.trim()
     if (situation === '') throw new Error('describe the situation: the characters are told nothing else')
     const cast = store.cast()
+    const deferred = new Set([...(state.deferredRecipients ?? []), ...(input.leaves ?? [])])
+    const conflict = [...(input.characters ?? []), ...(input.wakes ?? [])].find(key => deferred.has(key))
+    if (conflict !== undefined) throw new Error(`A message for ${conflict} is deferred. Leave that recipient out of characters and wakes. Ask only the others.`)
     const left = this.leaveForSleepers(owner, input.leaves ?? [], situation, cast, state)
     if (left.length > 0 && (input.characters?.length ?? 0) === 0) return { attempt: 1, reports: [], failures: [], left: left.map(entry => entry.name) }
     const most = store.settings().maxCharacters
@@ -328,9 +331,8 @@ export class TurnEngine {
     const woken = sleeping.filter(entry => input.wakes?.includes(entry.key) === true)
     const sleepers = sleeping.filter(entry => !woken.includes(entry))
     if (sleepers.length > 0 && input.characters !== undefined && input.characters.length > 0) throw new Error(`${sleepers.map(entry => entry.name).join(', ')} ${sleepers.length === 1 ? 'is' : 'are'} asleep: asleep characters take part only if what the player does wakes them. If it does, name them in wakes and show them waking in your narration; otherwise leave them out${this.canLeaveForSleepers(store) ? ', or name them in leaves_message_for to leave it for them: they answer, as a message to the player, once they are awake' : ''}`)
-    const keys = planned.filter(key => !sleepers.some(entry => entry.key === key))
+    const keys = planned.filter(key => !deferred.has(key) && !sleepers.some(entry => entry.key === key))
     if (keys.length === 0) throw new Error(sleepers.length > 0 ? `${sleepers.map(entry => entry.name).join(', ')} ${sleepers.length === 1 ? 'is' : 'are'} asleep, so nobody here can act: narrate the quiet, or wake them with wakes` : 'there is no character to activate')
-    if (woken.length > 0) state.woken = new Set([...(state.woken ?? []), ...woken.map(entry => entry.key)])
     if (keys.length > most) throw new Error(`${keys.length} characters were asked, which is more than one round allows (${most}): ask only those the moment actually reaches, and the others in a later round if the story comes to them`)
     const unknown = unknownNames(situation, keys.flatMap(key => cast.filter(member => member.key === key)), cast, store, state.unknownRefused ?? new Map())
     const problems: string[] = []
@@ -354,6 +356,7 @@ export class TurnEngine {
         throw new Error(refused)
       }
     }
+    if (woken.length > 0) state.woken = new Set([...(state.woken ?? []), ...woken.map(entry => entry.key)])
     state.situation = situation
     state.reaches = new Map(remote.map(member => [member.key, reached.get(member.key)!]))
     state.cast = cast
@@ -863,13 +866,18 @@ export class TurnEngine {
     if (keys.length === 0) return []
     const store = this.storeOf(owner)
     if (!this.canLeaveForSleepers(store)) throw new Error('a message left for someone asleep is only answered in a story that goes on while the player is away (switched on, on the real clock, with messages): wake them with wakes or leave them out')
-    const left = keys.map((key) => {
+    const left = [...new Set(keys)].map((key) => {
       const member = cast.find(candidate => candidate.key === key)
       if (member === undefined) throw new Error(`there is no character "${key}": use a key from the scene`)
       if (state.dreaming === key || store.asleep(owner.turn, member.character.id) === undefined) throw new Error(`${member.character.name} is not asleep: ask them in characters`)
       return { key, name: member.character.name }
     })
-    for (const sleeper of left) store.autonomy!.queueReply({ character: sleeper.key, name: sleeper.name, situations: [situation], at: Date.now() })
+    const queued = state.deferredRecipients ??= new Set()
+    for (const sleeper of left) {
+      if (queued.has(sleeper.key)) continue
+      store.autonomy!.queueReply({ character: sleeper.key, name: sleeper.name, situations: [situation], at: Date.now() })
+      queued.add(sleeper.key)
+    }
     return left
   }
 

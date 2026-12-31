@@ -273,6 +273,29 @@ describe('the tools of one character', () => {
   const shown = (tool: ToolDefinition, value: unknown): string =>
     (tool.output.render({} as never, value as never) as { type: string; text?: string }[]).map(block => block.text ?? '').join('')
 
+  it('retrieves the named vessel across rooms while passive recall still favours the room', async () => {
+    const characterId = store.characters.getBySourceId('alice')!.id
+    const perceivedBy = [{ character: 'alice', mode: 'witnessed' as const }]
+    store.edit({ turn: 1, places: [{ key: 'dock', name: 'Dock' }, { key: 'bar', name: 'Bar' }], moves: [{ character: 'alice', to: 'bar' }] })
+    store.edit({ turn: 1, events: [{ turn: 1, round: 1, text: 'The vessel is named Iris.', importance: 3, location: 'dock', perceivedBy }] })
+    store.edit({ turn: 2, events: [{ turn: 2, round: 1, text: 'The clock strikes noon.', importance: 3, location: 'bar', perceivedBy }] })
+    const policy = { flaky: false, recall: 1 }
+    link = { ...link!, policy }
+    const local = store.recall({ characterId, turn: 4, situation: 'vessel', policy, locationId: store.locations.getBySourceId('bar')!.id })
+    expect(local.map(entry => entry.text)).toEqual(['The clock strikes noon.'])
+    expect(await seeing('alice')('vessel')).toMatchObject([{ turn: 1, text: 'The vessel is named Iris.' }])
+  })
+
+  it('uses the requested topic without adding the current room to an explicit lookup', async () => {
+    store.edit({ turn: 1, places: [{ key: 'bar', name: 'Bar' }], moves: [{ character: 'alice', to: 'bar' }] })
+    const agent = link!
+    const queries: unknown[] = []
+    agent.session.recallRanked = async query => { queries.push(query); return [] }
+    await seeing('alice')('brass key')
+    expect(queries[0]).toMatchObject({ situation: 'brass key', characterId: store.characters.getBySourceId('alice')!.id })
+    expect(queries[0]).not.toHaveProperty('locationId')
+  })
+
   it('bring back only what that character itself took in, though the others are asked at the same time', async () => {
     store.edit({ turn: 1, events: [
       { turn: 1, round: 1, text: 'Alice hid the brass key.', importance: 3, tags: ['key'], involves: ['alice'], perceivedBy: [{ character: 'alice', mode: 'witnessed', content: 'I hid the brass key under the floor.' }] },

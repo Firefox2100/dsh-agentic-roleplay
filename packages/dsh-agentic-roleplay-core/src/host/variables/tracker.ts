@@ -16,6 +16,8 @@ const BAND = 0.15
 const NARRATION_CHARS = 2400
 const DEEDS_CHARS = 2400
 
+export const valueHeading = (tr: ReturnType<typeof translator>): string => tr('Give the resulting values. The listed values are before the event. Apply each supported change within its bounds.')
+
 /** One true-or-false for each key, named by the key: a list of {key, changed} was written by the server with `changed` before `key` (alphabetical), so the answer came before the question and was no for all of them. */
 const verdictSchema = (keys: readonly string[]): ObjectJsonSchema => ({
   type: 'object',
@@ -112,6 +114,8 @@ export function variableTracker(deps: {
       const byKey = new Map(items.map(item => [item.key, item]))
       const personaOf = (id: string): string => (parent === undefined ? job.store.text(id) : promptFor(parent, id, settings.prompts.language))
       const ask = async (persona: string, prompt: string, result: ObjectJsonSchema, answers: number, label: string): Promise<unknown> => {
+        // Some routes do not forward response_format. Give those models the same required keys and types.
+        prompt += `\n\n${tr('Return only one compact JSON object matching this schema, without explanation or Markdown.')}\n${JSON.stringify(result)}`
         if (deps.ask !== undefined) return await deps.ask({ persona, prompt, result, label })
         if (parent === undefined) throw new Error(`no agent for chat ${job.chat}`)
         return await runChild<unknown>({
@@ -142,7 +146,8 @@ export function variableTracker(deps: {
         const answer = await (async (): Promise<Record<string, VariableValue>> => {
           if (changed.length === 0) return {}
           try {
-            return await ask(personaOf('roleplay/track-values'), brief(job, changed, tr, tr('The values that changed, to be given a new value:')), valuesSchema(changed), changed.length, 'new values') as Record<string, VariableValue>
+            const heading = valueHeading(tr)
+            return await ask(personaOf('roleplay/track-values'), brief(job, changed, tr, heading), valuesSchema(changed), changed.length, 'new values') as Record<string, VariableValue>
           } finally {
             valueLlmMs = Math.round(performance.now() - startedValues)
           }
